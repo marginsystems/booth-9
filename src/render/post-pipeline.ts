@@ -1,0 +1,233 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+
+/**
+ * BOOTH 9 - A24 Coastal Rain-Noir Horror AgX Post-Processing Pass:
+ * - Calibrated AgX filmic tone mapping preserving headlight bloom & wet sodium speculars
+ * - Cool coastal slate shadows paired with warm 2600K interior desk lamp contrast
+ * - Tightening claustrophobic vignette, dread chromatic edge split, 35mm dark grain
+ * - Lightning storm flash wash & visceral VHS trauma horizontal tear on jumpscare!
+ */
+class BoothFilmPass extends Pass {
+  private readonly fsQuad: FullScreenQuad;
+  readonly material: THREE.ShaderMaterial;
+
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        uTime: { value: 0 },
+        uExposure: { value: 1.15 },
+        uDread: { value: 0 },
+        uScare: { value: 0 },
+        uLightning: { value: 0 },
+        uBlackout: { value: 0 },
+        uGrain: { value: 0.030 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform float uTime;
+        uniform float uExposure;
+        uniform float uDread;
+        uniform float uScare;
+        uniform float uLightning;
+        uniform float uBlackout;
+        uniform float uGrain;
+        varying vec2 vUv;
+
+        vec3 agxDefaultContrastApprox(vec3 x) {
+          vec3 x2 = x * x;
+          vec3 x4 = x2 * x2;
+          return + 15.5     * x4 * x2
+                 - 40.14    * x4 * x
+                 + 31.96    * x4
+                 - 6.868    * x2 * x
+                 + 0.4298   * x2
+                 + 0.1191   * x
+                 - 0.00232;
+        }
+
+        vec3 agxToneMapping(vec3 color) {
+          const mat3 agx_mat = mat3(
+            0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+            0.0784335999999992, 0.878468636469772, 0.0784336,
+            0.0792237451477643, 0.0791661274605434, 0.879142973793104
+          );
+          const mat3 agx_mat_inv = mat3(
+            1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+            -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+            -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+          );
+          const float min_ev = -12.47393;
+          const float max_ev = 4.026069;
+
+          vec3 val = max(color, vec3(1e-6));
+          val = agx_mat * val;
+          val = clamp(log2(val), min_ev, max_ev);
+          val = (val - min_ev) / (max_ev - min_ev);
+          val = agxDefaultContrastApprox(val);
+          val = agx_mat_inv * val;
+
+          vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+          float luma = dot(val, lumaW);
+          val = pow(max(val, vec3(0.0)), vec3(1.06));
+          val = mix(vec3(luma), val, 0.94);
+          // Moody wet coastal teal-slate shadow push
+          float shadowMask = 1.0 - smoothstep(0.0, 0.36, luma);
+          val = mix(val, val * vec3(0.86, 0.96, 1.09), shadowMask * 0.38);
+          return clamp(val, 0.0, 1.0);
+        }
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        void main() {
+          vec2 uv = vUv;
+
+          // Visceral horizontal analog glitch tear during jumpscare (crisp enough to see the horror face!)
+          if (uScare > 0.01) {
+            float band = floor(uv.y * 54.0);
+            float tear = (hash12(vec2(band, floor(uTime * 38.0))) - 0.5) * 0.016 * uScare;
+            uv.x = clamp(uv.x + tear, 0.001, 0.999);
+          }
+
+          vec2 fromCenter = uv - 0.5;
+          float r2 = dot(fromCenter, fromCenter);
+
+          float caAmount = 0.0014 + uDread * 0.0075 + uScare * 0.024;
+          vec2 caOff = fromCenter * r2 * caAmount * 3.4;
+          float r = texture2D(tDiffuse, clamp(uv + caOff, 0.001, 0.999)).r;
+          float g = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).g;
+          float b = texture2D(tDiffuse, clamp(uv - caOff, 0.001, 0.999)).b;
+
+          float expMult = uExposure * mix(1.0, 0.72, uBlackout) + uLightning * 0.28;
+          vec3 hdr = vec3(r, g, b) * expMult;
+          hdr += vec3(0.05, 0.09, 0.19) * uLightning * 0.34;
+          vec3 col = agxToneMapping(hdr);
+
+          // Claustrophobic darkroom vignette tightening with dread
+          float vigStrength = 1.08 + uDread * 0.68 + uScare * 0.92;
+          float vig = clamp(1.0 - r2 * vigStrength, 0.16, 1.0);
+          col *= vig;
+
+          // Pulsing dark crimson dread rim
+          float edgeMask = smoothstep(0.14, 0.52, r2);
+          float pulse = 0.65 + 0.35 * sin(uTime * (4.0 + uDread * 5.0));
+          col = mix(col, col * 0.35 + vec3(0.46, 0.02, 0.03) * 0.52, edgeMask * clamp(uDread * 0.75 * pulse + uScare * 0.9, 0.0, 1.0));
+
+          // 35mm dark-room coastal film grain
+          float n = hash12(gl_FragCoord.xy + fract(uTime * 29.17) * 100.0) - 0.5;
+          float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          float gw = (uGrain + uDread * 0.028 + uScare * 0.075) * (1.0 - smoothstep(0.68, 1.0, luma));
+          col = clamp(col + n * gw, 0.0, 1.0);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.fsQuad = new FullScreenQuad(this.material);
+  }
+
+  override render(
+    renderer: THREE.WebGLRenderer,
+    _writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget,
+  ): void {
+    this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(null);
+    this.fsQuad.render(renderer);
+  }
+
+  override dispose(): void {
+    this.material.dispose();
+    this.fsQuad.dispose();
+  }
+}
+
+export interface BoothPostPipeline {
+  render: (params: {
+    time: number;
+    dread: number;
+    scare: number;
+    lightning: number;
+    blackout: number;
+    exposure?: number;
+  }) => void;
+  setSize: (w: number, h: number, pr: number) => void;
+  dispose: () => void;
+}
+
+export function createBoothPostPipeline(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+  lowPowerSoftwareGl = false,
+): BoothPostPipeline {
+  const pr = lowPowerSoftwareGl ? 0.5 : Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.floor(window.innerWidth * pr));
+  const h = Math.max(2, Math.floor(window.innerHeight * pr));
+
+  const rt = new THREE.WebGLRenderTarget(w, h, {
+    type: lowPowerSoftwareGl ? THREE.UnsignedByteType : THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: true,
+  });
+
+  const composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pr);
+  composer.setSize(window.innerWidth, window.innerHeight);
+
+  const renderPass = new RenderPass(scene, camera);
+  const bloomPass = lowPowerSoftwareGl ? null : new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.42, 1.25);
+  const smaaPass = lowPowerSoftwareGl ? null : new SMAAPass();
+  const filmPass = new BoothFilmPass();
+
+  composer.addPass(renderPass);
+  if (bloomPass) composer.addPass(bloomPass);
+  if (smaaPass) composer.addPass(smaaPass);
+  composer.addPass(filmPass);
+
+  return {
+    render({ time, dread, scare, lightning, blackout, exposure = 1.15 }) {
+      filmPass.material.uniforms.uTime.value = time;
+      filmPass.material.uniforms.uDread.value = dread;
+      filmPass.material.uniforms.uScare.value = scare;
+      filmPass.material.uniforms.uLightning.value = lightning;
+      filmPass.material.uniforms.uBlackout.value = blackout;
+      filmPass.material.uniforms.uExposure.value = exposure;
+      composer.render();
+    },
+    setSize(width, height, pixelRatio) {
+      const eff = lowPowerSoftwareGl ? 0.5 : pixelRatio;
+      const rw = Math.max(2, Math.floor(width * eff));
+      const rh = Math.max(2, Math.floor(height * eff));
+      composer.setPixelRatio(eff);
+      composer.setSize(width, height);
+      bloomPass?.setSize(rw, rh);
+    },
+    dispose() {
+      bloomPass?.dispose();
+      smaaPass?.dispose();
+      filmPass.dispose();
+      rt.dispose();
+      composer.dispose();
+    },
+  };
+}
