@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BoothManifest, CameraStation, CrtChannel } from '../sim/types.ts';
-import { createVolumetricBeamMaterial } from './atmosphere-fx.ts';
+import { createSoftFogBeamMaterial } from './vehicle-headlights.ts';
 import {
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
@@ -34,7 +34,6 @@ export interface BoothHardwareSystem {
   interactables: InteractiveTarget[];
   floodSpot: THREE.SpotLight;
   floodCone: THREE.Mesh;
-  interiorFluorLight: THREE.PointLight;
   deskLampLight: THREE.PointLight;
   crtBounceLight: THREE.PointLight;
   warmupFeeds: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, withBounceSuspended?: <T>(work: () => T) => T) => void;
@@ -129,24 +128,20 @@ export function createBoothHardware(
   };
 
   // ===========================================================================
-  // 1. LIVE DYNAMIC LIGHTS (Interior Fluorescent, Warm Desk Lamp, CRT Bounce, Exterior Floodlight)
+  // 1. DISCIPLINED DYNAMIC LIGHTS (Cycles GI + precomputed bounce-light carry ambient/fluorescent;
+  //    only compact interactive accent lights & Floodlight remain live, all color-gated!)
   // ===========================================================================
-  const [fx, fy, fz] = manifest.anchors.fluorPos;
-  const interiorFluorLight = new THREE.PointLight(0xd4f7e4, 1.35, 6.2, 1.8);
-  interiorFluorLight.position.set(fx, fy - 0.12, fz);
-  group.add(interiorFluorLight);
-
   const [dx, dy, dz] = manifest.anchors.deskLampPos;
-  const deskLampLight = new THREE.PointLight(0xffb45c, 2.2, 3.8, 1.8);
+  const deskLampLight = new THREE.PointLight(0xffa84c, 1.35, 2.8, 2.0);
   deskLampLight.position.set(dx + 0.08, dy - 0.12, dz + 0.06);
   group.add(deskLampLight);
 
-  const crtBounceLight = new THREE.PointLight(0x52d6a0, 0.72, 2.5, 2.0);
+  const crtBounceLight = new THREE.PointLight(0x52d6a0, 0.42, 1.8, 2.1);
   crtBounceLight.position.set(0.56, 1.12, -0.24);
   group.add(crtBounceLight);
 
   // Overhead Crimson Breach / Blackout Emergency Strobe inside Booth 9!
-  const emergencyBoothLight = new THREE.PointLight(0xff2218, 0.0, 5.5, 1.7);
+  const emergencyBoothLight = new THREE.PointLight(0xff2218, 0.0, 4.6, 1.8);
   emergencyBoothLight.position.set(0.0, 2.34, 0.15);
   group.add(emergencyBoothLight);
   const emergencyDomeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.04, 0.03) });
@@ -154,18 +149,18 @@ export function createBoothHardware(
   emergencyDome.position.set(0.76, 2.24, -0.76);
   group.add(emergencyDome);
 
-  // High-Wattage Exterior Overhead Floodlight angled cleanly into cab & backseat (zero windshield glare orb!)
+  // High-Wattage Exterior Overhead Floodlight angled cleanly into cab & backseat (reveals backseat stowaways!)
   const [flx, fly, flz] = manifest.anchors.floodlightPos;
-  const floodSpot = new THREE.SpotLight(0xf2f8ff, 0, 22, Math.PI / 3.6, 0.78, 1.35);
-  floodSpot.position.set(flx + 0.48, fly + 0.32, flz + 0.08);
+  const floodSpot = new THREE.SpotLight(0xf2f8ff, 0, 20, Math.PI / 3.0, 0.80, 1.30);
+  floodSpot.position.set(flx + 0.52, fly + 0.30, flz + 0.08);
   const floodTarget = new THREE.Object3D();
   floodTarget.position.set(0.35, 0.92, manifest.anchors.laneZ);
   floodSpot.target = floodTarget;
   group.add(floodSpot, floodTarget);
 
-  const floodConeGeo = new THREE.ConeGeometry(1.75, 4.2, 24, 1, true);
+  const floodConeGeo = new THREE.ConeGeometry(1.65, 4.2, 24, 1, true);
   floodConeGeo.translate(0, -2.1, 0);
-  const floodConeMat = createVolumetricBeamMaterial(0xdcf0ff, 0.0, 0.55);
+  const floodConeMat = createSoftFogBeamMaterial([0.84, 0.93, 1.0], 0.0);
   const floodCone = new THREE.Mesh(floodConeGeo, floodConeMat);
   floodCone.position.copy(floodSpot.position);
   floodCone.lookAt(floodTarget.position);
@@ -702,7 +697,6 @@ export function createBoothHardware(
     interactables,
     floodSpot,
     floodCone,
-    interiorFluorLight,
     deskLampLight,
     crtBounceLight,
     warmupFeeds(renderer, mainScene, withBounceSuspended) {
@@ -765,7 +759,7 @@ export function createBoothHardware(
       // Remember car rotates -PI/2 around Y -> local +Z points along -X, local +X points along +Z!
       const driverWorldX = carX - driverWindowLocalZ;
       const driverWorldZ = manifest.anchors.laneZ + driverLocalX;
-      floodTarget.position.set(THREE.MathUtils.clamp(driverWorldX, -1.2, 1.0), cabinFocusY, driverWorldZ - 0.12);
+      floodTarget.position.set(THREE.MathUtils.clamp(driverWorldX + 0.38, -0.8, 1.35), cabinFocusY - 0.10, driverWorldZ - 0.26);
       floodCone.lookAt(floodTarget.position);
       floodCone.rotateX(Math.PI / 2);
 
@@ -842,35 +836,35 @@ export function createBoothHardware(
     }) {
       redrawClipPaper(boloCount);
 
-      // Interior lights react to fluorescent flicker, blackout emergency crimson & breach strobe!
-      interiorFluorLight.intensity = breakerTripped ? 0.0 : 1.45 * fluorFlicker;
-      deskLampLight.intensity = breakerTripped ? 0.14 : 2.35;
+      // Subtle interactive interior accents (Cycles lightmap + bounce-light carry primary booth GI)
+      void fluorFlicker;
+      deskLampLight.intensity = breakerTripped ? 0.08 : 1.35;
       crtBounceLight.intensity = breakerTripped
-        ? 0.18 + Math.random() * 0.22
+        ? 0.14 + Math.random() * 0.18
         : crtChannel === 'thermal'
-          ? 0.85
-          : 0.65;
+          ? 0.48
+          : 0.38;
       crtBounceLight.color.setHex(
         crtChannel === 'thermal' ? 0xff7c2e : crtChannel === 'rear' ? 0x45e082 : 0x56a8e8,
       );
 
       if (breachActive) {
         const strobe = Math.sin(time * 16) > 0 ? 1.0 : 0.12;
-        emergencyBoothLight.intensity = 2.6 * strobe;
+        emergencyBoothLight.intensity = 2.2 * strobe;
         emergencyDomeMat.color.setRGB(3.5 * strobe, 0.18 * strobe, 0.12 * strobe);
       } else if (breakerTripped) {
         const pulse = 0.55 + 0.45 * Math.sin(time * 4.5);
-        emergencyBoothLight.intensity = 1.25 * pulse;
+        emergencyBoothLight.intensity = 1.15 * pulse;
         emergencyDomeMat.color.setRGB(2.4 * pulse, 0.12 * pulse, 0.08 * pulse);
       } else {
         emergencyBoothLight.intensity = 0.0;
         emergencyDomeMat.color.setRGB(0.22, 0.04, 0.03);
       }
 
-      // Exterior Floodlight intensity & volumetric beam cone (soft Fresnel mist-modulated cone!)
-      floodSpot.intensity = floodlightOn && !breakerTripped ? 4.8 : 0.0;
+      // Exterior Floodlight intensity & soft Coastline-grade volumetric mist beam (illuminates driver + backseat!)
+      floodSpot.intensity = floodlightOn && !breakerTripped ? 6.4 : 0.0;
       floodConeMat.uniforms.uTime.value = time;
-      floodConeMat.uniforms.uOpacity.value = floodlightOn && !breakerTripped ? 0.11 : 0.0;
+      floodConeMat.uniforms.uStrength.value = floodlightOn && !breakerTripped ? 0.072 : 0.0;
 
       // Floodlight physical heat gauge bar
       heatBarMesh.scale.x = Math.max(0.05, floodHeat);

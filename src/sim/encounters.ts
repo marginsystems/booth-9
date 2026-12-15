@@ -567,6 +567,8 @@ const VEHICLE_LABELS: Record<EncounterSpec['vehicle'], string> = {
   taxi: '1975 CANYON TAXI',
   police: 'COUNTY PATROL CRUISER',
   ambulance: '1992 SHVAN AMBULANCE',
+  coupe: '1988 COASTLINE GT COUPE',
+  suv: '2013 HARBOR SRT SUV',
 };
 
 function mulberry32(seed: number): () => number {
@@ -649,8 +651,12 @@ function driverThermalPos(vehicle: EncounterSpec['vehicle']): { x: number; y: nu
     case 'van':
     case 'ambulance':
       return { x: 0.46, y: 1.32, z: 1.16 };
+    case 'suv':
+      return { x: 0.44, y: 1.24, z: 0.20 };
     case 'taxi':
       return { x: 0.42, y: 1.18, z: 0.24 };
+    case 'coupe':
+      return { x: 0.40, y: 0.84, z: 0.06 };
     case 'pickup':
       return { x: 0.36, y: 0.92, z: 0.22 };
     case 'hatch':
@@ -668,8 +674,8 @@ export const EXTRA_SAFE_ENCOUNTERS: EncounterSpec[] = [
   {
     id: 'v_safe_harold_suit',
     hourLabel: '01:05 AM',
-    vehicle: 'sedan',
-    paintHex: 0x2b3648,
+    vehicle: 'coupe',
+    paintHex: 0x243347,
     actualPlate: '6HM-284',
     hasHeadlights: true,
     hasEmergencyLights: false,
@@ -697,12 +703,12 @@ export const EXTRA_SAFE_ENCOUNTERS: EncounterSpec[] = [
       'HAROLD VANCE: "Just my briefcase on the passenger seat. Plate matches, pass is current through 2028. Let me get out of this rain."',
     voiceRate: 1.06,
     thermalTargets: [
-      { x: 0.38, y: 0.90, z: 0.12, heat: 0.93, scale: [0.40, 0.62, 0.36], kind: 'human' },
+      { x: 0.40, y: 0.84, z: 0.06, heat: 0.93, scale: [0.40, 0.60, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'HAROLD G. VANCE',
       passId: 'HC-51208',
-      vehicleDesc: '1980 FAIRHEAVEN LT (NAVY)',
+      vehicleDesc: '1988 COASTLINE GT COUPE',
       plateOnPass: '6HM-284',
       destination: 'HARBOR COVE (MILE 49)',
       expiry: 'EXP 02/2028',
@@ -912,8 +918,8 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
   {
     id: 'v_anom_rear_decoy',
     hourLabel: '03:28 AM',
-    vehicle: 'hatch',
-    paintHex: 0x4b2f45,
+    vehicle: 'suv',
+    paintHex: 0x2b2530,
     actualPlate: '7KP-924',
     hasHeadlights: true,
     hasEmergencyLights: false,
@@ -944,12 +950,12 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
       'MARCUS COLE: "Footsteps in the back alley? Just the wind in the pines, friend. Definitely do not turn around or check Cam Two."',
     voiceRate: 0.93,
     thermalTargets: [
-      { x: 0.36, y: 0.88, z: 0.12, heat: 0.90, scale: [0.38, 0.60, 0.36], kind: 'human' },
+      { x: 0.44, y: 1.24, z: 0.20, heat: 0.90, scale: [0.38, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'MARCUS D. COLE',
       passId: 'HC-64219',
-      vehicleDesc: '1986 KIRI HATCH',
+      vehicleDesc: '2013 HARBOR SRT SUV',
       plateOnPass: '7KP-924',
       destination: 'HARBOR COVE (MILE 49)',
       expiry: 'EXP 07/2027',
@@ -1015,7 +1021,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
   const randomizeAnomalyLook = (enc: EncounterSpec): EncounterSpec => {
     // Keep BOLO-locked vehicles recognizable (cop cruiser & white 4KX cargo van), vary everything else!
     if (enc.anomaly === 'plate_forger') {
-      const vehicles: Array<EncounterSpec['vehicle']> = ['sedan', 'wagon', 'hatch', 'pickup'];
+      const vehicles: Array<EncounterSpec['vehicle']> = ['coupe', 'suv', 'sedan', 'wagon', 'pickup'];
       enc.vehicle = pick(rng, vehicles);
       enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
       const passPlate = makeCoastalPlate(rng);
@@ -1027,7 +1033,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
       enc.thermalTargets = [{ ...pos, heat: 0.91, scale: [0.40, 0.62, 0.36], kind: 'human' }];
       enc.breachBehavior = rng() < 0.5 ? 'front_lunge' : 'rear_stalk';
     } else if (enc.anomaly === 'expired_northbound') {
-      const vehicles: Array<EncounterSpec['vehicle']> = ['pickup', 'sedan', 'wagon', 'hatch'];
+      const vehicles: Array<EncounterSpec['vehicle']> = ['suv', 'pickup', 'coupe', 'sedan', 'wagon'];
       enc.vehicle = pick(rng, vehicles);
       enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
       const plate = makeCoastalPlate(rng);
@@ -1038,7 +1044,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
       enc.thermalTargets = [{ ...pos, heat: 0.12, scale: [0.38, 0.62, 0.36], kind: 'human' }];
       enc.breachBehavior = rng() < 0.55 ? 'front_lunge' : 'rear_stalk';
     } else if (enc.anomaly === 'rear_decoy_stalker') {
-      const vehicles: Array<EncounterSpec['vehicle']> = ['hatch', 'sedan', 'wagon', 'pickup'];
+      const vehicles: Array<EncounterSpec['vehicle']> = ['suv', 'coupe', 'sedan', 'wagon'];
       enc.vehicle = pick(rng, vehicles);
       enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
       const plate = makeCoastalPlate(rng);
@@ -1062,7 +1068,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
       enc.pass.plateOnPass = nextPlate;
       rewriteEncounterPlateText(enc, prevPlate, nextPlate);
     } else if (enc.anomaly === 'final_mimic') {
-      const finaleVehicles: Array<EncounterSpec['vehicle']> = ['sedan', 'wagon', 'hatch'];
+      const finaleVehicles: Array<EncounterSpec['vehicle']> = ['coupe', 'suv', 'sedan', 'wagon'];
       const darkCoats = [0x12151a, 0x1d161b, 0x121c22, 0x201a16];
       enc.vehicle = pick(rng, finaleVehicles);
       enc.paintHex = pick(rng, darkCoats);

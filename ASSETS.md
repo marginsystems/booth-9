@@ -7,7 +7,7 @@ All shipped assets under `public/` are CC0 1.0 (Poly Haven), CC BY 4.0 (attribut
 Baked into `public/models/booth_world.glb`, `public/textures/lm_booth_int.webp`, `public/textures/lm_booth_ext.webp`, and `public/hdr/env_booth.hdr` via `blender/build_and_bake.py`:
 
 - **Models (CC0 1.0, Poly Haven):** `television_02`, `vintage_radio_transceiver`, `desk_lamp_arm_01`, `clipboard`, `plastic_thermos`, `cigarette_pack`, `vintage_lighter`, `vintage_flashlight`, `metal_trash_can`, `wall_clock`, `fire_alarm`, `utility_box_01`, `security_camera_01`, `security_light`, `concrete_road_barrier_02`, `street_lamp_01`, `caged_hanging_light`.
-- **Textures (CC0 1.0, Poly Haven):** `asphalt_04` (`public/textures/asphalt_*.jpg`), `dirty_concrete` (`public/textures/concrete_*.jpg`), `old_linoleum_flooring_01`, `green_metal_rust`, `rusty_painted_metal`, `painted_metal_shutter`, `concrete_wall_008`, `painted_plaster_wall`, `rust_coarse_01`.
+- **Textures (CC0 1.0, Poly Haven):** `asphalt_04` (`public/textures/asphalt_*.jpg`), `dirty_concrete` (`public/textures/concrete_*.jpg`), `forest_ground_04` (`public/textures/forest_*.webp` via `marginsystems/the-lost-storm@2ead84dc`), `mossy_rock` (`public/textures/moss_rock_*.webp` via `marginsystems/the-lost-storm@2ead84dc`), `seaside_rock` (`public/textures/wet_rock_*.webp` via `marginsystems/the-lost-storm@2ead84dc`), `old_linoleum_flooring_01`, `green_metal_rust`, `rusty_painted_metal`, `painted_metal_shutter`, `concrete_wall_008`, `painted_plaster_wall`, `rust_coarse_01`.
 
 ## Vehicles & Coastal Highway Scenery (CC BY 4.0)
 
@@ -23,8 +23,18 @@ Reused from `marginsystems/rainline` (fictional makes, no real car brands):
 | `public/models/traffic/taxi.glb` | Canyon '75 Taxi by Daniel Zhabotinsky (Sketchfab) | CC BY 4.0 |
 | `public/models/traffic/van.glb` | Shvan '92 by Daniel Zhabotinsky (Sketchfab) | CC BY 4.0 |
 | `public/models/traffic/ambulance.glb` | Shvan '92 Ambulance by Daniel Zhabotinsky (Sketchfab) | CC BY 4.0 |
+| `public/models/traffic/coupe.glb` | Sculpted coupe (`car.glb` via `marginsystems/coastline@267eb87a`) | MIT |
+| `public/models/traffic/suv.glb` | 2013 Jeep Grand Cherokee SRT8 by Galaxy Car Showroom (Sketchfab, badging scrubbed via `marginsystems/coastline@267eb87a`) | CC BY 4.0 |
 | `public/models/scenery/pine.glb` | Pine trees pack by LOLIPOP (Sketchfab) | CC BY 4.0 |
 | `public/models/scenery/ponderosa-mature.glb` | Pine Forest at Sunset by Jagobo (Sketchfab) | CC BY 4.0 |
+| `public/models/scenery/rock_face_a.glb` | Rock Face 01 (`rock_face_01`) by Dario Barresi (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/rock_face_b.glb` | Rock Face 02 (`rock_face_02`) by Dario Barresi & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/boulder_large.glb` | Boulder 01 (`boulder_01`) by Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/boulder_mossy_a.glb`, `boulder_mossy_b.glb`, `boulder_mossy_c.glb` | Rock Medium packs by Quaternius (Poly Pizza via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/earth_roots_a.glb`, `earth_roots_b.glb` | Root Cluster 01 & 02 by Jenelle van Heerden & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/moss_bank_a.glb`, `moss_bank_b.glb` | Mossy turf mounds (`marginsystems/the-lost-storm@2ead84dc`) | MIT |
+| `public/models/scenery/dead_tree_a.glb` | Dead Tree Trunk 02 by Jenelle van Heerden & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/dead_tree_large.glb`, `dead_tree_medium.glb` | Gnarled coastal dead trees (`marginsystems/the-lost-storm@2ead84dc`) | MIT |
 | `public/models/scenery/cone.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
 | `public/models/scenery/refuse-bin.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
 | `public/models/scenery/hill-outcrop.glb` | Namaqualand Boulder 03 by Jenelle van Heerden & Dario Barresi (Poly Haven, 2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |

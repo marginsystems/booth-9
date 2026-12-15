@@ -12,6 +12,7 @@ import {
 import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
+import { installDarkLightSkip } from './render/dark-light-skip.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
 import {
@@ -49,6 +50,9 @@ declare global {
 }
 
 async function boot(): Promise<void> {
+  // Color-gated dark-light skip: permanently visible lights at intensity 0 skip PBR shading cleanly!
+  installDarkLightSkip();
+
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -67,8 +71,8 @@ async function boot(): Promise<void> {
   const lowPowerSoftwareGl = /swiftshader|llvmpipe|software/i.test(gpuStr);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05090e);
-  scene.fog = new THREE.FogExp2(0x060b12, 0.044);
+  scene.background = new THREE.Color(0x03060a);
+  scene.fog = new THREE.FogExp2(0x05090f, 0.048);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
   // Player camera sees Main (0) + HideInMirror (1), NEVER MirrorOnly (2) or Thermal (3)
@@ -174,11 +178,8 @@ async function boot(): Promise<void> {
   bounceLight.attach(hardware.group);
 
   // Wait for off-thread bounce-light precompute to finish uploading to GPU memory before warmup compile
+  // (No unoccluded HemisphereLight wash: Cycles GI + precomputed bounce-light carry deep dark-noir shadows!)
   const bounceStats = await bounceLight.ready;
-
-  // Subtle ambient coastal storm fill so dark exterior silhouettes never clip to flat black
-  const hemi = new THREE.HemisphereLight(0x3a5272, 0x101418, 0.30);
-  scene.add(hemi);
 
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
 
@@ -576,7 +577,7 @@ async function boot(): Promise<void> {
       return;
     }
 
-    if (preset === 'suit_commuter') {
+    if (preset === 'suit_commuter' || preset === 'veh_coupe') {
       const enc = EXTRA_SAFE_ENCOUNTERS[0];
       sim.mode = 'playing';
       sim.encounterIndex = 1;
@@ -594,6 +595,27 @@ async function boot(): Promise<void> {
       sim.setSubtitle(enc.greetSubtitle, 10);
       curYaw = 0;
       curPitch = -0.11;
+      return;
+    }
+
+    if (preset === 'veh_suv') {
+      const enc = EXTRA_ANOMALY_ENCOUNTERS[2];
+      sim.mode = 'playing';
+      sim.encounterIndex = 5;
+      sim.currentEncounter = enc;
+      sim.carPhase = 'stopped';
+      sim.carX = getVehicleStopX(enc.vehicle);
+      sim.carLightsOn = true;
+      sim.passInTray = true;
+      sim.decisionMade = 'none';
+      vehicles.loadEncounter(enc);
+      loadedEncounterId = enc.id;
+      sim.station = 'center';
+      sim.crtChannel = 'rear';
+      sim.floodlightOn = true;
+      sim.setSubtitle(enc.greetSubtitle, 10);
+      curYaw = 0;
+      curPitch = -0.10;
       return;
     }
 
@@ -625,7 +647,7 @@ async function boot(): Promise<void> {
       sim.encounterIndex = 4;
       sim.currentEncounter = enc;
       sim.carPhase = 'approaching';
-      sim.carX = 6.2;
+      sim.carX = 4.6;
       sim.carSpeed = 5.4;
       sim.carLightsOn = true;
       vehicles.loadEncounter(enc);
@@ -634,7 +656,7 @@ async function boot(): Promise<void> {
       sim.crtChannel = 'thermal';
       sim.floodlightOn = false;
       sim.dread = 0.38;
-      curYaw = -0.26;
+      curYaw = -0.22;
       curPitch = -0.09;
       return;
     }

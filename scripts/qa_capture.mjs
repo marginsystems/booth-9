@@ -57,8 +57,9 @@ const SHOTS = [
   'veh_6', // Med-4 ambulance (corrupted pale MakeHuman)
   'veh_7', // Toby hatch (MakeHuman man)
   'veh_8', // Final Visitor sedan (Doctor + Hollow Walker)
-  'suit_commuter', // Wave 4: 2K KTX2 Suit character + sedan
-  'fog_approach', // Wave 4: headlights cutting through volumetric coastal fog & rain streaks
+  'suit_commuter', // Wave 5: 3.1 MB sculpted coupe.glb + 2K KTX2 Suit driver + rain wipers
+  'veh_suv', // Wave 5: sculpted Grand Cherokee SRT8 suv.glb + rain-beaded metallic paint
+  'fog_approach', // Wave 5: AAA optical headlights, dual-beam ground throw & grounded moody forest cliffside
   'rear_decoy', // Wave 4: proactive Hollow Walker creeping on CAM-02 while decoy stalls
   'thermal_stowaways',
   'cold_cop_mirror',

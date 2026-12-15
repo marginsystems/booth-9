@@ -3,7 +3,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { BreachPhase, DriverCastProfile, EncounterSpec, VehicleModelId } from '../sim/types.ts';
-import { createVolumetricBeamMaterial } from './atmosphere-fx.ts';
+import { createVehicleOpticsAssembly } from './vehicle-headlights.ts';
 
 /**
  * Three.js Layer Architecture for BOOTH 9:
@@ -38,6 +38,12 @@ export interface VehicleCabinSpec {
   plateFrontZ: number;
   plateRearY: number;
   plateRearZ: number;
+  wiperY: number;
+  wiperZ: number;
+  wiperPitch: number;
+  shadowWidth: number;
+  shadowLength: number;
+  hasNativeOptics?: boolean;
   hasLightbar?: boolean;
   lightbarY?: number;
   lightbarZ?: number;
@@ -50,6 +56,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.38, seatZ: 0.24, backZ: -0.78,
     roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
     plateFrontY: 0.44, plateFrontZ: 2.52, plateRearY: 0.56, plateRearZ: -2.52,
+    wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.35, shadowLength: 5.55,
   },
   wagon: {
     head: [0.60, 0.677, 2.209, 0.38, 0.22],
@@ -57,6 +64,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.38, seatZ: 0.24, backZ: -0.80,
     roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
     plateFrontY: 0.44, plateFrontZ: 2.53, plateRearY: 0.56, plateRearZ: -2.53,
+    wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.35, shadowLength: 5.55,
   },
   hatch: {
     head: [0.58, 0.64, 2.003, 0.27, 0.22],
@@ -64,6 +72,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.36, seatZ: 0.16, backZ: -0.74,
     roofY: 1.32, targetHeadTopY: 1.15, driverScale: 0.82, stopX: 0.36,
     plateFrontY: 0.40, plateFrontZ: 2.18, plateRearY: 0.54, plateRearZ: -2.18,
+    wiperY: 0.81, wiperZ: 0.92, wiperPitch: -0.76, shadowWidth: 2.15, shadowLength: 4.85,
   },
   pickup: {
     head: [0.621, 0.66, 2.057, 0.32, 0.27],
@@ -71,6 +80,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.36, seatZ: 0.26, backZ: -1.10,
     roofY: 1.29, targetHeadTopY: 1.13, driverScale: 0.82, stopX: 0.46,
     plateFrontY: 0.42, plateFrontZ: 2.38, plateRearY: 0.50, plateRearZ: -2.38,
+    wiperY: 0.81, wiperZ: 0.96, wiperPitch: -0.62, shadowWidth: 2.32, shadowLength: 5.25,
   },
   van: {
     head: [0.665, 0.972, 2.405, 0.34, 0.19],
@@ -78,6 +88,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.46, seatZ: 1.14, backZ: -0.68,
     roofY: 1.93, targetHeadTopY: 1.62, driverScale: 0.88, stopX: 1.34,
     plateFrontY: 0.54, plateFrontZ: 2.48, plateRearY: 0.62, plateRearZ: -2.48,
+    wiperY: 1.21, wiperZ: 1.96, wiperPitch: -0.48, shadowWidth: 2.55, shadowLength: 5.65,
   },
   police: {
     head: [0.585, 0.681, 2.257, 0.38, 0.21],
@@ -85,6 +96,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.38, seatZ: 0.24, backZ: -0.78,
     roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
     plateFrontY: 0.44, plateFrontZ: 2.56, plateRearY: 0.56, plateRearZ: -2.56,
+    wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.38, shadowLength: 5.60,
     hasLightbar: true, lightbarY: 1.48, lightbarZ: -0.22,
   },
   taxi: {
@@ -93,6 +105,7 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.42, seatZ: 0.36, backZ: -0.78,
     roofY: 1.73, targetHeadTopY: 1.50, driverScale: 0.88, stopX: 0.56,
     plateFrontY: 0.48, plateFrontZ: 2.68, plateRearY: 0.58, plateRearZ: -2.68,
+    wiperY: 1.09, wiperZ: 1.24, wiperPitch: -0.72, shadowWidth: 2.55, shadowLength: 5.85,
   },
   ambulance: {
     head: [0.665, 0.962, 2.467, 0.34, 0.19],
@@ -100,7 +113,26 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
     driverX: 0.46, seatZ: 1.18, backZ: -0.72,
     roofY: 2.23, targetHeadTopY: 1.62, driverScale: 0.88, stopX: 1.38,
     plateFrontY: 0.54, plateFrontZ: 2.54, plateRearY: 0.62, plateRearZ: -2.54,
+    wiperY: 1.21, wiperZ: 2.00, wiperPitch: -0.48, shadowWidth: 2.65, shadowLength: 5.85,
     hasLightbar: true, lightbarY: 2.20, lightbarZ: 1.12,
+  },
+  coupe: {
+    head: [0.66, 0.64, 2.20, 0.34, 0.16],
+    tail: [0.66, 0.72, -2.20, 0.34, 0.14],
+    driverX: 0.40, seatZ: 0.06, backZ: -0.78,
+    roofY: 1.24, targetHeadTopY: 1.09, driverScale: 0.80, stopX: 0.26,
+    plateFrontY: 0.38, plateFrontZ: 2.29, plateRearY: 0.56, plateRearZ: -2.26,
+    wiperY: 0.77, wiperZ: 0.94, wiperPitch: -0.94, shadowWidth: 2.45, shadowLength: 5.25,
+    hasNativeOptics: true,
+  },
+  suv: {
+    head: [0.74, 0.88, 2.34, 0.36, 0.18],
+    tail: [0.74, 0.96, -2.35, 0.36, 0.18],
+    driverX: 0.44, seatZ: 0.22, backZ: -0.78,
+    roofY: 1.89, targetHeadTopY: 1.56, driverScale: 0.86, stopX: 0.42,
+    plateFrontY: 0.46, plateFrontZ: 2.44, plateRearY: 0.68, plateRearZ: -2.44,
+    wiperY: 1.16, wiperZ: 1.16, wiperPitch: -0.76, shadowWidth: 2.62, shadowLength: 5.55,
+    hasNativeOptics: true,
   },
 };
 
@@ -251,6 +283,152 @@ function createSteeringWheelAssembly(): THREE.Group {
   return g;
 }
 
+/** Build glowing retro 1980s interior instrument cluster + dash binnacle + rearview mirror. */
+function createCabinDashboardKit(): { group: THREE.Group; gaugeMat: THREE.MeshBasicMaterial } {
+  const group = new THREE.Group();
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#070a09';
+  ctx.fillRect(0, 0, 256, 96);
+  // Warm emerald & amber analog speedometer/tachometer rings
+  for (const [cx, r, col] of [[68, 32, '#4effa4'], [148, 30, '#4effa4'], [214, 18, '#ffae42']] as const) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, 50, r, Math.PI * 0.78, Math.PI * 2.22);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff6038';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, 50);
+    ctx.lineTo(cx - r * 0.45, 50 - r * 0.52);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0x111417, roughness: 0.82, metalness: 0.10 });
+  // Slim interior gauge bezel strictly tucked inside the cabin behind the steering wheel (zero hood clipping!)
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.095, 0.03), dashMat);
+  bezel.position.set(0, 0, 0.015);
+  const gaugeMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.4, 1.4, 1.4) });
+  const gauges = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.075), gaugeMat);
+  gauges.position.set(0, 0, -0.002);
+  gauges.rotation.y = Math.PI;
+
+  // Interior hanging rearview mirror tucked cleanly under upper windshield header
+  const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.07, 6), dashMat);
+  mirrorStem.position.set(-0.34, 0.32, -0.02);
+  const mirrorBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.02), dashMat);
+  mirrorBody.position.set(-0.34, 0.28, -0.02);
+
+  group.add(bezel, gauges, mirrorStem, mirrorBody);
+  return { group, gaugeMat };
+}
+
+/** Build animated 3D dual windshield wipers seated flush against every vehicle's windshield glass! */
+function createWindshieldWiperKit(): { group: THREE.Group; armL: THREE.Group; armR: THREE.Group } {
+  const group = new THREE.Group();
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x101316, roughness: 0.48, metalness: 0.65 });
+
+  const makeArm = (x: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.33, 0.009), metalMat);
+    arm.position.set(0, 0.165, 0.006);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.27, 0.011), metalMat);
+    blade.position.set(0.010, 0.24, 0.002);
+    pivot.add(arm, blade);
+    return pivot;
+  };
+
+  const armL = makeArm(-0.32);
+  const armR = makeArm(0.24);
+  group.add(armL, armR);
+  return { group, armL, armR };
+}
+
+/**
+ * Coastline-grade automotive metallic-flake clearcoat + Fresnel paint flop + specular
+ * highlight-knee clamp + procedural rain-beaded wet hood/roof sheen (chains cleanly with |bounce-light).
+ */
+function enhanceVehiclePaintMaterial(
+  material: THREE.MeshPhysicalMaterial,
+  paintTimeUniform: { value: number },
+): void {
+  const prevCompile = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'booth9-car-paint-v1';
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    shader.uniforms.uPaintRainTime = paintTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPaintLocal;\nvarying vec3 vPaintNormalObj;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvPaintLocal = position;\nvPaintNormalObj = normalize(objectNormal);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uPaintRainTime;
+        varying vec3 vPaintLocal;
+        varying vec3 vPaintNormalObj;
+        float paintFlakeHash(vec3 p) {
+          vec3 q = fract(p * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Rich automotive Fresnel paint flop (deeper metallic tone at grazing angles)
+        float paintViewDot = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+        float paintFlop = pow(max(1.0 - paintViewDot, 0.0), 2.5);
+        diffuseColor.rgb *= mix(1.04, 0.68, paintFlop * 0.68);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        // Micro metallic flake sparkle + rain-beaded wet clearcoat sheen across upward hood/roof panels!
+        float flakeFoot = length(fwidth(vPaintLocal * 360.0));
+        float flakeFade = 1.0 - smoothstep(0.35, 1.6, flakeFoot);
+        float flakeSparkle = smoothstep(0.76, 0.99, paintFlakeHash(floor(vPaintLocal * 360.0))) * flakeFade;
+        float upFacing = smoothstep(0.25, 0.85, vPaintNormalObj.y);
+        vec2 beadCell = floor(vPaintLocal.xz * 26.0);
+        vec2 beadUv = fract(vPaintLocal.xz * 26.0) - 0.5;
+        float beadSeed = paintFlakeHash(vec3(beadCell, 7.1));
+        float beadMask = smoothstep(0.24, 0.07, length(beadUv)) * step(0.48, beadSeed) * upFacing;
+        float wetPulse = 0.85 + 0.15 * sin(uPaintRainTime * 2.4 + beadSeed * 25.0);
+        roughnessFactor = clamp(roughnessFactor - flakeSparkle * 0.055 - beadMask * 0.14 * wetPulse, 0.10, 1.0);`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // Soft specular highlight knee prevents blown-out white glare orbs on wet car clearcoat
+        vec3 paintHi = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+        #ifdef USE_CLEARCOAT
+          paintHi += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
+        #endif
+        float paintPeak = max(paintHi.r, max(paintHi.g, paintHi.b));
+        if (paintPeak > 1.35) {
+          float excess = paintPeak - 1.35;
+          float retained = (1.35 + excess / (1.0 + excess / 1.15)) / paintPeak;
+          reflectedLight.directSpecular *= retained;
+          reflectedLight.indirectSpecular *= retained;
+          #ifdef USE_CLEARCOAT
+            clearcoatSpecularDirect *= retained;
+            clearcoatSpecularIndirect *= retained;
+          #endif
+        }`,
+      );
+  };
+  material.needsUpdate = true;
+}
+
 export interface VehicleSystem {
   carRoot: THREE.Group;
   prowlerGroup: THREE.Group;
@@ -301,9 +479,10 @@ export async function createVehicleSystem(
   carRoot.rotation.y = -Math.PI / 2;
   scene.add(carRoot);
 
-  // Preload all 8 real vehicles + 2K KTX2 MakeHuman civilians & casual-suit cast + animations + Hollow Walker & Doctor!
+  // Preload all 10 real vehicles (including sculpted coupe & Grand Cherokee SUV!) + 2K MakeHuman cast + horror rigs!
+  const paintTimeUniform = { value: 0 };
   const vehicleModels = new Map<VehicleModelId, THREE.Group>();
-  const modelIds: VehicleModelId[] = ['sedan', 'wagon', 'pickup', 'van', 'police', 'taxi', 'ambulance', 'hatch'];
+  const modelIds: VehicleModelId[] = ['sedan', 'wagon', 'pickup', 'van', 'police', 'taxi', 'ambulance', 'hatch', 'coupe', 'suv'];
 
   const [civiliansGltf, characterGltf, animsGltf, hollowGltf, doctorGltf] = await Promise.all([
     loader.loadAsync('./models/civilians.glb'),
@@ -318,46 +497,66 @@ export async function createVehicleSystem(
         if (!(o instanceof THREE.Mesh)) return;
         o.castShadow = false;
         o.receiveShadow = true;
-        const m = o.material as THREE.MeshStandardMaterial;
-        if (!m || !m.name) return;
-        if (m.name === 'Body') {
-          const baseCol = m.color ? m.color.clone() : new THREE.Color(0x444c54);
-          if (id === 'police' || id === 'ambulance') {
-            baseCol.multiplyScalar(0.74);
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const nextMats = mats.map((raw) => {
+          const m = raw as THREE.MeshStandardMaterial;
+          if (!m || !m.name) return raw;
+          if (m.name === 'Body' || m.name === 'Paint') {
+            const baseCol = m.color ? m.color.clone() : new THREE.Color(0x444c54);
+            if (id === 'police' || id === 'ambulance') {
+              baseCol.multiplyScalar(0.72);
+            }
+            const phys = new THREE.MeshPhysicalMaterial({
+              color: baseCol,
+              map: m.map,
+              normalMap: m.normalMap,
+              roughnessMap: m.roughnessMap,
+              metalnessMap: m.metalnessMap,
+              roughness: 0.24,
+              metalness: 0.46,
+              clearcoat: 0.85,
+              clearcoatRoughness: 0.16,
+              envMapIntensity: 0.92,
+            });
+            phys.name = m.name;
+            enhanceVehiclePaintMaterial(phys, paintTimeUniform);
+            return phys;
           }
-          const phys = new THREE.MeshPhysicalMaterial({
-            color: baseCol,
-            map: m.map,
-            normalMap: m.normalMap,
-            roughnessMap: m.roughnessMap,
-            metalnessMap: m.metalnessMap,
-            roughness: 0.34,
-            metalness: 0.26,
-            clearcoat: 0.48,
-            clearcoatRoughness: 0.32,
-            envMapIntensity: 0.72,
-          });
-          phys.name = 'Body';
-          o.material = phys;
-        } else if (m.name === 'Glass') {
-          // Low-glare tinted automotive glass (zero mirror-ball floodlight hotspot blocking driver face!)
-          const glass = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(0x091118),
-            roughness: 0.62,
-            metalness: 0.0,
-            transparent: true,
-            opacity: 0.15,
-            envMapIntensity: 0.22,
-            depthWrite: false,
-          });
-          glass.name = 'Glass';
-          o.material = glass;
-        } else if (m.name === 'Lamps') {
-          const lampM = m.clone();
-          lampM.emissive = new THREE.Color(0xfff1cc);
-          lampM.emissiveIntensity = 1.6;
-          o.material = lampM;
-        }
+          if (m.name === 'Glass') {
+            const glass = new THREE.MeshStandardMaterial({
+              color: new THREE.Color(0x091118),
+              roughness: 0.56,
+              metalness: 0.0,
+              transparent: true,
+              opacity: 0.16,
+              envMapIntensity: 0.24,
+              depthWrite: false,
+            });
+            glass.name = 'Glass';
+            return glass;
+          }
+          if (m.name === 'Headlight' || m.name === 'Lamps') {
+            const lampM = m.clone();
+            lampM.emissive = new THREE.Color(0xfff0cc);
+            lampM.emissiveIntensity = m.name === 'Headlight' ? 4.8 : 2.2;
+            return lampM;
+          }
+          if (m.name === 'Taillight' || m.name === 'BrakeLens') {
+            const tailM = m.clone();
+            tailM.emissive = new THREE.Color(0xff1808);
+            tailM.emissiveIntensity = m.name === 'BrakeLens' ? 3.2 : 1.9;
+            return tailM;
+          }
+          if (m.name === 'Tyre') {
+            const tyreM = m.clone();
+            tyreM.color.setHex(0x16181c);
+            tyreM.roughness = 0.34;
+            tyreM.metalness = 0.04;
+            return tyreM;
+          }
+          return raw;
+        });
+        o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
       });
       vehicleModels.set(id, root);
     }),
@@ -642,39 +841,21 @@ export async function createVehicleSystem(
   const jumpscareLightsGroup = new THREE.Group();
   scene.add(jumpscareLightsGroup);
 
-  // Twin Live Headlight SpotLights + SpotTargets (live inside permanent carLightsGroup!)
-  const headLightL = new THREE.SpotLight(0xfff0cc, 0.0, 26, Math.PI / 5.2, 0.55, 1.4);
-  const headLightR = new THREE.SpotLight(0xfff0cc, 0.0, 26, Math.PI / 5.2, 0.55, 1.4);
-  const headTargetL = new THREE.Object3D();
-  const headTargetR = new THREE.Object3D();
-  headTargetL.position.set(-0.55, 0.2, 14.0);
-  headTargetR.position.set(0.55, 0.2, 14.0);
-  headLightL.target = headTargetL;
-  headLightR.target = headTargetR;
-  carLightsGroup.add(headLightL, headLightR, headTargetL, headTargetR);
+  // Single disciplined forward headlight SpotLight + SpotTarget (inside permanent carLightsGroup!)
+  // Paired with optical dual-exp lens halos, feathered 22m wet-road beam throw & soft fog cones!
+  const headLight = new THREE.SpotLight(0xffeacc, 0.0, 28, Math.PI / 3.8, 0.85, 1.45);
+  const headTarget = new THREE.Object3D();
+  headTarget.position.set(0.0, 0.18, 16.0);
+  headLight.target = headTarget;
+  carLightsGroup.add(headLight, headTarget);
 
-  // Soft Fresnel edge-faded, mist-modulated volumetric headlight beams!
-  const coneGeo = new THREE.ConeGeometry(1.65, 8.8, 22, 1, true);
-  coneGeo.translate(0, -4.4, 0);
-  coneGeo.rotateX(-Math.PI / 2);
-  const coneMat = createVolumetricBeamMaterial(0xffe6b2, 0.22, 0.52);
-  const beamConeL = new THREE.Mesh(coneGeo, coneMat);
-  const beamConeR = new THREE.Mesh(coneGeo, coneMat);
-  const headGlowGeo = new THREE.PlaneGeometry(0.38, 0.21);
-  const headGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 3.2, 2.3), side: THREE.DoubleSide });
-  const tailGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.16, 0.10), side: THREE.DoubleSide });
-  const revGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 2.9, 2.5), side: THREE.DoubleSide });
-  const headGlowL = new THREE.Mesh(headGlowGeo, headGlowMat);
-  const headGlowR = new THREE.Mesh(headGlowGeo, headGlowMat);
-  const tailGlowL = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), tailGlowMat);
-  const tailGlowR = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), tailGlowMat);
-  const revGlowL = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.10), revGlowMat);
-  const revGlowR = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.10), revGlowMat);
-  carRoot.add(beamConeL, beamConeR, headGlowL, headGlowR, tailGlowL, tailGlowR, revGlowL, revGlowR);
+  // AAA Optical Headlights, Taillights, Ground Beam Projection, Contact Shadow & Soft Mist Cones!
+  const optics = createVehicleOpticsAssembly();
+  carRoot.add(optics.root);
 
   // Emergency Lightbar Flashing PointLights (live inside permanent carLightsGroup!)
-  const emergRedLight = new THREE.PointLight(0xff1814, 0, 12, 1.6);
-  const emergBlueLight = new THREE.PointLight(0x1a5aff, 0, 12, 1.6);
+  const emergRedLight = new THREE.PointLight(0xff1814, 0, 12, 1.7);
+  const emergBlueLight = new THREE.PointLight(0x1a5aff, 0, 12, 1.7);
   const emergRedBulb = new THREE.Mesh(
     new THREE.BoxGeometry(0.42, 0.12, 0.18),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 0.15, 0.1) }),
@@ -686,20 +867,26 @@ export async function createVehicleSystem(
   carLightsGroup.add(emergRedLight, emergBlueLight);
   carRoot.add(emergRedBulb, emergBlueBulb);
 
-  // Dedicated Booth-Side Driver Face Key Light & Backseat Reveal Light (inside permanent carLightsGroup!)
-  const driverFaceLight = new THREE.PointLight(0xffe6c2, 0.0, 2.6, 1.9);
-  const backseatLight = new THREE.PointLight(0xdceeff, 0.0, 3.0, 1.7);
-  carLightsGroup.add(driverFaceLight, backseatLight);
+  // Compact localized Driver Face Key Light (inside permanent carLightsGroup; Floodlight illuminates backseat!)
+  const driverFaceLight = new THREE.PointLight(0xffe2bc, 0.0, 2.0, 2.0);
+  carLightsGroup.add(driverFaceLight);
 
-  // Reusable shared static geometries & steering wheel (eliminates per-encounter GPU buffer leaks!)
+  // Reusable shared static geometries & 3D cabin/exterior detail kits (zero per-encounter GPU leaks!)
   const sharedSteeringWheel = createSteeringWheelAssembly();
+  const sharedDashKit = createCabinDashboardKit();
+  const sharedWiperKit = createWindshieldWiperKit();
   const sharedPlateGeo = new THREE.PlaneGeometry(0.42, 0.20);
+  const sharedPlateBracketGeo = new THREE.BoxGeometry(0.45, 0.23, 0.018);
+  const sharedPlateBracketMat = new THREE.MeshStandardMaterial({ color: 0x121518, roughness: 0.62, metalness: 0.45 });
+  const sharedTagLampGeo = new THREE.BoxGeometry(0.18, 0.016, 0.024);
+  const sharedTagLampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.55, 1.1) });
   const sharedThermalHullGeo = new THREE.BoxGeometry(1.78, 0.92, 4.35);
   const sharedThermalEngineGeo = new THREE.BoxGeometry(1.12, 0.52, 0.96);
   const sharedThermalHeadGeo = new THREE.SphereGeometry(0.145, 12, 10);
 
   // Active encounter animation & disposal tracking
   let activeEncounter: EncounterSpec | null = null;
+  let activeHeadlampMats: THREE.MeshStandardMaterial[] = [];
   let activeDriverHead: THREE.Bone | null = null;
   let activeDriverAnimated = false;
   let activeDriverHeadBaseQuat = new THREE.Quaternion();
@@ -802,6 +989,7 @@ export async function createVehicleSystem(
   function loadEncounter(enc: EncounterSpec): void {
     disposeEncounterResources();
     activeEncounter = enc;
+    activeHeadlampMats = [];
     activeDriverHead = null;
     activeDriverAnimated = false;
     activeHeadOverrides = [];
@@ -819,33 +1007,44 @@ export async function createVehicleSystem(
     const proto = vehicleModels.get(enc.vehicle);
     if (proto) {
       const carClone = proto.clone(true);
-      if (enc.vehicle !== 'police' && enc.vehicle !== 'ambulance') {
-        carClone.traverse((o) => {
-          if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'Body') {
-            const m = (o.material as THREE.MeshPhysicalMaterial).clone();
+      carClone.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const nextMats = mats.map((raw) => {
+          const mat = raw as THREE.MeshStandardMaterial;
+          if (!mat || !mat.name) return raw;
+          if ((mat.name === 'Body' || mat.name === 'Paint') && enc.vehicle !== 'police' && enc.vehicle !== 'ambulance') {
+            const m = (mat as THREE.MeshPhysicalMaterial).clone();
             m.color.setHex(enc.paintHex);
-            o.material = m;
+            enhanceVehiclePaintMaterial(m, paintTimeUniform);
             encounterDisposables.push(m);
+            return m;
           }
+          if (mat.name === 'Headlight' || mat.name === 'Lamps') {
+            const lm = mat.clone();
+            encounterDisposables.push(lm);
+            activeHeadlampMats.push(lm);
+            return lm;
+          }
+          return raw;
         });
-      }
+        o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
+      });
       chassisSlot.add(carClone);
       onAttachBounce?.(carClone);
     }
 
-    // Position headlights, volumetric beams & taillights
+    // Configure single disciplined forward headlight SpotLight + AAA optical lens/beam/contact-shadow rig!
     const [hx, hy, hz] = spec.head;
     const [tx, ty, tz] = spec.tail;
-    headLightL.position.set(-hx, hy, hz + 0.08);
-    headLightR.position.set(hx, hy, hz + 0.08);
-    beamConeL.position.set(-hx, hy, hz + 0.06);
-    beamConeR.position.set(hx, hy, hz + 0.06);
-    headGlowL.position.set(-hx, hy, hz + 0.04);
-    headGlowR.position.set(hx, hy, hz + 0.04);
-    tailGlowL.position.set(-tx, ty, tz - 0.04);
-    tailGlowR.position.set(tx, ty, tz - 0.04);
-    revGlowL.position.set(-tx * 0.72, ty - 0.02, tz - 0.045);
-    revGlowR.position.set(tx * 0.72, ty - 0.02, tz - 0.045);
+    headLight.position.set(0, hy + 0.06, hz + 0.10);
+    optics.configure({
+      head: [hx, hy, hz],
+      tail: [tx, ty, tz],
+      hasNativeOptics: Boolean(spec.hasNativeOptics),
+      shadowWidth: spec.shadowWidth,
+      shadowLength: spec.shadowLength,
+    });
 
     if (spec.hasLightbar && spec.lightbarY && spec.lightbarZ !== undefined) {
       emergRedLight.position.set(-0.34, spec.lightbarY + 0.14, spec.lightbarZ);
@@ -856,11 +1055,10 @@ export async function createVehicleSystem(
     emergRedBulb.visible = enc.hasEmergencyLights;
     emergBlueBulb.visible = enc.hasEmergencyLights;
 
-    // Position interior cabin lights inward & slightly behind windshield so driver face is warmly lit without glare!
+    // Position compact localized driver face key light cleanly inside cabin
     driverFaceLight.position.set(spec.driverX - 0.12, spec.targetHeadTopY - 0.10, spec.seatZ + 0.02);
-    backseatLight.position.set(0.06, spec.targetHeadTopY - 0.06, spec.backZ + 0.18);
 
-    // Front & Rear Readable License Plates (pooled PlaneGeometry, disposed CanvasTexture + Material!)
+    // Front & Rear Readable License Plates with 3D Recessed Bracket & Subtle Overhead Tag-Lamp Glow
     const plateTex = makeLicensePlateTexture(enc.actualPlate);
     const plateMat = new THREE.MeshStandardMaterial({
       map: plateTex,
@@ -871,18 +1069,27 @@ export async function createVehicleSystem(
       emissiveIntensity: 0.28,
     });
     encounterDisposables.push(plateTex, plateMat);
+    const frontBracket = new THREE.Mesh(sharedPlateBracketGeo, sharedPlateBracketMat);
+    frontBracket.position.set(0, spec.plateFrontY, spec.plateFrontZ - 0.011);
+    const frontTagLamp = new THREE.Mesh(sharedTagLampGeo, sharedTagLampMat);
+    frontTagLamp.position.set(0, spec.plateFrontY + 0.115, spec.plateFrontZ + 0.008);
     const frontPlate = new THREE.Mesh(sharedPlateGeo, plateMat);
     frontPlate.position.set(0, spec.plateFrontY, spec.plateFrontZ);
-    plateSlot.add(frontPlate);
+    plateSlot.add(frontBracket, frontTagLamp, frontPlate);
 
+    const rearBracket = new THREE.Mesh(sharedPlateBracketGeo, sharedPlateBracketMat);
+    rearBracket.position.set(0, spec.plateRearY, spec.plateRearZ + 0.011);
     const rearPlate = new THREE.Mesh(sharedPlateGeo, plateMat);
     rearPlate.position.set(0, spec.plateRearY, spec.plateRearZ);
     rearPlate.rotation.y = Math.PI;
-    plateSlot.add(rearPlate);
+    plateSlot.add(rearBracket, rearPlate);
 
-    // Mount pooled 3D Steering Wheel on US LEFT DRIVER SIDE (+spec.driverX)
+    // Mount pooled 3D Steering Wheel, Glowing Interior Gauges + Rearview Mirror & Flush Animated Rain Wipers!
     sharedSteeringWheel.position.set(spec.driverX, spec.targetHeadTopY - 0.32, spec.seatZ + 0.38);
-    interiorSlot.add(sharedSteeringWheel);
+    sharedDashKit.group.position.set(spec.driverX, spec.targetHeadTopY - 0.34, spec.seatZ + 0.42);
+    sharedWiperKit.group.position.set(0, spec.wiperY, spec.wiperZ);
+    sharedWiperKit.group.rotation.x = spec.wiperPitch;
+    interiorSlot.add(sharedSteeringWheel, sharedDashKit.group, sharedWiperKit.group);
 
     // Mount High-Fidelity 2K Rigged Driver inside US LEFT DRIVER SEAT (+spec.driverX -> directly next to Booth 9 window!)
     let driverRoot: THREE.Object3D;
@@ -1044,6 +1251,7 @@ export async function createVehicleSystem(
   function clearEncounter(): void {
     disposeEncounterResources();
     activeEncounter = null;
+    activeHeadlampMats = [];
     activeMixers = [];
     activeHeadOverrides = [];
     activeCrawlers = [];
@@ -1164,22 +1372,35 @@ export async function createVehicleSystem(
       carLightsGroup.position.copy(carRoot.position);
       carLightsGroup.quaternion.copy(carRoot.quaternion);
 
+      paintTimeUniform.value = time;
       const showHead = carVisible && carLightsOn;
-      headLightL.intensity = showHead ? 20.0 : 0;
-      headLightR.intensity = showHead ? 20.0 : 0;
-      beamConeL.visible = showHead;
-      beamConeR.visible = showHead;
-      coneMat.uniforms.uTime.value = time;
-      coneMat.uniforms.uOpacity.value = showHead ? 0.22 : 0.0;
-      headGlowL.visible = showHead;
-      headGlowR.visible = showHead;
-      tailGlowL.visible = carVisible;
-      tailGlowR.visible = carVisible;
+      headLight.intensity = showHead ? 22.0 : 0;
       const braking = carPhase === 'stopped' || (carPhase === 'approaching' && carX < spec.stopX + 7.0);
-      tailGlowMat.color.setRGB(braking ? 4.2 : 2.1, braking ? 0.22 : 0.12, braking ? 0.14 : 0.08);
       const reversing = carPhase === 'reversing_out';
-      revGlowL.visible = carVisible && reversing;
-      revGlowR.visible = carVisible && reversing;
+      for (const lm of activeHeadlampMats) {
+        lm.emissiveIntensity = showHead ? (lm.name === 'Headlight' ? 4.8 : 2.2) : 0.0;
+      }
+      optics.update({
+        time,
+        carVisible,
+        headlightsOn: carLightsOn,
+        braking,
+        reversing,
+        carWorldPos: carRoot.position,
+        cameraWorldPos: camera.position,
+      });
+
+      // Animate realistic dual 3D windshield wipers sweeping in the rain!
+      if (carVisible && carLightsOn) {
+        const wipeRate = carPhase === 'stopped' ? 2.4 : 4.2;
+        const wipeAngle = -0.78 + (0.5 + 0.5 * Math.sin(time * wipeRate)) * 1.48;
+        sharedWiperKit.armL.rotation.z = wipeAngle;
+        sharedWiperKit.armR.rotation.z = wipeAngle;
+      } else {
+        sharedWiperKit.armL.rotation.z = -0.82;
+        sharedWiperKit.armR.rotation.z = -0.82;
+      }
+      sharedDashKit.gaugeMat.color.setScalar(carVisible && carLightsOn ? 1.35 : 0.12);
 
       // Emergency strobe alternation (Police cruiser / active EMS)
       let emergencyRed = 0;
@@ -1188,8 +1409,8 @@ export async function createVehicleSystem(
         const strobe = Math.sin(time * 13.0) > 0;
         emergencyRed = strobe ? 1 : 0;
         emergencyBlue = strobe ? 0 : 1;
-        emergRedLight.intensity = strobe ? 12.0 : 0.2;
-        emergBlueLight.intensity = strobe ? 0.2 : 12.0;
+        emergRedLight.intensity = strobe ? 11.0 : 0.0;
+        emergBlueLight.intensity = strobe ? 0.0 : 11.0;
         emergRedBulb.visible = strobe;
         emergBlueBulb.visible = !strobe;
       } else {
@@ -1197,9 +1418,8 @@ export async function createVehicleSystem(
         emergBlueLight.intensity = 0;
       }
 
-      // Soft glare-free cabin lighting illuminating 2K driver face & backseat
-      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.22 : 0.78) : 0;
-      backseatLight.intensity = carVisible ? (floodlightOn ? 1.95 : 0.18) : 0;
+      // Localized driver face key light (Floodlight illuminates cab & backseat cleanly!)
+      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.15 : 0.72) : 0;
 
       // Step skeletal animation mixers only while car is visible
       if (carVisible) {

@@ -24,13 +24,13 @@ import type { BoothManifest } from '../sim/types.ts';
 
 export const BOOTH_BOUNCE_CONFIG = {
   arrivalSeconds: 0.65,
-  diffuseGain: 1.55,
-  ambientFloor: 0.08,
-  specularGain: 0.92,
-  wetSpecularBoost: 1.65,
-  wetRoadSheen: 0.84,
-  clearcoatGain: 1.12,
-  wetness: 0.94,
+  diffuseGain: 1.48,
+  ambientFloor: 0.02,
+  specularGain: 1.05,
+  wetSpecularBoost: 1.85,
+  wetRoadSheen: 0.92,
+  clearcoatGain: 1.18,
+  wetness: 0.96,
 } as const;
 
 export interface BoothBounceLightSystem {
@@ -83,40 +83,44 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
     { minX: 2.18, maxX: 2.72, minY: 0.0, maxY: 3.92, minZ: -0.02, maxZ: 0.52 },
     // Far highway concrete jersey barriers & W-beam guardrail bank
     { minX: -22.0, maxX: 22.0, minY: 0.0, maxY: 0.88, minZ: -5.35, maxZ: -4.65 },
-    // Rear alley road barriers
+    // Sculpted coastal hillside & cliff embankment behind Route 1 (occludes sodium light for deep horror forest shadows!)
+    { minX: -24.0, maxX: 24.0, minY: 0.0, maxY: 3.85, minZ: -14.0, maxZ: -6.8 },
+    // Rear alley road barriers & wooded rear embankment
     { minX: -5.0, maxX: -2.6, minY: 0.0, maxY: 0.85, minZ: 3.35, maxZ: 3.95 },
     { minX: 2.6, maxX: 5.0, minY: 0.0, maxY: 0.85, minZ: 3.35, maxZ: 3.95 },
+    { minX: -18.0, maxX: 18.0, minY: 0.0, maxY: 3.20, minZ: 6.8, maxZ: 12.0 },
   ];
 
   // Physical emitters + auto floor/wall bounce patches precomputed once into the 2.5D volume
+  // Replaces redundant raw PointLights (canopySodium, rearSconceLight, interiorFluorLight, hemi)!
   const lights: BounceLightSource[] = [
     // 1. Overhead canopy sodium-vapor soffit area light directly above toll lane
     {
       kind: 'rect',
       center: [0.0, 3.68, laneZ],
-      axisU: [3.4, 0, 0],
-      axisV: [0, 0, 1.35],
-      color: [1.0, 0.56, 0.18],
-      power: 17.5,
-      reach: 19.0,
+      axisU: [3.2, 0, 0],
+      axisV: [0, 0, 1.25],
+      color: [1.0, 0.54, 0.16],
+      power: 21.0,
+      reach: 16.5,
       samplesU: 3,
       samplesV: 2,
-      facing: { normal: [0, -1, 0], frontBias: 0.42, backCutoff: -0.2 },
+      facing: { normal: [0, -1, 0], frontBias: 0.52, backCutoff: -0.15 },
     },
     // 2. Approach & exit coastal highway sodium streetlamps
     {
       kind: 'point',
       position: [9.2, 4.9, -4.3],
-      color: [1.0, 0.52, 0.16],
-      power: 24.0,
-      reach: 26.0,
+      color: [1.0, 0.50, 0.14],
+      power: 22.0,
+      reach: 21.0,
     },
     {
       kind: 'point',
       position: [-9.8, 4.9, -4.3],
-      color: [1.0, 0.52, 0.16],
-      power: 22.0,
-      reach: 26.0,
+      color: [1.0, 0.50, 0.14],
+      power: 20.0,
+      reach: 21.0,
     },
     // 3. Booth 9 interior overhead fluorescent tube (casts cool green-white bounce inside & spills out window)
     {
@@ -124,8 +128,8 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       start: [fx - 0.52, fy - 0.06, fz],
       end: [fx + 0.52, fy - 0.06, fz],
       color: [0.76, 1.0, 0.88],
-      power: 5.4,
-      reach: 8.8,
+      power: 5.2,
+      reach: 8.2,
       samples: 3,
     },
     // 4. Booth 9 front service window spill rect (carries warm-cool interior glow onto driver faces & wet paint)
@@ -135,47 +139,47 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       axisU: [0.78, 0, 0],
       axisV: [0, 0.50, 0],
       color: [0.96, 0.84, 0.64],
-      power: 4.8,
-      reach: 7.6,
+      power: 4.4,
+      reach: 6.8,
       samplesU: 2,
       samplesV: 2,
-      facing: { normal: [0, 0, -1], frontBias: 0.55, backCutoff: -0.1 },
+      facing: { normal: [0, 0, -1], frontBias: 0.58, backCutoff: -0.05 },
     },
     // 5. Warm tungsten gooseneck desk lamp inside booth
     {
       kind: 'point',
       position: [dx + 0.06, dy - 0.12, dz + 0.06],
-      color: [1.0, 0.68, 0.28],
-      power: 3.8,
-      reach: 5.0,
+      color: [1.0, 0.66, 0.26],
+      power: 3.6,
+      reach: 4.6,
     },
     // 6. Rear alley sodium sconce & rear lot streetlamp (bounced rim lighting for CAM-02 & prowler)
     {
       kind: 'point',
       position: [0.0, 2.38, 1.42],
-      color: [1.0, 0.52, 0.18],
-      power: 10.5,
-      reach: 15.0,
+      color: [1.0, 0.50, 0.16],
+      power: 12.5,
+      reach: 13.5,
     },
     {
       kind: 'point',
       position: [-2.2, 4.6, 4.4],
-      color: [0.94, 0.50, 0.17],
-      power: 15.0,
-      reach: 20.0,
+      color: [0.94, 0.48, 0.15],
+      power: 14.5,
+      reach: 17.5,
     },
-    // 7. Cool overcast coastal storm night sky fill (crisp cold-blue wet clearcoat & puddle contrast)
+    // 7. Deep midnight-indigo overcast coastal storm sky fill (moody cold-blue clearcoat & puddle highlights)
     {
       kind: 'rect',
-      center: [0.0, 6.8, laneZ - 3.5],
-      axisU: [15.0, 0, 0],
-      axisV: [0, 0, 6.5],
-      color: [0.22, 0.36, 0.64],
-      power: 12.0,
-      reach: 28.0,
+      center: [0.0, 7.2, laneZ - 3.5],
+      axisU: [14.0, 0, 0],
+      axisV: [0, 0, 6.0],
+      color: [0.16, 0.28, 0.56],
+      power: 6.8,
+      reach: 26.0,
       samplesU: 3,
       samplesV: 2,
-      facing: { normal: [0, -1, 0], frontBias: 0.35, backCutoff: 0.0 },
+      facing: { normal: [0, -1, 0], frontBias: 0.40, backCutoff: 0.0 },
     },
   ];
 

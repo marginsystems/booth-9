@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, ShaderLib } from 'three';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, ShaderChunk, ShaderLib } from 'three';
 import { buildBoothBounceScene, createBoothBounceLightSystem } from '../src/render/booth-bounce-light.ts';
+import { COLOR_GATED_DIRECT_CALL, DIRECT_LIGHT_CALL, skipDarkLights } from '../src/render/dark-light-skip.ts';
+import { embankmentHeight } from '../src/render/wet-highway.ts';
+import { VEHICLE_STOP_X } from '../src/sim/vehicle-layout.ts';
 import type { BoothManifest } from '../src/sim/types.ts';
 import { bakeBounceLight, sampleBounceVolume } from '../src/three-kit/bounce-light/index.ts';
 import {
@@ -91,4 +94,22 @@ test('Booth 9 precomputed bounce-light bakes once off-thread/sliced, samples war
   mat.dispose();
   sys.dispose();
   assert.equal(sys.stats(), null);
+});
+
+test('Color-gated dark-light skip guards every RE_Direct site idempotently for intensity-0 lights', () => {
+  const original = ShaderChunk.lights_fragment_begin;
+  assert.ok(original.includes(DIRECT_LIGHT_CALL), 'Three.js lights_fragment_begin must expose RE_Direct');
+  const patched = skipDarkLights(original);
+  assert.ok(patched.includes(COLOR_GATED_DIRECT_CALL), 'patched chunk must gate RE_Direct on light color radiance');
+  assert.equal(skipDarkLights(patched), patched, 'skipDarkLights must be idempotent');
+  assert.throws(() => skipDarkLights('void main() {}'), /no RE_Direct call/);
+});
+
+test('embankmentHeight grounds highway flat corridor and raises front/rear coastal hillsides for trees', () => {
+  assert.equal(embankmentHeight(0, -2.55), -0.04);
+  assert.equal(embankmentHeight(8, 1.5), -0.04);
+  assert.ok(embankmentHeight(0, -10) > 0.6, 'front coastal hillside must rise behind highway guardrail');
+  assert.ok(embankmentHeight(0, -18) > embankmentHeight(0, -10), 'hillside must continue rising into forest ridge');
+  assert.ok(embankmentHeight(0, 10) > 0.4, 'rear alley wooded berm must rise behind booth apron');
+  assert.ok(Number.isFinite(VEHICLE_STOP_X.coupe) && Number.isFinite(VEHICLE_STOP_X.suv));
 });

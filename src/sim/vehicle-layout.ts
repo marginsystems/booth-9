@@ -14,4 +14,6 @@ export const VEHICLE_STOP_X: Record<VehicleModelId, number> = {
   police: 0.44,
   taxi: 0.56,
   ambulance: 1.38,
+  coupe: 0.26,
+  suv: 0.42,
 };

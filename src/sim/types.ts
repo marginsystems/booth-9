@@ -6,7 +6,9 @@ export type VehicleModelId =
   | 'police'
   | 'taxi'
   | 'ambulance'
-  | 'hatch';
+  | 'hatch'
+  | 'coupe'
+  | 'suv';
 
 export type CrtChannel = 'thermal' | 'rear' | 'approach';
 
