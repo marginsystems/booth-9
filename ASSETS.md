@@ -25,19 +25,25 @@ Reused from `marginsystems/rainline` (fictional makes, no real car brands):
 | `public/models/traffic/ambulance.glb` | Shvan '92 Ambulance by Daniel Zhabotinsky (Sketchfab) | CC BY 4.0 |
 | `public/models/scenery/pine.glb` | Pine trees pack by LOLIPOP (Sketchfab) | CC BY 4.0 |
 | `public/models/scenery/ponderosa-mature.glb` | Pine Forest at Sunset by Jagobo (Sketchfab) | CC BY 4.0 |
-| `public/models/scenery/cone.glb` | Street Asset Pack by vmatthew (Sketchfab) | CC BY 4.0 |
+| `public/models/scenery/cone.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
+| `public/models/scenery/refuse-bin.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
+| `public/models/scenery/hill-outcrop.glb` | Namaqualand Boulder 03 by Jenelle van Heerden & Dario Barresi (Poly Haven, 2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
+| `public/models/scenery/fallen-log.glb` | Dead Tree Trunk by Rob Tuytel (Poly Haven, 2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
+| `public/models/scenery/trash-barrel.glb` | Dented 55-gallon drum (2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
 | `public/models/scenery/delineator.glb` | Road delineator (marginsystems/rainline) | MIT |
 
 ## Characters & Horror Entities (CC0 1.0 & CC BY 4.0)
 
 | File | Source | Edits | Licence |
 | --- | --- | --- | --- |
-| `public/models/civilians.glb` | MakeHuman MPFB & system assets, Quaternius Universal Base Characters (from `marginsystems/coastline`) | Adult male and female rigged characters with swappable hairstyles, eyes, brows, and casual attire | CC0 1.0 |
+| `public/models/civilians.glb` | MakeHuman MPFB & system assets, Quaternius Universal Base Characters (2K KTX2 from `marginsystems/coastline`) | Adult male and female rigged characters with swappable hairstyles, eyes, brows, and 2K casual attire | CC0 1.0 |
+| `public/models/character.glb` | MakeHuman MPFB & system assets, Quaternius Universal Base Characters (2K KTX2 from `marginsystems/coastline`) | Adult rigged casual-suit character (`suit` driver cast) with 2K ETC1S KTX2 textures | CC0 1.0 |
 | `public/models/character-ual2-anims.glb` | Quaternius Universal Animation Library 1 & 2 Standard (from `marginsystems/coastline`) | Retargeted driving and seated clips (`Driving_Loop`, `Sitting_Idle_Loop`) | CC0 1.0 |
 | `public/models/hollow_walker.glb` | The Hollow Walker by Dreadworks (Fab, generated with Meshy AI) | Decimated to 13.5k polys and compressed to 1K WebP textures in `blender/optimize_horror_cast.py`; retained `Walking`, `Running`, and `Skill_01` animations | CC BY 4.0 |
 | `public/models/doctor_visitor.glb` | The Doctor/Torturer - Animated by Tony Flanagan (Fab) | Briefcase removed, decimated to 7.5k polys, and compressed to 1K WebP textures in `blender/optimize_horror_cast.py` | CC BY 4.0 |
+| `public/basis/basis_transcoder.js`, `basis_transcoder.wasm` | Three.js / Binomial Basis Universal KTX2 transcoder | Bundled self-hosted for zero-CDN KTX2 GPU texture transcoding | Apache-2.0 |
 
 ## Real-Time Bounce Light & Audio
 
-- `src/three-kit/bounce-light/*`: Synced from `@marginsystems/bounce-light` (`0.1.0@a41b0b3f92b0`), baked 2.5D paged irradiance and directional probe volume with Three.js adapter.
+- `src/three-kit/bounce-light/*`: Synced from `@marginsystems/bounce-light` (`0.1.0@cdb8c2fb26a6`), precomputed 2.5D paged irradiance and directional probe volume baked once off-thread and sampled from GPU memory every frame.
 - `public/audio/*.mp3` and `public/audio/voices/*.mp3`: Generated via ElevenLabs Sound Generation and Text-to-Speech (`scripts/generate_elevenlabs_audio.mjs`).

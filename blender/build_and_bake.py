@@ -49,7 +49,7 @@ def b2t(v):
     return [round(float(v[0]), 4), round(float(v[2]), 4), round(float(-v[1]), 4)]
 
 
-def setup_cycles_metal(samples=96, denoise=True):
+def setup_cycles_metal(samples=192, denoise=True):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -64,16 +64,16 @@ def setup_cycles_metal(samples=96, denoise=True):
     scene.cycles.device = 'GPU' if has_metal else 'CPU'
     scene.cycles.samples = samples
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.02
+    scene.cycles.adaptive_threshold = 0.015
     scene.cycles.use_denoising = denoise
     scene.cycles.denoiser = 'OPENIMAGEDENOISE'
     scene.cycles.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
-    scene.cycles.max_bounces = 6
-    scene.cycles.diffuse_bounces = 3
-    scene.cycles.glossy_bounces = 3
+    scene.cycles.max_bounces = 8
+    scene.cycles.diffuse_bounces = 4
+    scene.cycles.glossy_bounces = 4
     scene.cycles.transmission_bounces = 2
     scene.cycles.transparent_max_bounces = 4
-    scene.cycles.sample_clamp_indirect = 7.0
+    scene.cycles.sample_clamp_indirect = 8.0
     scene.view_settings.view_transform = 'AgX'
     try:
         scene.view_settings.look = 'AgX - Punchy'
@@ -155,7 +155,7 @@ def make_pbr_mat(name, tex_dir, uv_scale=(1.0, 1.0), rough_mult=1.0, metal_add=0
     arm_p = find_tex('arm')
     if arm_p:
         tag = f"r{int(rough_mult*100)}_m{int(metal_add*100)}"
-        img = load_adjusted(arm_p, tag, True, max_dim=512, r_mult=rough_mult, m_add=metal_add)
+        img = load_adjusted(arm_p, tag, True, max_dim=1024, r_mult=rough_mult, m_add=metal_add)
         tex = nt.nodes.new('ShaderNodeTexImage')
         tex.image = img
         nt.links.new(mp.outputs['Vector'], tex.inputs['Vector'])
@@ -169,7 +169,7 @@ def make_pbr_mat(name, tex_dir, uv_scale=(1.0, 1.0), rough_mult=1.0, metal_add=0
 
     nor_p = find_tex('nor_gl')
     if nor_p:
-        img = load_adjusted(nor_p, "nor", True, max_dim=512)
+        img = load_adjusted(nor_p, "nor", True, max_dim=1024)
         tex = nt.nodes.new('ShaderNodeTexImage')
         tex.image = img
         nt.links.new(mp.outputs['Vector'], tex.inputs['Vector'])
@@ -207,7 +207,8 @@ def make_box_t(name, center_t, size_t, mat, bevel=0.006, uv_density=0.8, col=Non
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=size_bl, verts=bm.verts)
     if bevel > 0.0:
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        segs = 2 if bevel >= 0.004 else 1
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=segs, affect='EDGES', clamp_overlap=True)
 
     uv_layer = bm.loops.layers.uv.new("UVMap")
     for face in bm.faces:
@@ -297,10 +298,10 @@ class PolyHavenCache:
 
         # Normalize pivot: center X/Y, bottom Z = 0 in Blender space!
         bpy.context.view_layer.update()
-        # Keep high-poly exterior photogrammetry scans nimble for fast browser GLB loads
+        # Raised from 0.22 to 0.38 per issue #3 so booth_world.glb stays 19.1 MB (< 50 MB GitHub limit vs 52.9 MB at 0.55)
         if asset_id in ("concrete_road_barrier_02", "street_lamp_01", "metal_trash_can", "caged_hanging_light"):
             dec = joined.modifiers.new("Decimate", type='DECIMATE')
-            dec.ratio = 0.22
+            dec.ratio = 0.38
             bpy.ops.object.select_all(action='DESELECT')
             joined.select_set(True)
             bpy.context.view_layer.objects.active = joined
@@ -426,6 +427,23 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     int_objs.append(make_box_t("RearDoor_BarL", (-0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
     int_objs.append(make_box_t("RearDoor_BarR", (0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
 
+    # Heavy Steel Door Hinges, Kickplate & Bolt Plates on Rear Steel Door
+    int_objs.append(make_box_t("RearDoor_Kickplate", (0.0, 0.14, 1.002), (0.82, 0.24, 0.012), m_stainless, bevel=0.002, col=col_int))
+    for hy, tag in [(0.34, "Bot"), (1.04, "Mid"), (1.76, "Top")]:
+        int_objs.append(make_cyl_t(f"RearDoor_Hinge_{tag}", (0.435, hy, 1.00), 0.016, 0.11, m_trim_dark, segs=12, axis='Y', col=col_int))
+
+    # Ceiling Electrical Conduit Pipes, Junction Box & Wall Ventilation Louver
+    int_objs.append(make_cyl_t("Ceiling_Conduit_Main", (0.0, 2.51, 0.34), 0.015, 2.18, m_rust, segs=12, axis='X', col=col_int))
+    int_objs.append(make_cyl_t("Ceiling_Conduit_Drop", (0.98, 2.51, 0.22), 0.014, 1.18, m_rust, segs=12, axis='Z', col=col_int))
+    int_objs.append(make_box_t("Ceiling_JunctionBox", (0.98, 2.48, 0.34), (0.14, 0.07, 0.14), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_VentFrame", (-1.12, 2.18, 0.66), (0.03, 0.24, 0.36), m_trim_dark, bevel=0.003, col=col_int))
+    for vi in range(5):
+        int_objs.append(make_box_t(f"Booth_VentSlat_{vi}", (-1.105, 2.10 + vi * 0.04, 0.66), (0.016, 0.012, 0.31), m_rust, bevel=0.001, col=col_int))
+    # Window Corner Gusset Brackets & Shutter Guide Bolts
+    for gx, tag in [(-0.98, "L"), (0.98, "R")]:
+        for gy, gtag in [(1.14, "1"), (1.54, "2"), (1.94, "3")]:
+            int_objs.append(make_cyl_t(f"Shutter_Bolt_{tag}_{gtag}", (gx, gy, -0.845), 0.009, 0.018, m_stainless, segs=8, axis='Z', col=col_int))
+
     # Corkboard with shift notices & missing flyers on Left Rear Wall!
     int_objs.append(make_box_t("Booth_Corkboard", (-1.12, 1.56, 0.64), (0.025, 0.56, 0.64), m_cork, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Booth_CorkFrameT", (-1.11, 1.85, 0.64), (0.035, 0.03, 0.68), m_trim_dark, bevel=0.002, col=col_int))
@@ -451,8 +469,23 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     int_objs.append(make_box_t("Desk_PassTrayRimL", (-0.22, 0.935, -0.78), (0.02, 0.036, 0.28), m_stainless, bevel=0.002, col=col_int))
     int_objs.append(make_box_t("Desk_PassTrayRimR", (0.22, 0.935, -0.78), (0.02, 0.036, 0.28), m_stainless, bevel=0.002, col=col_int))
 
-    # Sloped Steel Control Switch Console Box right in front of the player!
-    int_objs.append(make_box_t("Desk_ControlPanelBody", (0.0, 0.945, -0.45), (0.78, 0.085, 0.22), m_trim_dark, bevel=0.006, col=col_int))
+    # Sloped Multi-Piece Industrial Steel Control Switch Console right in front of the player!
+    int_objs.append(make_box_t("Desk_ControlPanelBody", (0.0, 0.945, -0.45), (0.78, 0.085, 0.22), m_canopy, bevel=0.007, col=col_int))
+    int_objs.append(make_box_t("Desk_ConsoleCheekL", (-0.398, 0.952, -0.45), (0.022, 0.102, 0.242), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Desk_ConsoleCheekR", (0.398, 0.952, -0.45), (0.022, 0.102, 0.242), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Desk_ConsoleBackHood", (0.0, 0.996, -0.558), (0.79, 0.036, 0.032), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Desk_ConsoleFrontLip", (0.0, 0.916, -0.338), (0.81, 0.026, 0.024), m_rust, bevel=0.004, col=col_int))
+    # Console corner bolts, intercom speaker grille & gooseneck mic stalk
+    for bx, btag in [(-0.37, "L"), (0.37, "R")]:
+        for bz, ztag in [(-0.54, "F"), (-0.36, "B")]:
+            int_objs.append(make_cyl_t(f"Console_Bolt_{btag}_{ztag}", (bx, 0.990, bz), 0.007, 0.008, m_stainless, segs=8, axis='Y', col=col_int))
+    int_objs.append(make_box_t("Console_SpeakerGrille", (-0.34, 0.992, -0.45), (0.068, 0.012, 0.11), m_trim_dark, bevel=0.002, col=col_int))
+    int_objs.append(make_cyl_t("Console_MicBase", (-0.35, 1.008, -0.525), 0.016, 0.026, m_trim_dark, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Console_MicStalk", (-0.35, 1.065, -0.525), 0.0055, 0.105, m_stainless, segs=10, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Console_MicHead", (-0.35, 1.115, -0.508), 0.013, 0.036, m_trim_dark, segs=12, axis='Z', col=col_int))
+    int_objs.append(make_cyl_t("Console_CableConduit", (0.28, 0.922, -0.60), 0.012, 0.14, m_trim_dark, segs=10, axis='Z', col=col_int))
+    # Protective steel counter bullnose molding along front edge of desk
+    int_objs.append(make_box_t("Desk_FrontEdgeTrim", (0.0, 0.885, -0.268), (2.26, 0.050, 0.022), m_trim_dark, bevel=0.004, col=col_int))
 
     # Ceiling Fluorescent Fixture Housing & Glowing Tube
     int_objs.append(make_box_t("Ceiling_FluorHousing", (0.0, 2.50, -0.10), (1.16, 0.06, 0.18), m_counter, bevel=0.004, col=col_int))
@@ -522,10 +555,28 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     # Heavy Concrete Canopy Columns & Massive Cantilevered Toll Roof Canopy (Y = 3.95)
     ext_objs.append(make_box_t("Ext_CanopyRoof", (0.0, 4.18, -2.25), (8.8, 0.56, 7.6), m_canopy, bevel=0.02, col=col_ext))
     ext_objs.append(make_box_t("Ext_CanopyFascia", (0.0, 4.24, -6.08), (8.9, 0.68, 0.14), m_booth_wall, bevel=0.01, col=col_ext))
-    ext_objs.append(make_box_t("Ext_CanopyCol_FL", (-2.65, 1.95, -4.70), (0.58, 3.95, 0.58), m_concrete, bevel=0.015, col=col_ext))
-    ext_objs.append(make_box_t("Ext_CanopyCol_FR", (2.65, 1.95, -4.70), (0.58, 3.95, 0.58), m_concrete, bevel=0.015, col=col_ext))
-    ext_objs.append(make_box_t("Ext_CanopyCol_BL", (-2.45, 1.95, 0.25), (0.46, 3.95, 0.46), m_concrete, bevel=0.015, col=col_ext))
-    ext_objs.append(make_box_t("Ext_CanopyCol_BR", (2.45, 1.95, 0.25), (0.46, 3.95, 0.46), m_concrete, bevel=0.015, col=col_ext))
+    ext_objs.append(make_box_t("Ext_CanopyCol_FL", (-2.65, 1.95, -4.70), (0.58, 3.95, 0.58), m_concrete, bevel=0.018, col=col_ext))
+    ext_objs.append(make_box_t("Ext_CanopyCol_FR", (2.65, 1.95, -4.70), (0.58, 3.95, 0.58), m_concrete, bevel=0.018, col=col_ext))
+    ext_objs.append(make_box_t("Ext_CanopyCol_BL", (-2.45, 1.95, 0.25), (0.46, 3.95, 0.46), m_concrete, bevel=0.018, col=col_ext))
+    ext_objs.append(make_box_t("Ext_CanopyCol_BR", (2.45, 1.95, 0.25), (0.46, 3.95, 0.46), m_concrete, bevel=0.018, col=col_ext))
+
+    # Structural Steel I-Beam Cross-Trusses, Soffit Ribs, Column Plinth Collars & Drainage Downspouts
+    for bx, btag in [(-2.65, "L"), (0.0, "C"), (2.65, "R")]:
+        ext_objs.append(make_box_t(f"Ext_CanopyBeam_{btag}", (bx, 3.84, -2.25), (0.20, 0.22, 6.8), m_rust, bevel=0.008, col=col_ext))
+    for bz, ztag in [(-4.70, "F"), (-2.55, "M"), (0.25, "B")]:
+        ext_objs.append(make_box_t(f"Ext_CanopyGirder_{ztag}", (0.0, 3.86, bz), (8.4, 0.18, 0.18), m_trim_dark, bevel=0.006, col=col_ext))
+    for cx, cz, ctag in [(-2.65, -4.70, "FL"), (2.65, -4.70, "FR"), (-2.45, 0.25, "BL"), (2.45, 0.25, "BR")]:
+        ext_objs.append(make_box_t(f"Ext_ColBase_{ctag}", (cx, 0.18, cz), (0.68, 0.34, 0.68), m_yellow_stripe, bevel=0.010, col=col_ext))
+        ext_objs.append(make_box_t(f"Ext_ColCap_{ctag}", (cx, 3.74, cz), (0.72, 0.22, 0.72), m_trim_dark, bevel=0.008, col=col_ext))
+    ext_objs.append(make_cyl_t("Ext_Downspout_FL", (-2.34, 1.95, -4.42), 0.048, 3.85, m_rust, segs=12, axis='Y', col=col_ext))
+    ext_objs.append(make_cyl_t("Ext_Downspout_FR", (2.34, 1.95, -4.42), 0.048, 3.85, m_rust, segs=12, axis='Y', col=col_ext))
+
+    # Galvanized Steel W-Beam Coastal Highway Guardrail along Far Side of Route 1!
+    for gx, gspan, gtag in [(-14.5, 13.5, "Exit"), (15.5, 15.5, "Approach")]:
+        ext_objs.append(make_box_t(f"Ext_GuardrailTop_{gtag}", (gx, 0.66, -4.95), (gspan, 0.24, 0.06), m_rust, bevel=0.005, col=col_ext))
+        ext_objs.append(make_box_t(f"Ext_GuardrailRib_{gtag}", (gx, 0.66, -4.91), (gspan, 0.08, 0.04), m_stainless, bevel=0.003, col=col_ext))
+    for px in [-20.0, -16.5, -13.0, -9.5, 9.5, 13.0, 16.5, 20.0, 23.0]:
+        ext_objs.append(make_box_t(f"Ext_GuardPost_{int(px)}", (px, 0.38, -5.02), (0.12, 0.80, 0.12), m_trim_dark, bevel=0.004, col=col_ext))
 
     # Booth Exterior Roof Cap & Flashing
     ext_objs.append(make_box_t("Ext_BoothRoofCap", (0.0, 2.70, 0.05), (2.78, 0.16, 2.38), m_canopy, bevel=0.012, col=col_ext))
@@ -694,9 +745,9 @@ def render_indoor_probe(out_hdr_path):
 
     scene = bpy.context.scene
     scene.camera = cam
-    scene.render.resolution_x = 512
-    scene.render.resolution_y = 256
-    scene.cycles.samples = 40
+    scene.render.resolution_x = 1024
+    scene.render.resolution_y = 512
+    scene.cycles.samples = 80
     scene.render.image_settings.file_format = 'HDR'
     scene.render.filepath = str(out_hdr_path)
     bpy.ops.render.render(write_still=True)
@@ -849,7 +900,7 @@ def save_lightmap_webp(linear_rgb, out_webp_path):
     print(f"    Saved {out_webp_path.name} ({out_webp_path.stat().st_size // 1024} KB)")
 
 
-def downscale_images_for_export(max_prop_dim=384, max_arch_dim=768):
+def downscale_images_for_export(max_prop_dim=1024, max_arch_dim=1024):
     for img in list(bpy.data.images):
         if img.size[0] == 0 or img.size[1] == 0:
             continue
@@ -872,7 +923,7 @@ def downscale_images_for_export(max_prop_dim=384, max_arch_dim=768):
 
 def export_glb(out_glb_path):
     out_glb_path.parent.mkdir(parents=True, exist_ok=True)
-    downscale_images_for_export(max_prop_dim=384, max_arch_dim=768)
+    downscale_images_for_export(max_prop_dim=1024, max_arch_dim=1024)
 
     bpy.ops.object.select_all(action='DESELECT')
     for o in bpy.context.scene.objects:
@@ -890,8 +941,8 @@ def export_glb(out_glb_path):
         export_normals=True,
         export_tangents=False,
         export_materials='EXPORT',
-        export_image_format='JPEG',
-        export_image_quality=72,
+        export_image_format='WEBP',
+        export_image_quality=85,
         export_draco_mesh_compression_enable=False,
         export_cameras=False,
         export_lights=False,
@@ -908,7 +959,7 @@ def main():
     args = parser.parse_args(argv)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    setup_cycles_metal(samples=96, denoise=True)
+    setup_cycles_metal(samples=192, denoise=True)
 
     col_int = bpy.data.collections.new("BoothInterior")
     col_ext = bpy.data.collections.new("TollExterior")
@@ -954,7 +1005,7 @@ def main():
         ensure_lightmap_uvs(objs, uv_name="UVMap_LM", margin=0.003)
         for o in objs:
             manifest["meshAtlasMap"][o.name] = gname
-        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=96)
+        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=192)
         out_p = PUBLIC / "textures" / f"lm_{gname}.webp"
         save_lightmap_webp(baked, out_p)
         manifest["lightmaps"][gname] = f"./textures/lm_{gname}.webp"

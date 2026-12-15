@@ -3,6 +3,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { BreachPhase, DriverCastProfile, EncounterSpec, VehicleModelId } from '../sim/types.ts';
+import { createVolumetricBeamMaterial } from './atmosphere-fx.ts';
 
 /**
  * Three.js Layer Architecture for BOOTH 9:
@@ -257,6 +258,12 @@ export interface VehicleSystem {
   jumpscareGroup: THREE.Group;
   loadEncounter: (enc: EncounterSpec) => void;
   clearEncounter: () => void;
+  warmup: (
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    onWarmupFeeds?: () => void,
+  ) => void;
   getCabinFocusY: () => number;
   getDriverWindowLocalZ: () => number;
   getDriverLocalX: () => number;
@@ -294,12 +301,13 @@ export async function createVehicleSystem(
   carRoot.rotation.y = -Math.PI / 2;
   scene.add(carRoot);
 
-  // Preload all 8 real vehicles + CC0 MakeHuman civilians + Driving_Loop animations + CC BY 4.0 Hollow Walker & Doctor!
+  // Preload all 8 real vehicles + 2K KTX2 MakeHuman civilians & casual-suit cast + animations + Hollow Walker & Doctor!
   const vehicleModels = new Map<VehicleModelId, THREE.Group>();
   const modelIds: VehicleModelId[] = ['sedan', 'wagon', 'pickup', 'van', 'police', 'taxi', 'ambulance', 'hatch'];
 
-  const [civiliansGltf, animsGltf, hollowGltf, doctorGltf] = await Promise.all([
+  const [civiliansGltf, characterGltf, animsGltf, hollowGltf, doctorGltf] = await Promise.all([
     loader.loadAsync('./models/civilians.glb'),
+    loader.loadAsync('./models/character.glb'),
     loader.loadAsync('./models/character-ual2-anims.glb'),
     loader.loadAsync('./models/hollow_walker.glb'),
     loader.loadAsync('./models/doctor_visitor.glb'),
@@ -313,28 +321,33 @@ export async function createVehicleSystem(
         const m = o.material as THREE.MeshStandardMaterial;
         if (!m || !m.name) return;
         if (m.name === 'Body') {
+          const baseCol = m.color ? m.color.clone() : new THREE.Color(0x444c54);
+          if (id === 'police' || id === 'ambulance') {
+            baseCol.multiplyScalar(0.74);
+          }
           const phys = new THREE.MeshPhysicalMaterial({
-            color: m.color ? m.color.clone() : new THREE.Color(0x444c54),
+            color: baseCol,
             map: m.map,
-            roughness: 0.24,
-            metalness: 0.34,
-            clearcoat: 0.94,
-            clearcoatRoughness: 0.10,
-            envMapIntensity: 1.25,
+            normalMap: m.normalMap,
+            roughnessMap: m.roughnessMap,
+            metalnessMap: m.metalnessMap,
+            roughness: 0.34,
+            metalness: 0.26,
+            clearcoat: 0.48,
+            clearcoatRoughness: 0.32,
+            envMapIntensity: 0.72,
           });
           phys.name = 'Body';
           o.material = phys;
         } else if (m.name === 'Glass') {
-          // Crisp low-opacity wet automotive side glass so the MakeHuman driver & backseat are clearly visible!
-          const glass = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color(0x0c141a),
-            roughness: 0.22,
-            metalness: 0.06,
+          // Low-glare tinted automotive glass (zero mirror-ball floodlight hotspot blocking driver face!)
+          const glass = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(0x091118),
+            roughness: 0.62,
+            metalness: 0.0,
             transparent: true,
-            opacity: 0.20,
-            clearcoat: 0.65,
-            clearcoatRoughness: 0.22,
-            envMapIntensity: 0.95,
+            opacity: 0.15,
+            envMapIntensity: 0.22,
             depthWrite: false,
           });
           glass.name = 'Glass';
@@ -350,7 +363,7 @@ export async function createVehicleSystem(
     }),
   ]);
 
-  // Extract clean MakeHuman 'man' & 'woman' templates (stripping 'man_' / 'woman_' bone name prefixes for Driving_Loop!)
+  // Extract clean MakeHuman 'man', 'woman', and 2K casual-suit 'suit' templates (aligned to DEF-* Driving_Loop!)
   const extractCivilianTemplate = (frame: 'man' | 'woman'): THREE.Object3D => {
     const found = civiliansGltf.scene.getObjectByName(frame) ?? civiliansGltf.scene;
     const tpl = cloneSkinned(found);
@@ -361,6 +374,7 @@ export async function createVehicleSystem(
   };
   const manTemplate = extractCivilianTemplate('man');
   const womanTemplate = extractCivilianTemplate('woman');
+  const suitTemplate = cloneSkinned(characterGltf.scene);
 
   const ualClips = new Map<string, THREE.AnimationClip>();
   for (const clip of animsGltf.animations) {
@@ -383,7 +397,12 @@ export async function createVehicleSystem(
     neckBone: THREE.Bone | null;
     spineBone: THREE.Bone | null;
   } {
-    const base = profile.cast === 'woman' ? womanTemplate : manTemplate;
+    const base =
+      profile.cast === 'woman'
+        ? womanTemplate
+        : profile.cast === 'suit'
+          ? suitTemplate
+          : manTemplate;
     const rig = cloneSkinned(base);
     prepSkinnedMeshes(rig, true);
 
@@ -498,10 +517,13 @@ export async function createVehicleSystem(
     rig.traverse((o) => {
       if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
         const m = o.material.clone();
-        // Wet rain-slicked charcoal hide catching sodium & floodlight rim highlights!
-        m.roughness = 0.36;
-        m.metalness = 0.12;
-        m.envMapIntensity = 1.35;
+        // Strip embedded glossy roughness/metalness maps so organic horror hide reads gaunt & fleshy, not chrome!
+        m.roughnessMap = null;
+        m.metalnessMap = null;
+        m.roughness = 0.84;
+        m.metalness = 0.0;
+        m.envMapIntensity = 0.26;
+        m.color.setHex(0x6b6560);
         o.material = m;
       }
     });
@@ -561,9 +583,12 @@ export async function createVehicleSystem(
     rig.traverse((o) => {
       if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
         const m = o.material.clone();
-        m.roughness = 0.42;
-        m.metalness = 0.10;
-        m.envMapIntensity = 1.15;
+        m.roughnessMap = null;
+        m.metalnessMap = null;
+        m.roughness = 0.86;
+        m.metalness = 0.0;
+        m.envMapIntensity = 0.24;
+        m.color.setHex(0x5f5a56);
         o.material = m;
       }
     });
@@ -600,28 +625,39 @@ export async function createVehicleSystem(
   const plateSlot = new THREE.Group();
   carRoot.add(chassisSlot, interiorSlot, mirrorOnlySlot, thermalSlot, plateSlot);
 
-  // Twin Live Headlight SpotLights + Volumetric Mist Cones!
-  const headLightL = new THREE.SpotLight(0xfff0cc, 18.0, 26, Math.PI / 5.2, 0.55, 1.4);
-  const headLightR = new THREE.SpotLight(0xfff0cc, 18.0, 26, Math.PI / 5.2, 0.55, 1.4);
+  // ===========================================================================
+  // ZERO-FREEZE PERMANENTLY VISIBLE SCENE-ROOT LIGHT CARRIER GROUPS!
+  // Keeps NUM_POINT_LIGHTS & NUM_SPOT_LIGHTS strictly invariant for the entire
+  // session (never toggling .visible on any Light or Light parent), eliminating
+  // full-scene GLSL shader recompiles on car spawn, Deny, breach, or jumpscare!
+  // ===========================================================================
+  const carLightsGroup = new THREE.Group();
+  carLightsGroup.position.copy(carRoot.position);
+  carLightsGroup.quaternion.copy(carRoot.quaternion);
+  scene.add(carLightsGroup);
+
+  const prowlerLightsGroup = new THREE.Group();
+  scene.add(prowlerLightsGroup);
+
+  const jumpscareLightsGroup = new THREE.Group();
+  scene.add(jumpscareLightsGroup);
+
+  // Twin Live Headlight SpotLights + SpotTargets (live inside permanent carLightsGroup!)
+  const headLightL = new THREE.SpotLight(0xfff0cc, 0.0, 26, Math.PI / 5.2, 0.55, 1.4);
+  const headLightR = new THREE.SpotLight(0xfff0cc, 0.0, 26, Math.PI / 5.2, 0.55, 1.4);
   const headTargetL = new THREE.Object3D();
   const headTargetR = new THREE.Object3D();
   headTargetL.position.set(-0.55, 0.2, 14.0);
   headTargetR.position.set(0.55, 0.2, 14.0);
   headLightL.target = headTargetL;
   headLightR.target = headTargetR;
-  carRoot.add(headLightL, headLightR, headTargetL, headTargetR);
+  carLightsGroup.add(headLightL, headLightR, headTargetL, headTargetR);
 
-  const coneGeo = new THREE.ConeGeometry(1.45, 7.8, 18, 1, true);
-  coneGeo.translate(0, -3.9, 0);
+  // Soft Fresnel edge-faded, mist-modulated volumetric headlight beams!
+  const coneGeo = new THREE.ConeGeometry(1.65, 8.8, 22, 1, true);
+  coneGeo.translate(0, -4.4, 0);
   coneGeo.rotateX(-Math.PI / 2);
-  const coneMat = new THREE.MeshBasicMaterial({
-    color: 0xffe8b8,
-    transparent: true,
-    opacity: 0.075,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  const coneMat = createVolumetricBeamMaterial(0xffe6b2, 0.22, 0.52);
   const beamConeL = new THREE.Mesh(coneGeo, coneMat);
   const beamConeR = new THREE.Mesh(coneGeo, coneMat);
   const headGlowGeo = new THREE.PlaneGeometry(0.38, 0.21);
@@ -636,7 +672,7 @@ export async function createVehicleSystem(
   const revGlowR = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.10), revGlowMat);
   carRoot.add(beamConeL, beamConeR, headGlowL, headGlowR, tailGlowL, tailGlowR, revGlowL, revGlowR);
 
-  // Emergency Lightbar Flashing PointLights (Police / Ambulance)
+  // Emergency Lightbar Flashing PointLights (live inside permanent carLightsGroup!)
   const emergRedLight = new THREE.PointLight(0xff1814, 0, 12, 1.6);
   const emergBlueLight = new THREE.PointLight(0x1a5aff, 0, 12, 1.6);
   const emergRedBulb = new THREE.Mesh(
@@ -647,15 +683,22 @@ export async function createVehicleSystem(
     new THREE.BoxGeometry(0.42, 0.12, 0.18),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.55, 3.8) }),
   );
-  carRoot.add(emergRedLight, emergBlueLight, emergRedBulb, emergBlueBulb);
+  carLightsGroup.add(emergRedLight, emergBlueLight);
+  carRoot.add(emergRedBulb, emergBlueBulb);
 
-  // Dedicated Booth-Side Driver Face Key Light (illuminates US left driver clearly from Booth 9 window!)
-  // + Backseat Floodlight Reveal Light!
-  const driverFaceLight = new THREE.PointLight(0xffe6c2, 1.15, 2.8, 1.8);
-  const backseatLight = new THREE.PointLight(0xdceeff, 0.25, 3.0, 1.7);
-  carRoot.add(driverFaceLight, backseatLight);
+  // Dedicated Booth-Side Driver Face Key Light & Backseat Reveal Light (inside permanent carLightsGroup!)
+  const driverFaceLight = new THREE.PointLight(0xffe6c2, 0.0, 2.6, 1.9);
+  const backseatLight = new THREE.PointLight(0xdceeff, 0.0, 3.0, 1.7);
+  carLightsGroup.add(driverFaceLight, backseatLight);
 
-  // Active encounter animation references
+  // Reusable shared static geometries & steering wheel (eliminates per-encounter GPU buffer leaks!)
+  const sharedSteeringWheel = createSteeringWheelAssembly();
+  const sharedPlateGeo = new THREE.PlaneGeometry(0.42, 0.20);
+  const sharedThermalHullGeo = new THREE.BoxGeometry(1.78, 0.92, 4.35);
+  const sharedThermalEngineGeo = new THREE.BoxGeometry(1.12, 0.52, 0.96);
+  const sharedThermalHeadGeo = new THREE.SphereGeometry(0.145, 12, 10);
+
+  // Active encounter animation & disposal tracking
   let activeEncounter: EncounterSpec | null = null;
   let activeDriverHead: THREE.Bone | null = null;
   let activeDriverAnimated = false;
@@ -664,6 +707,7 @@ export async function createVehicleSystem(
   let activeMixers: THREE.AnimationMixer[] = [];
   let activeCrawlers: THREE.Object3D[] = [];
   let activeThermalMats: THREE.ShaderMaterial[] = [];
+  let encounterDisposables: Array<{ dispose: () => void }> = [];
 
   // Rear-Alley Prowler Rig (REAL Animated Hollow Walker stalking behind Booth 9 on CAM-02 & Rear Peephole!)
   const prowlerGroup = new THREE.Group();
@@ -674,9 +718,10 @@ export async function createVehicleSystem(
   prowlerWalkAction.play();
   prowlerSkillAction.play();
   prowlerSkillAction.setEffectiveWeight(0);
-  const prowlerRimLight = new THREE.PointLight(0xff8644, 2.2, 3.0, 1.8);
+  const prowlerRimLight = new THREE.PointLight(0xff8644, 0.0, 3.2, 1.8);
   prowlerRimLight.position.set(0.2, 1.55, -0.35);
-  prowlerGroup.add(prowler.rig, prowlerRimLight);
+  prowlerLightsGroup.add(prowlerRimLight);
+  prowlerGroup.add(prowler.rig);
   prowlerGroup.visible = false;
   scene.add(prowlerGroup);
   onAttachBounce?.(prowlerGroup);
@@ -697,34 +742,39 @@ export async function createVehicleSystem(
   scareRig.traverse((o) => {
     if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
       const m = o.material.clone();
-      m.roughness = 0.34;
-      m.metalness = 0.14;
+      m.roughnessMap = null;
+      m.metalnessMap = null;
+      m.roughness = 0.82;
+      m.metalness = 0.0;
+      m.envMapIntensity = 0.24;
+      m.color.setHex(0x706964);
       o.material = m;
     }
   });
-  // Pose arms reaching violently forward straight at the player's face while keeping head dead-center!
+  // Pose arms reaching outward around the frame edges while keeping gaunt horror face dead-center in lens!
   const sLArm = findBoneByRegex(scareRig, /LeftArm/i);
   const sRArm = findBoneByRegex(scareRig, /RightArm/i);
   const sLFore = findBoneByRegex(scareRig, /LeftForeArm/i);
   const sRFore = findBoneByRegex(scareRig, /RightForeArm/i);
-  if (sLArm) { sLArm.rotation.x = 1.15; sLArm.rotation.z = -0.35; }
-  if (sRArm) { sRArm.rotation.x = 1.15; sRArm.rotation.z = 0.35; }
-  if (sLFore) sLFore.rotation.x = 0.35;
-  if (sRFore) sRFore.rotation.x = 0.35;
+  if (sLArm) { sLArm.rotation.x = 0.78; sLArm.rotation.z = -0.62; }
+  if (sRArm) { sRArm.rotation.x = 0.78; sRArm.rotation.z = 0.62; }
+  if (sLFore) sLFore.rotation.x = 0.42;
+  if (sRFore) sRFore.rotation.x = 0.42;
   scareRig.scale.setScalar(1.0);
-  scareRig.position.set(0, -1.36, 0);
+  scareRig.position.set(0.0, -1.46, 0.02);
   scareRig.rotation.y = 0; // Face (+Z) directly into camera lens!
   jumpscareGroup.add(scareRig);
-  const scareLight = new THREE.PointLight(0xe4b588, 4.4, 2.6, 1.5);
-  scareLight.position.set(0.14, 0.08, 0.44);
-  const scareRim = new THREE.PointLight(0xd81a14, 3.8, 2.8, 1.5);
-  scareRim.position.set(-0.28, 0.22, 0.18);
-  jumpscareGroup.add(scareLight, scareRim);
+  const scareLight = new THREE.PointLight(0xd2dcd6, 0.0, 2.6, 1.5);
+  scareLight.position.set(0.0, -0.22, 0.42); // Horror under-lighting sculpting brow & jaw!
+  const scareRim = new THREE.PointLight(0xd81814, 0.0, 2.8, 1.5);
+  scareRim.position.set(-0.28, 0.18, 0.18);
+  jumpscareLightsGroup.add(scareLight, scareRim);
   jumpscareGroup.visible = false;
   scene.add(jumpscareGroup);
 
   const tmpQuat = new THREE.Quaternion();
   const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const tmpFwd = new THREE.Vector3();
 
   function clearGroup(g: THREE.Group): void {
     while (g.children.length > 0) {
@@ -732,7 +782,25 @@ export async function createVehicleSystem(
     }
   }
 
+  function disposeEncounterResources(): void {
+    for (const d of encounterDisposables) {
+      d.dispose();
+    }
+    encounterDisposables = [];
+  }
+
+  function trackClonedMaterials(root: THREE.Object3D): void {
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m) encounterDisposables.push(m);
+      }
+    });
+  }
+
   function loadEncounter(enc: EncounterSpec): void {
+    disposeEncounterResources();
     activeEncounter = enc;
     activeDriverHead = null;
     activeDriverAnimated = false;
@@ -757,6 +825,7 @@ export async function createVehicleSystem(
             const m = (o.material as THREE.MeshPhysicalMaterial).clone();
             m.color.setHex(enc.paintHex);
             o.material = m;
+            encounterDisposables.push(m);
           }
         });
       }
@@ -787,11 +856,11 @@ export async function createVehicleSystem(
     emergRedBulb.visible = enc.hasEmergencyLights;
     emergBlueBulb.visible = enc.hasEmergencyLights;
 
-    // Position interior cabin lights INSIDE the cab near dashboard & backseat (zero bright glass orb glare!)
-    driverFaceLight.position.set(spec.driverX - 0.12, spec.targetHeadTopY - 0.14, spec.seatZ + 0.36);
-    backseatLight.position.set(0.08, spec.targetHeadTopY - 0.08, spec.backZ + 0.18);
+    // Position interior cabin lights inward & slightly behind windshield so driver face is warmly lit without glare!
+    driverFaceLight.position.set(spec.driverX - 0.12, spec.targetHeadTopY - 0.10, spec.seatZ + 0.02);
+    backseatLight.position.set(0.06, spec.targetHeadTopY - 0.06, spec.backZ + 0.18);
 
-    // Front & Rear Readable License Plates
+    // Front & Rear Readable License Plates (pooled PlaneGeometry, disposed CanvasTexture + Material!)
     const plateTex = makeLicensePlateTexture(enc.actualPlate);
     const plateMat = new THREE.MeshStandardMaterial({
       map: plateTex,
@@ -801,27 +870,26 @@ export async function createVehicleSystem(
       emissive: new THREE.Color(0xffffff),
       emissiveIntensity: 0.28,
     });
-    const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.20), plateMat);
+    encounterDisposables.push(plateTex, plateMat);
+    const frontPlate = new THREE.Mesh(sharedPlateGeo, plateMat);
     frontPlate.position.set(0, spec.plateFrontY, spec.plateFrontZ);
     plateSlot.add(frontPlate);
 
-    const rearPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.20), plateMat);
+    const rearPlate = new THREE.Mesh(sharedPlateGeo, plateMat);
     rearPlate.position.set(0, spec.plateRearY, spec.plateRearZ);
     rearPlate.rotation.y = Math.PI;
     plateSlot.add(rearPlate);
 
-    // Mount 3D Steering Wheel on US LEFT DRIVER SIDE (+spec.driverX) - Rainline cars already have real seats!
-    const wheel = createSteeringWheelAssembly();
-    wheel.position.set(spec.driverX, spec.targetHeadTopY - 0.32, spec.seatZ + 0.38);
-    interiorSlot.add(wheel);
+    // Mount pooled 3D Steering Wheel on US LEFT DRIVER SIDE (+spec.driverX)
+    sharedSteeringWheel.position.set(spec.driverX, spec.targetHeadTopY - 0.32, spec.seatZ + 0.38);
+    interiorSlot.add(sharedSteeringWheel);
 
-    // Mount High-Fidelity Rigged Driver inside US LEFT DRIVER SEAT (+spec.driverX -> directly next to Booth 9 window!)
+    // Mount High-Fidelity 2K Rigged Driver inside US LEFT DRIVER SEAT (+spec.driverX -> directly next to Booth 9 window!)
     let driverRoot: THREE.Object3D;
     if (enc.driverCast.cast === 'doctor') {
       const doc = buildDoctorSeatedRig(enc.driverCast);
       driverRoot = doc.rig;
       driverRoot.scale.setScalar(spec.driverScale * 0.94);
-      // Slight natural turn TOWARD Booth 9 window (+X is booth side -> positive Y rotation!)
       driverRoot.rotation.y = 0.56;
       interiorSlot.add(driverRoot);
       alignRigHeadToCar(driverRoot, spec.driverX, spec.targetHeadTopY, spec.seatZ, doc.crownRef ?? doc.headBone, doc.crownRef ? 0.08 : 0.28);
@@ -832,7 +900,6 @@ export async function createVehicleSystem(
       const mh = buildMakeHumanRig(enc.driverCast, drivingClip);
       driverRoot = mh.rig;
       driverRoot.scale.setScalar(spec.driverScale);
-      // Slight turn TOWARD Booth 9 service window (+X -> positive Y rotation!)
       driverRoot.rotation.y = 0.44;
       interiorSlot.add(driverRoot);
       alignRigHeadToCar(driverRoot, spec.driverX, spec.targetHeadTopY, spec.seatZ, mh.headBone, 0.165);
@@ -845,14 +912,13 @@ export async function createVehicleSystem(
       if (mh.mixer) activeMixers.push(mh.mixer);
     }
 
+    trackClonedMaterials(driverRoot);
     onAttachBounce?.(driverRoot);
 
-    // If mirrorAnomaly hides or replaces the driver in the live Exterior Convex Mirror, place normal driver on Layer 1
     if (enc.mirrorAnomaly === 'empty_seat' || enc.mirrorAnomaly === 'neck_tilt') {
       setObjectLayerRecursive(driverRoot, LAYER_HIDE_IN_MIRROR, true);
     }
 
-    // Legitimate Sleeping Backseat Passenger (e.g. Lou Bianchi's taxi fare!)
     if (enc.driverCast.hasSleepingPassenger) {
       const fare = buildMakeHumanRig(
         {
@@ -873,7 +939,6 @@ export async function createVehicleSystem(
           fare.mixer &&
             sittingClip?.tracks.some((t) => /DEF-head\.quaternion$/i.test(t.name)),
         );
-        // Re-applied after sittingClip mixer update each frame so the asleep head slump persists!
         activeHeadOverrides.push({
           bone: fare.headBone,
           baseQuat: fare.headBone.quaternion.clone(),
@@ -882,14 +947,13 @@ export async function createVehicleSystem(
         });
       }
       if (fare.mixer) activeMixers.push(fare.mixer);
+      trackClonedMaterials(fare.rig);
       onAttachBounce?.(fare.rig);
     }
 
-    // Mirror-Only Horror Entities (Layer 2 -> ONLY rendered inside the live Exterior Convex Mirror!)
     if (enc.mirrorAnomaly === 'neck_tilt') {
       const mEnt = buildHollowWalkerRig('Skill_01', 0.35);
       mEnt.rig.scale.setScalar(spec.driverScale * 0.92);
-      // Staring dead sideways out the US LEFT driver window (+X) straight into the Convex Mirror!
       mEnt.rig.rotation.y = Math.PI / 2;
       mirrorOnlySlot.add(mEnt.rig);
       alignRigHeadToCar(mEnt.rig, spec.driverX, spec.targetHeadTopY, spec.seatZ, mEnt.crownRef ?? mEnt.headBone, 0.04);
@@ -899,7 +963,6 @@ export async function createVehicleSystem(
         const mHeadAnim = Boolean(
           skillClip?.tracks.some((t) => t.name === `${headName}.quaternion`),
         );
-        // Re-applied after Skill_01 mixer update each frame so the sickening snapped neck tilt persists!
         activeHeadOverrides.push({
           bone: mEnt.headBone,
           baseQuat: mEnt.headBone.quaternion.clone(),
@@ -908,6 +971,7 @@ export async function createVehicleSystem(
         });
       }
       setObjectLayerRecursive(mEnt.rig, LAYER_MIRROR_ONLY, true);
+      trackClonedMaterials(mEnt.rig);
       activeMixers.push(mEnt.mixer);
     } else if (enc.mirrorAnomaly === 'looming_shadow') {
       const mEnt = buildHollowWalkerRig('Skill_01', 0.4);
@@ -916,10 +980,10 @@ export async function createVehicleSystem(
       mirrorOnlySlot.add(mEnt.rig);
       alignRigHeadToCar(mEnt.rig, 0.06, spec.targetHeadTopY - 0.02, spec.backZ + 0.18, mEnt.crownRef ?? mEnt.headBone, 0.04);
       setObjectLayerRecursive(mEnt.rig, LAYER_MIRROR_ONLY, true);
+      trackClonedMaterials(mEnt.rig);
       activeMixers.push(mEnt.mixer);
     }
 
-    // Visible Backseat Hollow Walker Stowaways (tightly crouched behind headrests - ZERO arm clipping outside glass!)
     if (enc.anomaly === 'backseat_stowaways' || enc.anomaly === 'final_mimic') {
       const offsets: Array<[number, number]> =
         enc.anomaly === 'backseat_stowaways'
@@ -930,26 +994,27 @@ export async function createVehicleSystem(
         cr.rig.scale.setScalar(spec.driverScale * 0.70);
         cr.rig.rotation.y = 0.55;
         interiorSlot.add(cr.rig);
-        // Align head strictly below roof even when risen under Floodlight!
         alignRigHeadToCar(cr.rig, cx, spec.targetHeadTopY - 0.18, cz, cr.crownRef ?? cr.headBone, 0.05);
         cr.rig.userData.baseY = cr.rig.position.y;
         cr.rig.userData.maxRise = 0.13;
+        trackClonedMaterials(cr.rig);
         onAttachBounce?.(cr.rig);
         activeCrawlers.push(cr.rig);
       }
     }
 
-    // Build REAL GPU Thermal Proxies on Layer 3 (Car Hull + Hot Engine Block + All Occupant Heat Signatures!)
+    // Build REAL GPU Thermal Proxies on Layer 3 (pooled hull/engine/head geometries, disposed per-car mats!)
     const hullMat = makeThermalMaterial(0.28);
     const engineMat = makeThermalMaterial(0.66);
     activeThermalMats.push(hullMat, engineMat);
+    encounterDisposables.push(hullMat, engineMat);
 
-    const hullMesh = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.92, 4.35), hullMat);
+    const hullMesh = new THREE.Mesh(sharedThermalHullGeo, hullMat);
     hullMesh.position.set(0, 0.62, 0);
     hullMesh.layers.set(LAYER_THERMAL);
     thermalSlot.add(hullMesh);
 
-    const engineMesh = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.52, 0.96), engineMat);
+    const engineMesh = new THREE.Mesh(sharedThermalEngineGeo, engineMat);
     engineMesh.position.set(0, 0.65, 1.55);
     engineMesh.layers.set(LAYER_THERMAL);
     thermalSlot.add(engineMesh);
@@ -961,13 +1026,14 @@ export async function createVehicleSystem(
         t.kind === 'icebox'
           ? new THREE.BoxGeometry(t.scale[0], t.scale[1], t.scale[2])
           : new THREE.CapsuleGeometry(t.scale[0] * 0.45, t.scale[1] * 0.48, 8, 12);
+      encounterDisposables.push(tm, geo);
       const body = new THREE.Mesh(geo, tm);
       body.position.set(t.x, t.y + 0.36, t.z);
       body.layers.set(LAYER_THERMAL);
       thermalSlot.add(body);
 
       if (t.kind === 'human' || t.kind === 'crawler') {
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), tm);
+        const head = new THREE.Mesh(sharedThermalHeadGeo, tm);
         head.position.set(t.x, t.y + 0.36 + t.scale[1] * 0.45, t.z);
         head.layers.set(LAYER_THERMAL);
         thermalSlot.add(head);
@@ -976,13 +1042,82 @@ export async function createVehicleSystem(
   }
 
   function clearEncounter(): void {
+    disposeEncounterResources();
     activeEncounter = null;
     activeMixers = [];
+    activeHeadOverrides = [];
+    activeCrawlers = [];
+    activeThermalMats = [];
     clearGroup(chassisSlot);
     clearGroup(interiorSlot);
     clearGroup(mirrorOnlySlot);
     clearGroup(thermalSlot);
     clearGroup(plateSlot);
+  }
+
+  /**
+   * Boot-time complete shader & texture pre-warm: temporarily reveals all breach rigs
+   * (prowler, front breach, jumpscare) and car slots, compiles every GLSL program across
+   * main camera + CRT channels + Convex Mirror, then restores hidden state so the first
+   * Deny -> Monster attack triggers ZERO GLSL compilation stalls!
+   */
+  function warmup(
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.PerspectiveCamera,
+    rootScene: THREE.Scene,
+    onWarmupFeeds?: () => void,
+  ): void {
+    // Pre-upload every preloaded KTX2 & WEBP GPU texture across all vehicles, civilians, suit & monsters upfront!
+    const uploadedTex = new Set<THREE.Texture>();
+    const uploadFromRoot = (root: THREE.Object3D) => {
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          const m = mat as unknown as Record<string, unknown>;
+          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'lightMap']) {
+            const tex = m[key];
+            if (tex instanceof THREE.Texture && !uploadedTex.has(tex)) {
+              uploadedTex.add(tex);
+              renderer.initTexture(tex);
+            }
+          }
+        }
+      });
+    };
+    uploadFromRoot(rootScene);
+    for (const proto of vehicleModels.values()) uploadFromRoot(proto);
+    uploadFromRoot(civiliansGltf.scene);
+    uploadFromRoot(characterGltf.scene);
+    uploadFromRoot(hollowGltf.scene);
+    uploadFromRoot(doctorGltf.scene);
+
+    const prevProwler = prowlerGroup.visible;
+    const prevFront = frontBreachGroup.visible;
+    const prevJump = jumpscareGroup.visible;
+    const prevCar = carRoot.visible;
+
+    carRoot.visible = true;
+    prowlerGroup.visible = true;
+    frontBreachGroup.visible = true;
+    jumpscareGroup.visible = true;
+    prowlerGroup.position.set(0.2, 0.1, 3.2);
+    frontBreachGroup.position.set(0.0, 0.0, -1.35);
+    jumpscareGroup.position.set(0.0, 1.46, -0.35);
+    prowlerLightsGroup.position.copy(prowlerGroup.position);
+    jumpscareLightsGroup.position.copy(jumpscareGroup.position);
+
+    prowler.mixer.update(0.016);
+    frontBreach.mixer.update(0.016);
+
+    renderer.compile(rootScene, camera);
+    onWarmupFeeds?.();
+
+    carRoot.visible = prevCar;
+    prowlerGroup.visible = prevProwler;
+    frontBreachGroup.visible = prevFront;
+    jumpscareGroup.visible = prevJump;
   }
 
   return {
@@ -992,6 +1127,7 @@ export async function createVehicleSystem(
     jumpscareGroup,
     loadEncounter,
     clearEncounter,
+    warmup,
     getCabinFocusY() {
       const spec = activeEncounter ? VEHICLE_SPECS[activeEncounter.vehicle] : VEHICLE_SPECS.sedan;
       return spec.targetHeadTopY - 0.14;
@@ -1024,12 +1160,17 @@ export async function createVehicleSystem(
       const spec = activeEncounter ? VEHICLE_SPECS[activeEncounter.vehicle] : VEHICLE_SPECS.sedan;
       const idleVib = carVisible && Math.abs(carX - spec.stopX) < 0.2 ? Math.sin(time * 48) * 0.0025 : 0;
       carRoot.position.set(carX, 0.02 + idleVib, laneZ);
+      // Sync permanently visible carLightsGroup with carRoot transform (exact local offsets, zero light count toggles!)
+      carLightsGroup.position.copy(carRoot.position);
+      carLightsGroup.quaternion.copy(carRoot.quaternion);
 
       const showHead = carVisible && carLightsOn;
       headLightL.intensity = showHead ? 20.0 : 0;
       headLightR.intensity = showHead ? 20.0 : 0;
       beamConeL.visible = showHead;
       beamConeR.visible = showHead;
+      coneMat.uniforms.uTime.value = time;
+      coneMat.uniforms.uOpacity.value = showHead ? 0.22 : 0.0;
       headGlowL.visible = showHead;
       headGlowR.visible = showHead;
       tailGlowL.visible = carVisible;
@@ -1040,7 +1181,7 @@ export async function createVehicleSystem(
       revGlowL.visible = carVisible && reversing;
       revGlowR.visible = carVisible && reversing;
 
-      // Emergency strobe alternation (Police cruiser)
+      // Emergency strobe alternation (Police cruiser / active EMS)
       let emergencyRed = 0;
       let emergencyBlue = 0;
       if (carVisible && activeEncounter?.hasEmergencyLights && carLightsOn) {
@@ -1056,16 +1197,15 @@ export async function createVehicleSystem(
         emergBlueLight.intensity = 0;
       }
 
-      // Cabin lighting: soft natural dashboard/booth spill on driver face without white glare on glass
-      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.85 : 0.92) : 0;
-      backseatLight.intensity = carVisible ? (floodlightOn ? 2.15 : 0.20) : 0;
+      // Soft glare-free cabin lighting illuminating 2K driver face & backseat
+      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.22 : 0.78) : 0;
+      backseatLight.intensity = carVisible ? (floodlightOn ? 1.95 : 0.18) : 0;
 
       // Step skeletal animation mixers only while car is visible
       if (carVisible) {
         for (const m of activeMixers) {
           m.update(dt);
         }
-        // Apply persistent head-pose overrides on top of animated clips (sleeping fare & snapped-neck mirror entity)
         for (const ov of activeHeadOverrides) {
           if (ov.animated) {
             ov.bone.quaternion.multiply(ov.quat);
@@ -1075,7 +1215,7 @@ export async function createVehicleSystem(
         }
       }
 
-      // Animate realistic driver head glance TOWARD Booth 9 (+X -> positive Y yaw!) on top of Driving_Loop motion
+      // Animate realistic driver head glance TOWARD Booth 9 (+X -> positive Y yaw!)
       if (activeDriverHead && activeEncounter) {
         if (activeEncounter.driverType === 'mimic' && floodlightOn) {
           tmpEuler.set(
@@ -1102,7 +1242,7 @@ export async function createVehicleSystem(
         }
       }
 
-      // Animate Backseat Hollow Walker Stowaways rising smoothly into view under Floodlight (never piercing roof!)
+      // Animate Backseat Hollow Walker Stowaways rising smoothly into view under Floodlight
       for (let i = 0; i < activeCrawlers.length; i++) {
         const cr = activeCrawlers[i];
         const baseY = (cr.userData.baseY as number) ?? 0.0;
@@ -1116,8 +1256,14 @@ export async function createVehicleSystem(
         tm.uniforms.uTime.value = time;
       }
 
-      // Rear-Alley Animated Hollow Walker Prowler (visible on CAM-02 & Rear Door Wire Peephole!)
+      // Rear-Alley Animated Hollow Walker Prowler (visible on breaches AND proactive rear_decoy_stalker on CAM-02!)
+      const decoyStalking =
+        activeEncounter?.anomaly === 'rear_decoy_stalker' &&
+        carVisible &&
+        carPhase === 'stopped' &&
+        prowlerProgress > 0.04;
       const prowling =
+        decoyStalking ||
         breachPhase === 'exiting_car' ||
         breachPhase === 'stalking_rear' ||
         breachPhase === 'pounding_rear' ||
@@ -1129,12 +1275,15 @@ export async function createVehicleSystem(
         prowlerSkillAction.setEffectiveWeight(pounding ? 1.0 : 0.0);
         prowler.mixer.update(dt);
         const px = THREE.MathUtils.lerp(2.6, 0.02, prowlerProgress);
-        const pz = THREE.MathUtils.lerp(5.8, 1.66, prowlerProgress);
-        // Elevate cleanly as it reaches the raised booth island so head & shoulders loom right inside the rear door peephole!
-        const py = THREE.MathUtils.lerp(-0.02, 0.24, prowlerProgress);
+        const pz = THREE.MathUtils.lerp(5.8, 1.62, prowlerProgress);
+        const py = THREE.MathUtils.lerp(-0.02, 0.36, prowlerProgress);
         prowlerGroup.position.set(px, py, pz);
-        // Face straight toward the rear steel door peephole (-Z)!
         prowlerGroup.rotation.y = Math.PI + Math.sin(time * 3.1) * 0.04;
+        prowlerLightsGroup.position.copy(prowlerGroup.position);
+        prowlerLightsGroup.quaternion.copy(prowlerGroup.quaternion);
+        prowlerRimLight.intensity = 1.85;
+      } else {
+        prowlerRimLight.intensity = 0.0;
       }
 
       // Front-Window Animated Hollow Walker Breach (rises strictly outside Z = -0.87 Shutter!)
@@ -1149,19 +1298,30 @@ export async function createVehicleSystem(
         const fy = THREE.MathUtils.lerp(-0.55, 0.14, riseT) + Math.sin(time * 16) * 0.02;
         const fz = THREE.MathUtils.lerp(-1.42, -1.28, frontLungeProgress);
         frontBreachGroup.position.set(0.02, fy, fz);
-        frontBreachGroup.rotation.y = 0; // Face (+Z) straight into booth service window!
+        frontBreachGroup.rotation.y = 0;
       }
 
-      // Visceral Close-Up Jumpscare (Hollow Walker dead-center inches from lens!)
+      // Visceral Close-Up Jumpscare (zero per-frame Vector3 allocations + invariant light count!)
       jumpscareGroup.visible = jumpscareActive;
       if (jumpscareActive) {
-        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        tmpFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
         const lungeDist = THREE.MathUtils.lerp(0.46, 0.62, Math.min(1, jumpscareTimer / 1.55));
-        jumpscareGroup.position.copy(camera.position).addScaledVector(fwd, lungeDist);
+        jumpscareGroup.position.copy(camera.position).addScaledVector(tmpFwd, lungeDist);
         jumpscareGroup.quaternion.copy(camera.quaternion);
         jumpscareGroup.position.x += (Math.random() - 0.5) * 0.018;
         jumpscareGroup.position.y += (Math.random() - 0.5) * 0.018 - 0.02;
-        scareRig.rotation.z = (jumpscareOrigin === 'rear' ? -0.14 : 0.14) + Math.sin(time * 32) * 0.09;
+        // Roll around the head pivot (jumpscareGroup), NOT around the feet, so the horror head stays dead-center!
+        tmpEuler.set(0, 0, (jumpscareOrigin === 'rear' ? -0.10 : 0.10) + Math.sin(time * 32) * 0.07, 'YXZ');
+        tmpQuat.setFromEuler(tmpEuler);
+        jumpscareGroup.quaternion.multiply(tmpQuat);
+        scareRig.rotation.z = 0;
+        jumpscareLightsGroup.position.copy(jumpscareGroup.position);
+        jumpscareLightsGroup.quaternion.copy(jumpscareGroup.quaternion);
+        scareLight.intensity = 1.85;
+        scareRim.intensity = 2.25;
+      } else {
+        scareLight.intensity = 0.0;
+        scareRim.intensity = 0.0;
       }
 
       const distToWindow = Math.abs(carX - spec.stopX);

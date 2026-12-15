@@ -18,9 +18,12 @@ export type AnomalyKind =
   | 'cold_impostor_cop'    // Zero body heat + BOLO no patrol on Route 1 + mirror head-tilt + stalks rear door
   | 'bolo_white_van'       // Matches BOLO plate 4KX-809 + towering folded thermal mass in cargo bay
   | 'dead_ambulance'       // Expired 1989 pass + 5 ice-cold bodies + massive moving heat mass + breaches
+  | 'plate_forger'         // Physical front plate on CAM-03 contradicts Transit Pass + empty seat in Convex Mirror
+  | 'expired_northbound'   // Expired/void permit or closed Mile 52+ route + floodlight photophobic flinch
+  | 'rear_decoy_stalker'   // Decoy stalls at front window while Hollow Walker creeps up on CAM-02 Rear IR!
   | 'final_mimic';         // Headlights off, no plate, mimics Booth 9 dispatch, multi-angle siege!
 
-export type DriverCastKind = 'woman' | 'man' | 'doctor';
+export type DriverCastKind = 'woman' | 'man' | 'suit' | 'doctor';
 
 export interface DriverCastProfile {
   cast: DriverCastKind;
@@ -123,6 +126,8 @@ export interface EncounterSpec {
   /** Spoken intercom reply when player questions / presses Intercom Talk */
   askAudio: string;
   askSubtitle: string;
+  /** Subtle playback rate variation (0.91..1.09) so randomized visitors have distinct voice timbres */
+  voiceRate?: number;
   /** Thermal signatures inside the vehicle cab / cargo */
   thermalTargets: ThermalTargetSpec[];
   /** Physical pass slid into the stainless steel pass-through tray */

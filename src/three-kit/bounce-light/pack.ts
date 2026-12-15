@@ -8,6 +8,8 @@ export const BOUNCE_PACK = {
   dirNeutralByte: 128,
   dirByteScale: 127,
   groundTexelBytes: 2,
+  maxPageTableDim: 1024,
+  maxAtlasDim: 255,
 } as const;
 
 export interface BakedPage {
@@ -172,6 +174,94 @@ export function createEmptyVolume(config: PackConfig, bakeMs: number, lightCount
   };
 }
 
+function minAtlasBytesFor(pageCount: number, layers: number): number {
+  if (pageCount <= 0) return 0;
+  const cols: number = Math.max(1, Math.ceil(Math.sqrt(pageCount)));
+  const rows: number = Math.max(1, Math.ceil(pageCount / cols));
+  const minStride: number = BOUNCE_PACK.minInnerCells + 1;
+  const minDirStride: number = BOUNCE_PACK.minDirInnerCells + 1;
+  return (cols * minStride * rows * minStride + cols * minDirStride * rows * minDirStride) * layers * 4;
+}
+
+function pagePeakIrradiance(page: BakedPage): number {
+  let peak: number = 0;
+  for (let i: number = 0; i < page.irrad.length; i += 4) {
+    const r: number = page.irrad[i] ?? 0;
+    const g: number = page.irrad[i + 1] ?? 0;
+    const b: number = page.irrad[i + 2] ?? 0;
+    const m: number = Math.max(r, g, b);
+    if (m > peak) peak = m;
+  }
+  return peak;
+}
+
+function pageSpan(pages: readonly BakedPage[]): {
+  readonly minPageX: number;
+  readonly maxPageX: number;
+  readonly minPageZ: number;
+  readonly maxPageZ: number;
+} {
+  let minPageX: number = Infinity;
+  let maxPageX: number = -Infinity;
+  let minPageZ: number = Infinity;
+  let maxPageZ: number = -Infinity;
+  for (const p of pages) {
+    if (p.tx < minPageX) minPageX = p.tx;
+    if (p.tx > maxPageX) maxPageX = p.tx;
+    if (p.tz < minPageZ) minPageZ = p.tz;
+    if (p.tz > maxPageZ) maxPageZ = p.tz;
+  }
+  return { minPageX, maxPageX, minPageZ, maxPageZ };
+}
+
+const MAX_ATLAS_PAGES: number = BOUNCE_PACK.maxAtlasDim * BOUNCE_PACK.maxAtlasDim;
+
+function fitPagesToBudget(litPages: readonly BakedPage[], groundBytes: number, config: PackConfig): readonly BakedPage[] {
+  const layers: number = config.heights.length;
+  const initial = pageSpan(litPages);
+  const initCols: number = initial.maxPageX - initial.minPageX + 1;
+  const initRows: number = initial.maxPageZ - initial.minPageZ + 1;
+  if (
+    litPages.length <= MAX_ATLAS_PAGES &&
+    initCols <= BOUNCE_PACK.maxPageTableDim &&
+    initRows <= BOUNCE_PACK.maxPageTableDim &&
+    initCols * initRows * 4 + groundBytes + minAtlasBytesFor(litPages.length, layers) <= config.maxMemoryBytes
+  ) {
+    return litPages;
+  }
+  const ranked: readonly { readonly page: BakedPage; readonly peak: number }[] = litPages
+    .map((page: BakedPage): { readonly page: BakedPage; readonly peak: number } => ({ page, peak: pagePeakIrradiance(page) }))
+    .toSorted((a, b): number => {
+      if (b.peak !== a.peak) return b.peak - a.peak;
+      if (a.page.tz !== b.page.tz) return a.page.tz - b.page.tz;
+      return a.page.tx - b.page.tx;
+    });
+  const kept: BakedPage[] = [];
+  let minX: number = Infinity;
+  let maxX: number = -Infinity;
+  let minZ: number = Infinity;
+  let maxZ: number = -Infinity;
+  for (const entry of ranked) {
+    if (kept.length >= MAX_ATLAS_PAGES) break;
+    const p: BakedPage = entry.page;
+    const nextMinX: number = Math.min(minX, p.tx);
+    const nextMaxX: number = Math.max(maxX, p.tx);
+    const nextMinZ: number = Math.min(minZ, p.tz);
+    const nextMaxZ: number = Math.max(maxZ, p.tz);
+    const cols: number = nextMaxX - nextMinX + 1;
+    const rows: number = nextMaxZ - nextMinZ + 1;
+    if (cols > BOUNCE_PACK.maxPageTableDim || rows > BOUNCE_PACK.maxPageTableDim) continue;
+    const needed: number = cols * rows * 4 + groundBytes + minAtlasBytesFor(kept.length + 1, layers);
+    if (needed > config.maxMemoryBytes) continue;
+    kept.push(p);
+    minX = nextMinX;
+    maxX = nextMaxX;
+    minZ = nextMinZ;
+    maxZ = nextMaxZ;
+  }
+  return kept.toSorted((a: BakedPage, b: BakedPage): number => (a.tz !== b.tz ? a.tz - b.tz : a.tx - b.tx));
+}
+
 export function packLitPages(
   litPages: readonly BakedPage[],
   stride: number,
@@ -181,26 +271,19 @@ export function packLitPages(
   lightCount: number,
   patchCount: number,
 ): BounceVolumeData {
-  let minPageX: number = Infinity;
-  let maxPageX: number = -Infinity;
-  let minPageZ: number = Infinity;
-  let maxPageZ: number = -Infinity;
-  for (const p of litPages) {
-    if (p.tx < minPageX) minPageX = p.tx;
-    if (p.tx > maxPageX) maxPageX = p.tx;
-    if (p.tz < minPageZ) minPageZ = p.tz;
-    if (p.tz > maxPageZ) maxPageZ = p.tz;
-  }
+  const groundBytes: number = config.ground === null ? 0 : config.ground.cols * config.ground.rows * BOUNCE_PACK.groundTexelBytes;
+  const activePages: readonly BakedPage[] = fitPagesToBudget(litPages, groundBytes, config);
+  if (activePages.length === 0) return createEmptyVolume(config, bakeMs, lightCount, patchCount);
+  const { minPageX, maxPageX, minPageZ, maxPageZ } = pageSpan(activePages);
   const pageCols: number = maxPageX - minPageX + 1;
   const pageRows: number = maxPageZ - minPageZ + 1;
   const pageTableBytes: number = pageCols * pageRows * 4;
-  const groundBytes: number = config.ground === null ? 0 : config.ground.cols * config.ground.rows * BOUNCE_PACK.groundTexelBytes;
-  const { innerCells: outInner, dirInnerCells: outDirInner } = chooseAtlasResolution(litPages.length, pageTableBytes, groundBytes, config);
-  const atlasCols: number = Math.max(1, Math.ceil(Math.sqrt(litPages.length)));
-  const atlasRows: number = Math.max(1, Math.ceil(litPages.length / atlasCols));
+  const { innerCells: outInner, dirInnerCells: outDirInner } = chooseAtlasResolution(activePages.length, pageTableBytes, groundBytes, config);
+  const atlasCols: number = Math.max(1, Math.ceil(Math.sqrt(activePages.length)));
+  const atlasRows: number = Math.max(1, Math.ceil(activePages.length / atlasCols));
   const pageData: Uint8Array = new Uint8Array(pageTableBytes);
-  for (let slot: number = 0; slot < litPages.length; slot += 1) {
-    const p: BakedPage | undefined = litPages[slot];
+  for (let slot: number = 0; slot < activePages.length; slot += 1) {
+    const p: BakedPage | undefined = activePages[slot];
     if (p === undefined) continue;
     const off: number = ((p.tz - minPageZ) * pageCols + (p.tx - minPageX)) * 4;
     pageData[off] = slot % atlasCols;
@@ -210,7 +293,7 @@ export function packLitPages(
   }
   const layerCount: number = config.heights.length;
   const irradianceData: Uint8Array = packLayerVolume(
-    litPages,
+    activePages,
     (p: BakedPage): Float32Array => p.irrad,
     stride,
     outInner,
@@ -221,7 +304,7 @@ export function packLitPages(
     0,
   );
   const directionData: Uint8Array = packLayerVolume(
-    litPages,
+    activePages,
     (p: BakedPage): Float32Array => p.dir,
     dirStride,
     outDirInner,
@@ -251,7 +334,7 @@ export function packLitPages(
     pageData,
     ground: config.ground,
     stats: {
-      pageCount: litPages.length,
+      pageCount: activePages.length,
       textureBytes,
       bakeMs,
       innerCells: outInner,

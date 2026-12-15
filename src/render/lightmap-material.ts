@@ -69,59 +69,61 @@ export function createRainGlassMaterial(frostedWire = false): THREE.ShaderMateri
         y -= (gv.x - x) * (gv.x - x);
 
         vec2 dropPos = (gv - vec2(x, y)) / aspect;
-        dropPos.y *= 0.62; // Elongated vertical teardrop!
-        float drop = smoothstep(0.028, 0.008, length(dropPos));
+        dropPos.y *= 0.68;
+        float rDrop = length(dropPos);
+        // Hollow glass bead rim refraction (transparent core + subtle edge glint, zero white pinhead dots!)
+        float drop = smoothstep(0.024, 0.008, rDrop) * smoothstep(0.003, 0.015, rDrop);
 
-        // Subtle glistening water streak trailing upward behind falling drop
-        float streakX = smoothstep(0.009, 0.002, abs(dropPos.x));
-        float streakY = smoothstep(-0.02, 0.02, gv.y - y) * smoothstep(0.46, y, gv.y);
-        float trail = streakX * streakY * 0.48;
+        // Soft tapered water rivulet trailing upward behind falling drop
+        float streakX = smoothstep(0.007, 0.0015, abs(dropPos.x));
+        float streakY = smoothstep(-0.02, 0.03, gv.y - y) * smoothstep(0.42, y, gv.y);
+        float trail = streakX * streakY * 0.28;
 
         float mask = max(drop, trail);
-        vec2 nOff = dropPos * drop * 38.0 + vec2(dropPos.x, 0.0) * trail * 16.0;
+        vec2 nOff = dropPos * drop * 32.0 + vec2(dropPos.x, 0.0) * trail * 12.0;
         return vec3(mask, nOff);
       }
 
       void main() {
-        vec3 r1 = rainLayer(vUv, uTime * 1.05, 8.5);
-        vec3 r2 = rainLayer(vUv + vec2(0.41, 0.23), uTime * 0.78, 15.0);
-        float dropMask = clamp(r1.x + r2.x * 0.65, 0.0, 1.0);
-        vec2 dropN = r1.yz + r2.yz * 0.55;
+        vec3 r1 = rainLayer(vUv, uTime * 1.05, 7.5);
+        vec3 r2 = rainLayer(vUv + vec2(0.41, 0.23), uTime * 0.78, 13.0);
+        float dropMask = clamp(r1.x + r2.x * 0.55, 0.0, 1.0);
+        vec2 dropN = r1.yz + r2.yz * 0.45;
 
         // Subtle edge condensation grime ONLY right along window mullions (center stays razor-clear!)
         vec2 edge = abs(vUv - 0.5) * 2.0;
         float borderFog = smoothstep(0.86, 1.03, max(edge.x, edge.y));
 
-        // Fresnel grazing sheen + crisp wet droplet specular glints!
+        // Fresnel grazing sheen + subtle wet droplet rim specular glints!
         vec3 V = normalize(cameraPosition - vWorldPos);
-        vec3 N = normalize(vWorldNormal + vec3(dropN.x * 0.25, dropN.y * 0.25, 0.0));
-        float fresnel = pow(1.0 - abs(dot(V, N)), 4.0);
-        float glint = pow(clamp(length(dropN) * 0.88, 0.0, 1.0), 2.4);
+        vec3 N = normalize(vWorldNormal + vec3(dropN.x * 0.22, dropN.y * 0.22, 0.0));
+        float fresnel = pow(1.0 - abs(dot(V, N)), 4.2);
+        float glint = pow(clamp(length(dropN) * 0.80, 0.0, 1.0), 2.8);
 
         vec3 sodiumCol = vec3(1.0, 0.56, 0.20);
         vec3 headCol = vec3(1.0, 0.94, 0.82);
-        vec3 stormCol = vec3(0.10, 0.18, 0.30);
+        vec3 stormCol = vec3(0.09, 0.16, 0.26);
 
-        vec3 col = stormCol * (0.08 + uLightning * 0.28);
-        col += sodiumCol * (glint * 0.78 + fresnel * 0.28 + borderFog * 0.12);
-        col += headCol * uHeadlightGlow * (glint * 1.15 + dropMask * 0.28 + borderFog * 0.12);
-        col += vec3(0.90, 0.96, 1.0) * uFloodGlow * (glint * 0.48 + dropMask * 0.10);
-        col += vec3(1.0, 0.12, 0.08) * uEmergencyRed * (glint * 1.0 + dropMask * 0.42 + fresnel * 0.28);
-        col += vec3(0.14, 0.38, 1.0) * uEmergencyBlue * (glint * 1.0 + dropMask * 0.42 + fresnel * 0.28);
+        vec3 col = stormCol * (0.06 + uLightning * 0.22);
+        col += sodiumCol * (glint * 0.48 + fresnel * 0.24 + borderFog * 0.10);
+        col += headCol * uHeadlightGlow * (glint * 0.72 + dropMask * 0.10 + borderFog * 0.10);
+        col += vec3(0.86, 0.94, 1.0) * uFloodGlow * (glint * 0.30 + dropMask * 0.04);
+        col += vec3(1.0, 0.12, 0.08) * uEmergencyRed * (glint * 0.65 + dropMask * 0.22 + fresnel * 0.22);
+        col += vec3(0.14, 0.38, 1.0) * uEmergencyBlue * (glint * 0.65 + dropMask * 0.22 + fresnel * 0.22);
 
         if (uFrosted > 0.5) {
           vec2 grid = abs(fract(vUv * 8.0) - 0.5);
           float wire = 1.0 - smoothstep(0.022, 0.042, min(grid.x, grid.y));
           col = mix(col + vec3(0.02, 0.035, 0.04), vec3(0.02, 0.02, 0.025), wire * 0.88);
-          float alpha = clamp(0.08 + borderFog * 0.16 + dropMask * 0.12 + wire * 0.48, 0.08, 0.62);
+          float alpha = clamp(0.07 + borderFog * 0.14 + dropMask * 0.06 + wire * 0.46, 0.07, 0.58);
           gl_FragColor = vec4(col, alpha);
           return;
         }
 
         float alpha = clamp(
-          0.012 + fresnel * 0.12 + borderFog * 0.12 + dropMask * (0.14 + glint * 0.24),
-          0.010,
-          0.32
+          0.010 + fresnel * 0.10 + borderFog * 0.10 + dropMask * (0.07 + glint * 0.16),
+          0.008,
+          0.22
         );
         gl_FragColor = vec4(col, alpha);
       }

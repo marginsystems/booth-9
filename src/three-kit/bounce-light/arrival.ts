@@ -70,6 +70,7 @@ export function createBounceArrival(options?: BounceArrivalOptions): BounceArriv
       }
       const glow: number = clamp01(lightAmount);
       if (glow <= 0) {
+        readySince = null;
         strength = 0;
         return 0;
       }

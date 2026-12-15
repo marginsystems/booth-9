@@ -1,7 +1,7 @@
 {
   "name": "@marginsystems/bounce-light",
   "version": "0.1.0",
-  "commit": "a41b0b3f92b06a19bb84a3c27d1994fbd80c1e5b",
+  "commit": "cdb8c2fb26a63c302b9633163043db8f8f0d8375",
   "files": [
     "types.ts",
     "occlusion.ts",

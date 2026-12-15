@@ -135,21 +135,24 @@ export function generateBouncePatches(
         continue;
       }
 
-      if (ny <= -BOUNCE_PATCHES.upDotCutoff) {
-        const floorY: number = sampleGroundHeight(ground, cx, cz) + floorLift;
-        if (cy > floorY + BOUNCE_PATCHES.minFloorGap && !isInsideBlocker(blockersGrid, cx, floorY, cz) && segmentVisible(blockersGrid, cx, floorY, cz, cx, cy, cz)) {
-          const dy: number = cy - floorY;
+      const horizLen: number = Math.hypot(nx, nz);
+      if (ny <= -BOUNCE_PATCHES.upDotCutoff || horizLen < 1e-4) {
+        const downSpotY: number = sampleGroundHeight(ground, cx, cz) + floorLift;
+        if (cy > downSpotY + BOUNCE_PATCHES.minFloorGap && !isInsideBlocker(blockersGrid, cx, downSpotY, cz) && segmentVisible(blockersGrid, cx, downSpotY, cz, cx, cy, cz)) {
+          const dy: number = cy - downSpotY;
           const incident: number = light.power / (dy * dy + r0Sq);
-          patches.push({ kind: 'floor', position: [cx, floorY, cz], normal: [0, 1, 0], color: light.color, incident, area: floorArea, albedo: floorAlbedo, reach: localReach });
+          patches.push({ kind: 'floor', position: [cx, downSpotY, cz], normal: [0, 1, 0], color: light.color, incident, area: pointFloorArea, albedo: floorAlbedo, reach: localReach });
         }
         continue;
       }
 
+      const hnx: number = nx / horizLen;
+      const hnz: number = nz / horizLen;
       const vertical: boolean = isVerticalLine(light);
       if (!vertical) {
         for (const outset of floorOutsets) {
-          const spotX: number = cx + nx * outset;
-          const spotZ: number = cz + nz * outset;
+          const spotX: number = cx + hnx * outset;
+          const spotZ: number = cz + hnz * outset;
           const spotY: number = sampleGroundHeight(ground, spotX, spotZ) + floorLift;
           if (cy <= spotY + BOUNCE_PATCHES.minFloorGap) continue;
           if (isInsideBlocker(blockersGrid, spotX, spotY, spotZ)) continue;
@@ -163,18 +166,18 @@ export function generateBouncePatches(
         }
       }
 
-      const wallSpotX: number = cx - nx * wallBackOffset;
-      const wallSpotZ: number = cz - nz * wallBackOffset;
+      const wallSpotX: number = cx - hnx * wallBackOffset;
+      const wallSpotZ: number = cz - hnz * wallBackOffset;
       const baseFloorY: number = sampleGroundHeight(ground, wallSpotX, wallSpotZ);
       const wallY: number = vertical ? cy : Math.max(baseFloorY + 1.0, cy - wallDrop);
       if (!isInsideBlocker(blockersGrid, wallSpotX, wallY, wallSpotZ)) {
-        const dropUsed: number = vertical ? 0 : wallDrop;
+        const dropUsed: number = cy - wallY;
         const wallD2: number = dropUsed * dropUsed + wallBackOffset * wallBackOffset;
         const area: number = vertical ? wallArea * BOUNCE_PATCHES.verticalWallAreaScale : wallArea;
         patches.push({
           kind: 'wall',
           position: [wallSpotX, wallY, wallSpotZ],
-          normal: [nx, 0, nz],
+          normal: [hnx, 0, hnz],
           color: light.color,
           incident: light.power / (wallD2 + r0Sq),
           area,
@@ -184,10 +187,10 @@ export function generateBouncePatches(
       }
 
       if (!vertical) {
-        const hit: BlockerHit | null = raycastBlocker(blockersGrid, cx, cy, cz, nx, 0, nz, Math.min(oppositeReach, light.reach), oppositeMinDist);
+        const hit: BlockerHit | null = raycastBlocker(blockersGrid, cx, cy, cz, hnx, 0, hnz, Math.min(oppositeReach, light.reach), oppositeMinDist);
         if (hit !== null) {
-          const hitX: number = cx + nx * hit.dist + hit.nx * BOUNCE_PATCHES.wallOutset;
-          const hitZ: number = cz + nz * hit.dist + hit.nz * BOUNCE_PATCHES.wallOutset;
+          const hitX: number = cx + hnx * hit.dist + hit.nx * BOUNCE_PATCHES.wallOutset;
+          const hitZ: number = cz + hnz * hit.dist + hit.nz * BOUNCE_PATCHES.wallOutset;
           const hitY: number = Math.min(hit.maxY - BOUNCE_PATCHES.wallTopMargin, cy);
           if (hitY > hit.minY + BOUNCE_PATCHES.minWallHeight && !isInsideBlocker(blockersGrid, hitX, hitY, hitZ)) {
             patches.push({

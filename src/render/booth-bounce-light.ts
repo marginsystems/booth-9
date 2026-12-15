@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  bakeBounceLight,
   createBounceArrival,
   type BounceBox,
   type BounceLightSource,
@@ -17,12 +16,29 @@ import {
   type BounceGpuVolume,
   type BounceUniforms,
 } from '../three-kit/bounce-light/three-adapter.ts';
+import {
+  bakeBounceLightAsync,
+  type BounceBakeAsyncOptions,
+} from '../three-kit/bounce-light/worker-client.ts';
 import type { BoothManifest } from '../sim/types.ts';
+
+export const BOOTH_BOUNCE_CONFIG = {
+  arrivalSeconds: 0.65,
+  diffuseGain: 1.55,
+  ambientFloor: 0.08,
+  specularGain: 0.92,
+  wetSpecularBoost: 1.65,
+  wetRoadSheen: 0.84,
+  clearcoatGain: 1.12,
+  wetness: 0.94,
+} as const;
 
 export interface BoothBounceLightSystem {
   readonly uniforms: BounceUniforms;
-  readonly stats: BounceStats;
+  readonly ready: Promise<BounceStats | null>;
+  stats: () => BounceStats | null;
   attach: (root: THREE.Object3D) => void;
+  withSuspended: <T>(work: () => T) => T;
   update: (params: {
     dt: number;
     breakerTripped: boolean;
@@ -35,53 +51,54 @@ export interface BoothBounceLightSystem {
 
 /**
  * Builds Booth 9's physical 3D AABB occlusion geometry and multi-bounce emitters
- * for @marginsystems/bounce-light (2.5D paged irradiance + directional probe volume).
- *
- * Lights both the static wet coastal highway/booth surfaces AND every moving vehicle,
- * clearcoated car chassis, realistic driver, and prowling horror entity with real
- * occluded sodium-vapor canopy bounce, fluorescent window spill, and wet road sheen.
+ * for @marginsystems/bounce-light (0.1.0@cdb8c2f), matching the precompute-once,
+ * GPU-sampled light-field architecture used in Coastline and The Lost Storm.
  */
-export function createBoothBounceLightSystem(manifest: BoothManifest): BoothBounceLightSystem {
+export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
   const laneZ = manifest.anchors.laneZ;
   const [fx, fy, fz] = manifest.anchors.fluorPos;
   const [dx, dy, dz] = manifest.anchors.deskLampPos;
 
-  // 3D AABB occluders representing Booth 9 walls (with window cutouts), roof, canopy, and barriers
+  // 3D AABB occluders representing Booth 9 walls (with window cutouts), roof,
+  // structural canopy trusses/columns, highway jersey barriers, and guardrails.
   const blockers: BounceBox[] = [
     // Booth front knee wall (below service glass) & header (above service glass)
-    { minX: -1.12, maxX: 1.12, minY: 0.0, maxY: 0.94, minZ: -1.04, maxZ: -0.86 },
-    { minX: -1.12, maxX: 1.12, minY: 2.18, maxY: 2.66, minZ: -1.04, maxZ: -0.86 },
+    { minX: -1.16, maxX: 1.16, minY: 0.0, maxY: 0.95, minZ: -1.04, maxZ: -0.86 },
+    { minX: -1.16, maxX: 1.16, minY: 2.16, maxY: 2.66, minZ: -1.04, maxZ: -0.86 },
     // Booth rear solid steel wall
-    { minX: -1.12, maxX: 1.12, minY: 0.0, maxY: 2.66, minZ: 0.96, maxZ: 1.14 },
-    // Booth left & right knee walls + rear side pillars
-    { minX: -1.18, maxX: -0.96, minY: 0.0, maxY: 0.96, minZ: -0.95, maxZ: 1.05 },
-    { minX: -1.18, maxX: -0.96, minY: 0.96, maxY: 2.66, minZ: 0.28, maxZ: 1.05 },
-    { minX: 0.96, maxX: 1.18, minY: 0.0, maxY: 0.96, minZ: -0.95, maxZ: 1.05 },
-    { minX: 0.96, maxX: 1.18, minY: 0.96, maxY: 2.66, minZ: 0.28, maxZ: 1.05 },
-    // Booth roof cap
-    { minX: -1.28, maxX: 1.28, minY: 2.52, maxY: 2.78, minZ: -1.18, maxZ: 1.18 },
-    // Overhead highway toll canopy roof slab
-    { minX: -4.8, maxX: 4.8, minY: 3.72, maxY: 4.22, minZ: -5.4, maxZ: 1.9 },
-    // Canopy structural columns
-    { minX: -4.2, maxX: -3.75, minY: 0.0, maxY: 3.75, minZ: -4.9, maxZ: -4.45 },
-    { minX: 3.75, maxX: 4.2, minY: 0.0, maxY: 3.75, minZ: -4.9, maxZ: -4.45 },
-    { minX: -4.2, maxX: -3.75, minY: 0.0, maxY: 3.75, minZ: 1.15, maxZ: 1.6 },
-    { minX: 3.75, maxX: 4.2, minY: 0.0, maxY: 3.75, minZ: 1.15, maxZ: 1.6 },
-    // Far highway concrete jersey barrier
-    { minX: -18.0, maxX: 18.0, minY: 0.0, maxY: 0.92, minZ: -5.3, maxZ: -4.7 },
+    { minX: -1.16, maxX: 1.16, minY: 0.0, maxY: 2.66, minZ: 0.96, maxZ: 1.14 },
+    // Booth left & right knee walls + rear solid wall sections
+    { minX: -1.24, maxX: -0.96, minY: 0.0, maxY: 0.96, minZ: -0.95, maxZ: 1.05 },
+    { minX: -1.24, maxX: -0.96, minY: 0.96, maxY: 2.66, minZ: 0.25, maxZ: 1.05 },
+    { minX: 0.96, maxX: 1.24, minY: 0.0, maxY: 0.96, minZ: -0.95, maxZ: 1.05 },
+    { minX: 0.96, maxX: 1.24, minY: 0.96, maxY: 2.66, minZ: 0.20, maxZ: 1.05 },
+    // Booth exterior roof cap
+    { minX: -1.39, maxX: 1.39, minY: 2.54, maxY: 2.80, minZ: -1.18, maxZ: 1.24 },
+    // Overhead highway toll canopy roof slab & fascia
+    { minX: -4.45, maxX: 4.45, minY: 3.86, maxY: 4.52, minZ: -6.15, maxZ: 1.65 },
+    // Canopy concrete columns (matching build_and_bake.py exact coordinates)
+    { minX: -2.96, maxX: -2.34, minY: 0.0, maxY: 3.92, minZ: -5.02, maxZ: -4.38 },
+    { minX: 2.34, maxX: 2.96, minY: 0.0, maxY: 3.92, minZ: -5.02, maxZ: -4.38 },
+    { minX: -2.72, maxX: -2.18, minY: 0.0, maxY: 3.92, minZ: -0.02, maxZ: 0.52 },
+    { minX: 2.18, maxX: 2.72, minY: 0.0, maxY: 3.92, minZ: -0.02, maxZ: 0.52 },
+    // Far highway concrete jersey barriers & W-beam guardrail bank
+    { minX: -22.0, maxX: 22.0, minY: 0.0, maxY: 0.88, minZ: -5.35, maxZ: -4.65 },
+    // Rear alley road barriers
+    { minX: -5.0, maxX: -2.6, minY: 0.0, maxY: 0.85, minZ: 3.35, maxZ: 3.95 },
+    { minX: 2.6, maxX: 5.0, minY: 0.0, maxY: 0.85, minZ: 3.35, maxZ: 3.95 },
   ];
 
-  // Physical emitters + auto floor/wall bounce patches
+  // Physical emitters + auto floor/wall bounce patches precomputed once into the 2.5D volume
   const lights: BounceLightSource[] = [
-    // 1. Overhead canopy sodium-vapor soffit area light directly above toll lane (bounces golden light off wet road!)
+    // 1. Overhead canopy sodium-vapor soffit area light directly above toll lane
     {
       kind: 'rect',
-      center: [0.0, 3.55, laneZ],
-      axisU: [3.2, 0, 0],
-      axisV: [0, 0, 1.3],
+      center: [0.0, 3.68, laneZ],
+      axisU: [3.4, 0, 0],
+      axisV: [0, 0, 1.35],
       color: [1.0, 0.56, 0.18],
-      power: 16.0,
-      reach: 18.0,
+      power: 17.5,
+      reach: 19.0,
       samplesU: 3,
       samplesV: 2,
       facing: { normal: [0, -1, 0], frontBias: 0.42, backCutoff: -0.2 },
@@ -89,37 +106,37 @@ export function createBoothBounceLightSystem(manifest: BoothManifest): BoothBoun
     // 2. Approach & exit coastal highway sodium streetlamps
     {
       kind: 'point',
-      position: [12.0, 4.9, laneZ - 2.3],
-      color: [1.0, 0.50, 0.14],
-      power: 22.0,
+      position: [9.2, 4.9, -4.3],
+      color: [1.0, 0.52, 0.16],
+      power: 24.0,
       reach: 26.0,
     },
     {
       kind: 'point',
-      position: [-12.0, 4.9, laneZ - 2.3],
-      color: [1.0, 0.50, 0.14],
+      position: [-9.8, 4.9, -4.3],
+      color: [1.0, 0.52, 0.16],
       power: 22.0,
       reach: 26.0,
     },
-    // 3. Booth 9 interior overhead fluorescent tube (casts cool green-white bounce inside AND spills out window onto driver!)
+    // 3. Booth 9 interior overhead fluorescent tube (casts cool green-white bounce inside & spills out window)
     {
       kind: 'line',
       start: [fx - 0.52, fy - 0.06, fz],
       end: [fx + 0.52, fy - 0.06, fz],
       color: [0.76, 1.0, 0.88],
-      power: 5.2,
-      reach: 8.5,
+      power: 5.4,
+      reach: 8.8,
       samples: 3,
     },
-    // 4. Booth 9 front service window spill rect (carries warm-cool booth interior glow onto approaching driver faces!)
+    // 4. Booth 9 front service window spill rect (carries warm-cool interior glow onto driver faces & wet paint)
     {
       kind: 'rect',
       center: [0.0, 1.48, -1.16],
-      axisU: [0.75, 0, 0],
-      axisV: [0, 0.48, 0],
+      axisU: [0.78, 0, 0],
+      axisV: [0, 0.50, 0],
       color: [0.96, 0.84, 0.64],
-      power: 4.4,
-      reach: 7.2,
+      power: 4.8,
+      reach: 7.6,
       samplesU: 2,
       samplesV: 2,
       facing: { normal: [0, 0, -1], frontBias: 0.55, backCutoff: -0.1 },
@@ -129,40 +146,40 @@ export function createBoothBounceLightSystem(manifest: BoothManifest): BoothBoun
       kind: 'point',
       position: [dx + 0.06, dy - 0.12, dz + 0.06],
       color: [1.0, 0.68, 0.28],
-      power: 3.6,
-      reach: 4.8,
+      power: 3.8,
+      reach: 5.0,
     },
-    // 6. Rear alley sodium sconce & rear lot streetlamp (gives real bounced rim lighting to rear CCTV & prowler!)
+    // 6. Rear alley sodium sconce & rear lot streetlamp (bounced rim lighting for CAM-02 & prowler)
     {
       kind: 'point',
-      position: [0.0, 2.48, 1.42],
+      position: [0.0, 2.38, 1.42],
       color: [1.0, 0.52, 0.18],
-      power: 9.5,
-      reach: 14.0,
+      power: 10.5,
+      reach: 15.0,
     },
     {
       kind: 'point',
-      position: [3.2, 4.6, 5.8],
-      color: [0.92, 0.48, 0.16],
-      power: 14.0,
+      position: [-2.2, 4.6, 4.4],
+      color: [0.94, 0.50, 0.17],
+      power: 15.0,
       reach: 20.0,
     },
-    // 7. Cool overcast coastal storm night sky fill (gives crisp cold-blue wet clearcoat & puddle contrast!)
+    // 7. Cool overcast coastal storm night sky fill (crisp cold-blue wet clearcoat & puddle contrast)
     {
       kind: 'rect',
       center: [0.0, 6.8, laneZ - 3.5],
-      axisU: [14.0, 0, 0],
-      axisV: [0, 0, 6.0],
-      color: [0.22, 0.36, 0.62],
-      power: 11.5,
-      reach: 26.0,
+      axisU: [15.0, 0, 0],
+      axisV: [0, 0, 6.5],
+      color: [0.22, 0.36, 0.64],
+      power: 12.0,
+      reach: 28.0,
       samplesU: 3,
       samplesV: 2,
       facing: { normal: [0, -1, 0], frontBias: 0.35, backCutoff: 0.0 },
     },
   ];
 
-  const bounceScene: BounceScene = {
+  return {
     blockers,
     lights,
     settings: {
@@ -176,48 +193,92 @@ export function createBoothBounceLightSystem(manifest: BoothManifest): BoothBoun
       softening: 1.65,
       includeAutoBounce: true,
       autoBounce: {
-        floorAlbedo: 0.34,
-        wallAlbedo: 0.28,
-        bounceReach: 16.0,
+        floorAlbedo: 0.36,
+        wallAlbedo: 0.30,
+        bounceReach: 16.5,
       },
     },
   };
+}
 
-  // Calibrated tuning for moody A24 coastal rainstorm (rich directional specular & wet road sheen without washing shadows!)
+/**
+ * Precomputes Booth 9's 2.5D paged irradiance + directional probe volume ONCE off the main thread
+ * (Web Worker with transferable ArrayBuffers, sliced fallback if unavailable), installs it into
+ * GPU memory once, and samples strictly from memory every frame with zero runtime rebakes.
+ */
+export function createBoothBounceLightSystem(
+  manifest: BoothManifest,
+  options?: Pick<BounceBakeAsyncOptions, 'useWorker' | 'createWorker'>,
+): BoothBounceLightSystem {
   const uniforms = createBounceUniforms({
-    diffuseGain: 1.45,
-    ambientFloor: 0.08,
-    specularGain: 0.86,
-    wetSpecularBoost: 1.55,
-    wetRoadSheen: 0.78,
-    clearcoatGain: 1.05,
+    diffuseGain: BOOTH_BOUNCE_CONFIG.diffuseGain,
+    ambientFloor: BOOTH_BOUNCE_CONFIG.ambientFloor,
+    specularGain: BOOTH_BOUNCE_CONFIG.specularGain,
+    wetSpecularBoost: BOOTH_BOUNCE_CONFIG.wetSpecularBoost,
+    wetRoadSheen: BOOTH_BOUNCE_CONFIG.wetRoadSheen,
+    clearcoatGain: BOOTH_BOUNCE_CONFIG.clearcoatGain,
   });
 
-  const volume = bakeBounceLight(bounceScene);
-  const gpuVolume: BounceGpuVolume = installBounceVolume(uniforms, volume);
-  setBounceWetness(uniforms, 0.94);
-
-  const arrival = createBounceArrival({ seconds: 0.45 });
+  const scene = buildBoothBounceScene(manifest);
+  const abort = new AbortController();
+  const arrival = createBounceArrival({ seconds: BOOTH_BOUNCE_CONFIG.arrivalSeconds });
   const token = arrival.begin();
-  arrival.markReady(token);
+
+  let gpuVolume: BounceGpuVolume | null = null;
+  let installedStats: BounceStats | null = null;
+  let disposed = false;
   let elapsedSec = 0;
+
+  const ready: Promise<BounceStats | null> = bakeBounceLightAsync(scene, {
+    signal: abort.signal,
+    ...(options?.useWorker === undefined ? {} : { useWorker: options.useWorker }),
+    ...(options?.createWorker === undefined ? {} : { createWorker: options.createWorker }),
+  })
+    .then((volume): BounceStats | null => {
+      if (disposed || volume === null) return null;
+      gpuVolume = installBounceVolume(uniforms, volume, gpuVolume);
+      setBounceWetness(uniforms, BOOTH_BOUNCE_CONFIG.wetness);
+      arrival.markReady(token);
+      installedStats = volume.stats;
+      return volume.stats;
+    })
+    .catch((): null => null);
 
   return {
     uniforms,
-    stats: volume.stats,
+    ready,
+    stats() {
+      return installedStats;
+    },
     attach(root: THREE.Object3D) {
       applyBounceLight(root, uniforms);
     },
+    withSuspended<T>(work: () => T): T {
+      const saved = uniforms.uBounceStrength.value;
+      uniforms.uBounceStrength.value = 0;
+      try {
+        return work();
+      } finally {
+        uniforms.uBounceStrength.value = saved;
+      }
+    },
     update({ dt, breakerTripped, fluorFlicker, floodlightOn, lightning }) {
       elapsedSec += dt;
-      const powerMult = breakerTripped ? 0.38 : 0.78 + 0.16 * fluorFlicker;
-      const boost = (floodlightOn && !breakerTripped ? 0.12 : 0) + lightning * 0.22;
+      if (disposed || !arrival.isReady()) return;
+      const powerMult = breakerTripped ? 0.36 : 0.78 + 0.16 * fluorFlicker;
+      const boost = (floodlightOn && !breakerTripped ? 0.14 : 0) + lightning * 0.24;
       const targetLight = Math.min(1.0, powerMult + boost);
       setBounceStrength(uniforms, arrival.update(targetLight, elapsedSec));
-      setBounceWetness(uniforms, 0.94);
+      setBounceWetness(uniforms, BOOTH_BOUNCE_CONFIG.wetness);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      abort.abort();
+      arrival.reset();
       clearBounceVolume(uniforms, gpuVolume);
+      gpuVolume = null;
+      installedStats = null;
     },
   };
 }

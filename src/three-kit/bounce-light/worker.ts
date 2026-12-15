@@ -26,7 +26,7 @@ export function handleBounceWorkerMessage(payload: unknown): BounceWorkerReply |
   if (!isBounceWorkerRequest(payload)) return null;
   try {
     const baked: BounceVolumeData = bakeBounceLight(payload.scene);
-    const volume: BounceVolumeData = baked;
+    const volume: BounceVolumeData = { ...baked, ground: null };
     return { response: { id: payload.id, ok: true, volume }, transfers: collectVolumeTransfers(volume) };
   } catch (error: unknown) {
     const message: string = error instanceof Error ? error.message : String(error);

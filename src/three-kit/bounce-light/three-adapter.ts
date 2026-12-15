@@ -48,6 +48,7 @@ export interface BounceUniforms {
   readonly uBounceFadeGains: IUniform<Vector4>;
   readonly uBounceSpecGains: IUniform<Vector4>;
   readonly uBounceGroundArea: IUniform<Vector4>;
+  readonly uBounceGroundScale: IUniform<Vector4>;
   readonly uBounceGroundOn: IUniform<number>;
   readonly uBounceStrength: IUniform<number>;
   readonly uBounceWetness: IUniform<number>;
@@ -144,6 +145,7 @@ export function createBounceUniforms(tuning?: BounceShaderTuning): BounceUniform
       ),
     },
     uBounceGroundArea: { value: new Vector4(0, 0, 1, 1) },
+    uBounceGroundScale: { value: new Vector4(0, 0, 0.5, 0.5) },
     uBounceGroundOn: { value: 0 },
     uBounceStrength: { value: 0 },
     uBounceWetness: { value: 0 },
@@ -195,12 +197,16 @@ export function installBounceVolume(uniforms: BounceUniforms, volume: BounceVolu
   uniforms.uBounceFadeGains.value.x = volume.topFade[0];
   uniforms.uBounceFadeGains.value.y = volume.topFade[1];
   if (gpu.ground !== null && volume.ground !== null && volume.ground.spanX > 0 && volume.ground.spanZ > 0) {
+    const cols: number = volume.ground.cols;
+    const rows: number = volume.ground.rows;
     uniforms.uBounceGround.value = gpu.ground;
     uniforms.uBounceGroundArea.value.set(volume.ground.minX, volume.ground.minZ, 1 / volume.ground.spanX, 1 / volume.ground.spanZ);
+    uniforms.uBounceGroundScale.value.set((cols - 1) / cols, (rows - 1) / rows, 0.5 / cols, 0.5 / rows);
     uniforms.uBounceGroundOn.value = 1;
   } else {
     uniforms.uBounceGround.value = DUMMY_GROUND;
     uniforms.uBounceGroundArea.value.set(0, 0, 1, 1);
+    uniforms.uBounceGroundScale.value.set(0, 0, 0.5, 0.5);
     uniforms.uBounceGroundOn.value = 0;
   }
   return gpu;
@@ -216,6 +222,7 @@ export function clearBounceVolume(uniforms: BounceUniforms, previous: BounceGpuV
   uniforms.uBounceAtlas.value.set(1, 1, 1, 1);
   uniforms.uBounceParams.value.set(BOUNCE_DEFAULTS.pageMetres, BOUNCE_DEFAULTS.maxIrradiance, 1, 1);
   uniforms.uBounceGroundArea.value.set(0, 0, 1, 1);
+  uniforms.uBounceGroundScale.value.set(0, 0, 0.5, 0.5);
   uniforms.uBounceGroundOn.value = 0;
   uniforms.uBounceStrength.value = 0;
 }
@@ -254,17 +261,29 @@ export function patchBounceShader(shader: BounceShaderTarget, uniforms: BounceUn
     .replace(BOUNCE_THREE.fragmentTotalDiffuse, `${BOUNCE_FRAGMENT_BODY}\n${BOUNCE_THREE.fragmentTotalDiffuse}`);
 }
 
-const patchedMaterials: WeakSet<MeshStandardMaterial> = new WeakSet<MeshStandardMaterial>();
+interface PatchedMaterialBinding {
+  uniforms: BounceUniforms;
+}
+
+const patchedMaterials: WeakMap<MeshStandardMaterial, PatchedMaterialBinding> = new WeakMap<MeshStandardMaterial, PatchedMaterialBinding>();
 
 export function patchStandardMaterial(material: MeshStandardMaterial, uniforms: BounceUniforms): MeshStandardMaterial {
-  if (patchedMaterials.has(material)) return material;
-  patchedMaterials.add(material);
+  const existing: PatchedMaterialBinding | undefined = patchedMaterials.get(material);
+  if (existing !== undefined) {
+    if (existing.uniforms !== uniforms) {
+      existing.uniforms = uniforms;
+      material.needsUpdate = true;
+    }
+    return material;
+  }
+  const binding: PatchedMaterialBinding = { uniforms };
+  patchedMaterials.set(material, binding);
   const previous: MeshStandardMaterial['onBeforeCompile'] = material.onBeforeCompile.bind(material);
   const baseKey: string = material.customProgramCacheKey();
   const nextKey: string = baseKey === '' ? BOUNCE_THREE.programKey : `${baseKey}|${BOUNCE_THREE.programKey}`;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer): void => {
     previous(shader, renderer);
-    patchBounceShader(shader, uniforms);
+    patchBounceShader(shader, binding.uniforms);
   };
   material.customProgramCacheKey = (): string => nextKey;
   return material;

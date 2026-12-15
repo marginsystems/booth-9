@@ -44,7 +44,12 @@ function isCancelled(options?: BounceBakeAsyncOptions): boolean {
 
 export async function bakeBounceLightAsync(scene: BounceScene, options?: BounceBakeAsyncOptions): Promise<BounceVolumeData | null> {
   if (isCancelled(options)) return null;
-  const worker: BounceWorkerLike | null = options?.useWorker === false ? null : (options?.createWorker?.() ?? defaultCreateWorker());
+  const worker: BounceWorkerLike | null =
+    options?.useWorker === false
+      ? null
+      : options?.createWorker !== undefined
+        ? options.createWorker()
+        : defaultCreateWorker();
   if (worker === null) {
     return bakeBounceLightInSlices(scene, (): boolean => !isCancelled(options));
   }
@@ -53,7 +58,7 @@ export async function bakeBounceLightAsync(scene: BounceScene, options?: BounceB
   nextRequestId += 1;
   const ground = scene.settings?.ground ?? null;
 
-  return new Promise<BounceVolumeData | null>((resolve: (value: BounceVolumeData | null) => void): void => {
+  return new Promise<BounceVolumeData | null>((resolve: (value: BounceVolumeData | null) => void, reject: (error: unknown) => void): void => {
     let settled: boolean = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -90,7 +95,7 @@ export async function bakeBounceLightAsync(scene: BounceScene, options?: BounceB
         if (settled) return;
         settled = true;
         cleanup();
-        void bakeBounceLightInSlices(scene, (): boolean => !isCancelled(options)).then(resolve);
+        void bakeBounceLightInSlices(scene, (): boolean => !isCancelled(options)).then(resolve, reject);
         return;
       }
       finish({ ...payload.volume, ground });
@@ -104,7 +109,7 @@ export async function bakeBounceLightAsync(scene: BounceScene, options?: BounceB
         resolve(null);
         return;
       }
-      void bakeBounceLightInSlices(scene, (): boolean => !isCancelled(options)).then(resolve);
+      void bakeBounceLightInSlices(scene, (): boolean => !isCancelled(options)).then(resolve, reject);
     };
 
     worker.addEventListener('message', onMessage);

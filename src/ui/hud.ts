@@ -147,11 +147,18 @@ export class BoothHud {
   private readonly stDen = document.getElementById('st-den')!;
   private readonly stBr = document.getElementById('st-br')!;
 
+  private readonly dockButtons: HTMLButtonElement[];
+  private readonly stationButtons: HTMLButtonElement[];
+  private readonly actionButtons: HTMLButtonElement[];
+
   private toastTimer = 0;
   private lastRulesCount = -1;
   private lastPassId = '';
 
   constructor(cb: HudCallbacks) {
+    this.dockButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#hud-dock .dock-btn'));
+    this.stationButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-station]'));
+    this.actionButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-action]'));
     this.playBtn.addEventListener('click', () => cb.onStart(false, true));
     this.playDirectBtn.addEventListener('click', () => cb.onStart(false, false));
     this.endlessBtn.addEventListener('click', () => cb.onStart(true, false));
@@ -170,13 +177,13 @@ export class BoothHud {
     document.getElementById('pass-close')!.addEventListener('click', () => cb.onAction('pass'));
     document.getElementById('clip-close')!.addEventListener('click', () => cb.onAction('clipboard'));
 
-    document.querySelectorAll<HTMLButtonElement>('[data-station]').forEach((btn) => {
+    this.stationButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         cb.onStation(btn.dataset.station as CameraStation);
       });
     });
 
-    document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
+    this.actionButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         cb.onAction(btn.dataset.action as InteractAction);
       });
@@ -276,7 +283,11 @@ export class BoothHud {
     // Status meters
     this.clockEl.textContent = sim.getClockDisplay();
     const curNum = Math.max(0, sim.encounterIndex + 1);
-    this.vehEl.textContent = sim.endless ? `VEH #${curNum}` : `VEH ${Math.min(9, curNum)}/9`;
+    const total = sim.getDeckLength();
+    const inLane = sim.carPhase === 'approaching' || sim.carPhase === 'stopped';
+    this.vehEl.textContent = sim.endless
+      ? `VEH #${Math.max(1, sim.stats.vehiclesProcessed + (inLane ? 1 : 0))}`
+      : `VEH ${Math.min(total, curNum)}/${total}`;
     const bat = Math.round(sim.backupBattery);
     this.txtBat.textContent = `${bat}%`;
     this.barBat.style.width = `${bat}%`;
@@ -334,10 +345,10 @@ export class BoothHud {
       }
     }
 
-    // Clear all transient tutorial/breach pulses then apply exact contextual highlights
-    document.querySelectorAll<HTMLButtonElement>('#hud-dock .dock-btn').forEach((b) => {
+    // Clear all transient tutorial/breach pulses using cached button lists (zero per-frame querySelectorAll!)
+    for (const b of this.dockButtons) {
       b.classList.remove('pulse-amber');
-    });
+    }
     if (tutHighlightId) {
       document.getElementById(tutHighlightId)?.classList.add('pulse-amber');
     } else {
@@ -362,11 +373,11 @@ export class BoothHud {
       this.subEl.classList.remove('visible');
     }
 
-    // Active dock states
-    document.querySelectorAll<HTMLButtonElement>('[data-station]').forEach((b) => {
+    // Active dock states (zero per-frame querySelectorAll!)
+    for (const b of this.stationButtons) {
       b.classList.toggle('active', b.dataset.station === sim.station);
-    });
-    document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) => {
+    }
+    for (const b of this.actionButtons) {
       const a = b.dataset.action as InteractAction;
       const on =
         (a === 'cam_thermal' && sim.crtChannel === 'thermal') ||
@@ -378,7 +389,7 @@ export class BoothHud {
         (a === 'pass' && sim.passInspected) ||
         (a === 'clipboard' && sim.clipboardOpen);
       b.classList.toggle('active', on);
-    });
+    }
 
     // Transit Pass Modal sync
     const enc = sim.currentEncounter;

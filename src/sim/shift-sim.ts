@@ -1,4 +1,4 @@
-import { BASE_SHIFT_RULES, CORE_SHIFT_RULES, SHIFT_ENCOUNTERS } from './encounters.ts';
+import { BASE_SHIFT_RULES, CORE_SHIFT_RULES, generateShiftDeck, SHIFT_ENCOUNTERS } from './encounters.ts';
 import { VEHICLE_STOP_X } from './vehicle-layout.ts';
 import type {
   BreachPhase,
@@ -26,6 +26,9 @@ export class ShiftSim {
   private tutorialSawPassOpen = false;
 
   // Encounter progression
+  private deck: EncounterSpec[] = SHIFT_ENCOUNTERS;
+  private autoRandomizeEndless = false;
+  private endlessWave = 0;
   encounterIndex = -1;
   currentEncounter: EncounterSpec | null = null;
   nextCarDelay = 0;
@@ -36,6 +39,7 @@ export class ShiftSim {
   askedIntercom = false;
   thermalSpottedThisCar = false;
   floodRevealedThisCar = false;
+  rearDecoySpottedThisCar = false;
   decisionMade: 'none' | 'approved' | 'denied' = 'none';
   checks: CarInspectionChecks = {
     pass: false,
@@ -107,10 +111,13 @@ export class ShiftSim {
 
   private eventQueue: SimEvent[] = [];
 
-  startShift(endless = false, guidedTutorial = false): void {
+  startShift(endless = false, guidedTutorial = false, deck?: EncounterSpec[]): void {
     this.mode = 'playing';
     this.endless = endless;
     this.elapsed = 0;
+    this.deck = deck && deck.length > 0 ? deck : SHIFT_ENCOUNTERS;
+    this.autoRandomizeEndless = endless && deck !== undefined;
+    this.endlessWave = 0;
 
     this.tutorialEnabled = !endless && guidedTutorial;
     this.tutorialStep = this.tutorialEnabled ? 'open_rules' : 'complete';
@@ -127,6 +134,7 @@ export class ShiftSim {
     this.askedIntercom = false;
     this.thermalSpottedThisCar = false;
     this.floodRevealedThisCar = false;
+    this.rearDecoySpottedThisCar = false;
     this.decisionMade = 'none';
     this.resetCarChecks();
 
@@ -241,12 +249,16 @@ export class ShiftSim {
     return VEHICLE_STOP_X[this.currentEncounter.vehicle];
   }
 
+  getDeckLength(): number {
+    return this.deck.length;
+  }
+
   getClockDisplay(): string {
     if (this.mode === 'victory') return '05:00 AM';
     if (this.currentEncounter) return this.currentEncounter.hourLabel;
     if (this.encounterIndex < 0) return '12:00 AM';
-    const nextIdx = Math.min(SHIFT_ENCOUNTERS.length - 1, this.encounterIndex + 1);
-    return SHIFT_ENCOUNTERS[nextIdx].hourLabel;
+    const nextIdx = Math.min(this.deck.length - 1, this.encounterIndex + 1);
+    return this.deck[nextIdx].hourLabel;
   }
 
   setStation(next: CameraStation): void {
@@ -278,6 +290,7 @@ export class ShiftSim {
     if (this.carPhase === 'stopped' && !this.breakerTripped) {
       if (ch === 'approach') this.checks.plate = true;
       if (ch === 'thermal') this.checks.thermal = true;
+      if (ch === 'rear') this.checkRearDecoyDiscovery();
     }
     this.checkThermalDiscovery();
 
@@ -409,7 +422,10 @@ export class ShiftSim {
     }
     this.askedIntercom = true;
     this.checks.intercom = true;
-    const distorted = enc.anomaly === 'final_mimic' || enc.anomaly === 'cold_impostor_cop';
+    const distorted =
+      enc.anomaly === 'final_mimic' ||
+      enc.anomaly === 'cold_impostor_cop' ||
+      enc.anomaly === 'expired_northbound';
     this.emit({
       type: 'driver_voice',
       id: enc.askAudio,
@@ -520,6 +536,18 @@ export class ShiftSim {
     }
   }
 
+  private checkRearDecoyDiscovery(): void {
+    const enc = this.currentEncounter;
+    if (!enc || this.carPhase !== 'stopped' || this.breakerTripped) return;
+    if (enc.anomaly === 'rear_decoy_stalker' && !this.rearDecoySpottedThisCar && this.prowlerProgress > 0.08) {
+      this.rearDecoySpottedThisCar = true;
+      this.dread = Math.min(1.0, this.dread + 0.34);
+      this.cameraShake = Math.max(this.cameraShake, 0.28);
+      this.emit({ type: 'horror_sting' });
+      this.emit({ type: 'toast', text: 'CAM-02 ALERT: ENTITY STALKING REAR ALLEY WHILE DRIVER STALLS - DENY [X] & BOLT DOOR [TAB -> L]!' });
+    }
+  }
+
   private checkFloodlightDiscovery(): void {
     const enc = this.currentEncounter;
     if (!enc || this.carPhase !== 'stopped' || !this.floodlightOn || this.breakerTripped) return;
@@ -532,11 +560,14 @@ export class ShiftSim {
       this.emit({ type: 'horror_sting' });
       if (enc.anomaly === 'backseat_stowaways') {
         this.emit({ type: 'toast', text: 'RULE 3 & 4 VIOLATION: STOWAWAYS IN BACKSEAT - DENY [X] & SLAM SHUTTER [SPACE]!' });
+      } else if (enc.anomaly === 'expired_northbound') {
+        this.emit({ type: 'toast', text: 'RULE 4 VIOLATION: PHOTOPHOBIC FLINCH UNDER FLOODLIGHT - DENY [X] NOW!' });
       }
     }
   }
 
   private beginBreach(enc: EncounterSpec): void {
+    const priorProwlerProgress = this.prowlerProgress;
     this.dread = Math.min(1.0, this.dread + 0.45);
     this.breachStage = 0;
     this.prowlerProgress = 0;
@@ -550,8 +581,11 @@ export class ShiftSim {
       this.emit({ type: 'toast', text: 'FRONT BREACH! SLAM THE STEEL SHUTTER [SPACE] NOW!' });
     } else if (enc.breachBehavior === 'rear_stalk') {
       this.carLightsOn = false;
-      this.breachPhase = 'exiting_car';
-      this.breachTimer = 2.6;
+      // If a rear_decoy_stalker was already creeping up on CAM-02, continue seamlessly from its current distance!
+      const alreadyCreeping = enc.anomaly === 'rear_decoy_stalker' && priorProwlerProgress > 0.15;
+      this.prowlerProgress = alreadyCreeping ? priorProwlerProgress : 0;
+      this.breachPhase = alreadyCreeping ? 'stalking_rear' : 'exiting_car';
+      this.breachTimer = alreadyCreeping ? 3.8 : 2.6;
       this.emit({ type: 'breach_start', text: 'rear' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
       this.emit({ type: 'toast', text: 'REAR BREACH! CHECK CAM-02 [2] & LOCK REAR DEADBOLT [TAB -> L]!' });
@@ -593,7 +627,7 @@ export class ShiftSim {
 
   private spawnNextEncounter(): void {
     this.encounterIndex++;
-    if (!this.endless && this.encounterIndex >= SHIFT_ENCOUNTERS.length) {
+    if (!this.endless && this.encounterIndex >= this.deck.length) {
       this.mode = 'victory';
       this.dread = 0.0;
       this.emit({ type: 'dispatch_voice', id: 'disp_dawn', text: 'DISPATCH: "Booth 9, it is 05:00 AM. Morning relief is pulling onto the ramp. You made it through the night."', speaker: 'DISPATCH' });
@@ -601,12 +635,21 @@ export class ShiftSim {
       return;
     }
 
-    const spec = SHIFT_ENCOUNTERS[this.encounterIndex % SHIFT_ENCOUNTERS.length];
+    if (this.endless && this.autoRandomizeEndless && this.encounterIndex >= this.deck.length) {
+      this.endlessWave++;
+      this.deck = generateShiftDeck({ endless: true, wave: this.endlessWave });
+      this.encounterIndex = 0;
+    }
+
+    const spec = this.deck[this.encounterIndex % this.deck.length];
     this.currentEncounter = spec;
     this.encounterTimer = 0;
     this.askedIntercom = false;
     this.thermalSpottedThisCar = false;
     this.floodRevealedThisCar = false;
+    this.rearDecoySpottedThisCar = false;
+    this.prowlerProgress = 0;
+    this.frontLungeProgress = 0;
     this.decisionMade = 'none';
     this.gateOpen = false;
     this.passInTray = false;
@@ -618,13 +661,17 @@ export class ShiftSim {
     this.carSpeed = 10.5;
     this.carLightsOn = spec.hasHeadlights;
 
-    // Dramatic mid-shift breaker trip right before Car 6 (03:09 AM Witching Hour!)
-    if (spec.id === 'c6_bolo_van' && this.breakerTripsCount === 0) {
+    // Dramatic mid-shift breaker trip right before an abandoned van BOLO (or 5th/6th late-night vehicle!)
+    if (
+      (spec.anomaly === 'bolo_white_van' || this.encounterIndex === 5) &&
+      this.breakerTripsCount === 0
+    ) {
       this.tripBreaker();
       this.emit({ type: 'toast', text: 'POWER OUT! TURN AROUND [TAB] & RESET FUSE BREAKER [B]!' });
     }
 
-    if (spec.preDispatch && spec.id !== 'c1_clara') {
+    const isFirstIntro = this.encounterIndex === 0 && spec.preDispatch?.audio === 'disp_intro';
+    if (spec.preDispatch && !isFirstIntro) {
       this.emit({ type: 'sfx', id: 'radio_squelch' });
       this.emit({
         type: 'dispatch_voice',
@@ -804,6 +851,14 @@ export class ShiftSim {
         this.encounterTimer += dt;
         this.checkThermalDiscovery();
         this.checkFloodlightDiscovery();
+
+        // Proactive rear-alley stalker decoy: creeps visibly toward rear door on CAM-02 while driver stalls!
+        if (enc.anomaly === 'rear_decoy_stalker' && this.decisionMade === 'none') {
+          this.prowlerProgress = Math.min(0.68, 0.12 + this.encounterTimer * 0.022);
+          if (this.crtChannel === 'rear' || this.station === 'rear') {
+            this.checkRearDecoyDiscovery();
+          }
+        }
 
         if (enc.isAnomaly && enc.breachBehavior !== 'none' && this.encounterTimer >= enc.patienceSec) {
           this.decisionMade = 'denied';

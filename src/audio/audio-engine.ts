@@ -177,11 +177,27 @@ export class BoothAudioEngine {
     src.start();
   }
 
+  private readonly shaperCurves = new Map<string, Float32Array<ArrayBuffer>>();
+
+  private getShaperCurve(mode: 'dispatch' | 'intercom', distorted: boolean): Float32Array<ArrayBuffer> {
+    const key = `${mode}:${distorted ? 1 : 0}`;
+    const existing = this.shaperCurves.get(key);
+    if (existing) return existing;
+    const curve = new Float32Array(new ArrayBuffer(256 * 4));
+    const k = distorted ? 22 : mode === 'dispatch' ? 9 : 4.5;
+    for (let i = 0; i < 256; i++) {
+      const x = (i * 2) / 256 - 1;
+      curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+    }
+    this.shaperCurves.set(key, curve);
+    return curve;
+  }
+
   /**
    * Plays an ElevenLabs spoken line routed through authentic VHF dispatch radio or
    * weather-beaten tollbooth speaker intercom DSP (bandpass + soft clip + optional mimic pitch creep!).
    */
-  playVoice(id: string, mode: 'dispatch' | 'intercom', distorted = false): void {
+  playVoice(id: string, mode: 'dispatch' | 'intercom', distorted = false, rate = 1.0): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const buf = this.buffers.get(`voice:${id}`);
     if (!buf) return;
@@ -198,7 +214,7 @@ export class BoothAudioEngine {
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = distorted ? 0.91 : 1.0;
+    src.playbackRate.value = distorted ? Math.min(0.91, rate * 0.91) : rate;
 
     // Bandpass telephone/intercom EQ (crisp voice intelligibility + authentic hardware grit!)
     const hp = this.ctx.createBiquadFilter();
@@ -215,15 +231,9 @@ export class BoothAudioEngine {
     midPeak.Q.value = 1.6;
     midPeak.gain.value = mode === 'dispatch' ? 5.5 : 3.2;
 
-    // Subtle analog speaker overdrive waveshaper
+    // Cached analog speaker overdrive waveshaper (zero per-call Float32Array allocation!)
     const shaper = this.ctx.createWaveShaper();
-    const curve = new Float32Array(256);
-    const k = distorted ? 22 : mode === 'dispatch' ? 9 : 4.5;
-    for (let i = 0; i < 256; i++) {
-      const x = (i * 2) / 256 - 1;
-      curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
-    }
-    shaper.curve = curve;
+    shaper.curve = this.getShaperCurve(mode, distorted);
 
     const outGain = this.ctx.createGain();
     outGain.gain.value = mode === 'dispatch' ? 0.88 : 0.96;

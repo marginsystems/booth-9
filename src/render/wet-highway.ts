@@ -308,7 +308,7 @@ export async function createWetHighwaySystem(
   shutterMesh.receiveShadow = true;
   group.add(shutterMesh);
 
-  // 5. Dense Coastal Pine Forest + Cones + Delineators (from Rainline CC BY 4.0 scenery!)
+  // 5. Dense Coastal Pine Forest + 2K Rock Outcrops, Fallen Logs, Trash Drums, Cones & Delineators!
   const loadScenery = async (url: string) => {
     try {
       const g = await loader.loadAsync(url);
@@ -317,11 +317,15 @@ export async function createWetHighwaySystem(
       return null;
     }
   };
-  const [pineProto, pondProto, coneProto, delinProto] = await Promise.all([
+  const [pineProto, pondProto, coneProto, delinProto, rockProto, logProto, barrelProto, binProto] = await Promise.all([
     loadScenery('./models/scenery/pine.glb'),
     loadScenery('./models/scenery/ponderosa-mature.glb'),
     loadScenery('./models/scenery/cone.glb'),
     loadScenery('./models/scenery/delineator.glb'),
+    loadScenery('./models/scenery/hill-outcrop.glb'),
+    loadScenery('./models/scenery/fallen-log.glb'),
+    loadScenery('./models/scenery/trash-barrel.glb'),
+    loadScenery('./models/scenery/refuse-bin.glb'),
   ]);
 
   const placeClone = (
@@ -353,7 +357,33 @@ export async function createWetHighwaySystem(
     placeClone(usePine ? pineProto : pondProto, tx, -0.28, tz, sc, i * 1.17);
   }
 
-  // Reflective traffic cones & highway delineators along toll apron
+  // 2K Cycles-baked coastal cliff boulders & storm-downed fallen pine trunks grounding the highway embankment!
+  for (const [rx, ry, rz, sc, yaw] of [
+    [-14.5, -0.25, -8.2, 1.85, 0.4],
+    [-6.8, -0.30, -8.0, 1.45, 1.9],
+    [3.8, -0.28, -8.4, 1.75, 2.7],
+    [12.4, -0.22, -8.1, 2.05, 0.9],
+    [20.2, -0.30, -8.6, 2.20, 4.2],
+    // Rear alley coastal rock outcrops framing the stalking approach!
+    [-5.6, -0.25, 6.8, 1.55, 1.2],
+    [5.8, -0.25, 7.1, 1.65, 3.6],
+  ]) {
+    placeClone(rockProto, rx, ry, rz, sc, yaw);
+  }
+  for (const [lx, lz, sc, yaw] of [
+    [-9.2, -7.2, 1.35, 0.35],
+    [8.2, -7.4, 1.45, -0.42],
+    [4.4, 6.4, 1.15, 0.85],
+  ]) {
+    placeClone(logProto, lx, -0.06, lz, sc, yaw);
+  }
+
+  // Weathered 2K toll-plaza utility drums & refuse bin grounding Booth 9 exterior & rear alley!
+  placeClone(barrelProto, -2.15, -0.02, 1.72, 1.0, 0.7);
+  placeClone(barrelProto, 3.15, -0.02, -4.52, 1.0, 2.1);
+  placeClone(binProto, 2.35, -0.02, 1.95, 0.95, -0.45);
+
+  // Reflective 2K traffic cones & highway delineators along toll apron
   for (const [cx, cz] of [
     [4.4, -1.15], [6.2, -1.15], [8.0, -1.15],
     [-4.6, -1.15], [-6.8, -1.15],
@@ -380,62 +410,6 @@ export async function createWetHighwaySystem(
   towerBeacon.position.set(14, 17.5, -26);
   group.add(towerBeacon);
 
-  // 6. GPU-Animated Volumetric Falling Coastal Rain Streaks!
-  const rainCount = 950;
-  const rainPos = new Float32Array(rainCount * 6);
-  for (let i = 0; i < rainCount; i++) {
-    const rx = (Math.random() - 0.5) * 26;
-    const ry = Math.random() * 6.5;
-    let rz = (Math.random() - 0.5) * 16 - 2.8;
-    // Keep rain strictly outside the enclosed booth!
-    if (Math.abs(rx) < 1.38 && rz > -1.12 && rz < 1.22) {
-      rz = -1.6 - Math.random() * 4.5;
-    }
-    const len = 0.24 + Math.random() * 0.22;
-    const windX = -0.05;
-    rainPos[i * 6 + 0] = rx;
-    rainPos[i * 6 + 1] = ry;
-    rainPos[i * 6 + 2] = rz;
-    rainPos[i * 6 + 3] = rx + windX;
-    rainPos[i * 6 + 4] = ry - len;
-    rainPos[i * 6 + 5] = rz;
-  }
-  const rainGeo = new THREE.BufferGeometry();
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-  const rainMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uBrightness: { value: 0.42 },
-    },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      varying float vAlpha;
-      void main() {
-        vec3 p = position;
-        float speed = 9.8;
-        p.y = mod(p.y - uTime * speed, 6.4) - 0.2;
-        p.x = mod(p.x - uTime * 0.8 + 13.0, 26.0) - 13.0;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float dist = length(mv.xyz);
-        vAlpha = smoothstep(18.0, 2.0, dist) * smoothstep(0.6, 1.4, dist);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uBrightness;
-      varying float vAlpha;
-      void main() {
-        gl_FragColor = vec4(0.72, 0.80, 0.88, vAlpha * uBrightness);
-      }
-    `,
-  });
-  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
-  rainLines.frustumCulled = false;
-  group.add(rainLines);
-
   // Subtle exterior sodium & storm fill lights for wet asphalt, trees & approaching vehicles
   const canopySodium = new THREE.PointLight(0xff9b3d, 8.5, 16, 1.6);
   canopySodium.position.set(0.0, 3.55, -2.55);
@@ -449,23 +423,24 @@ export async function createWetHighwaySystem(
   stormFlashLight.position.set(8, 14, -18);
   group.add(stormFlashLight);
 
+  let lastLaneMode: 'open' | 'stop' | 'closed' = 'open';
+
   return {
     group,
     gateArmPivot,
     shutterMesh,
     laneSignMat,
     setLaneSign(mode) {
+      if (mode === lastLaneMode) return;
+      lastLaneMode = mode;
       laneSignMat.map = mode === 'open' ? signTexOpen : mode === 'stop' ? signTexStop : signTexClosed;
       laneSignMat.needsUpdate = true;
     },
-    update({ time, gateAngle, shutterPos, lightning, carX, carLightsOn, floodlightOn }) {
+    update({ time, gateAngle, shutterPos, lightning, carX, carLightsOn }) {
       roadUniforms.uTime.value = time;
       roadUniforms.uCarX.value = carX;
       roadUniforms.uCarLights.value = carLightsOn ? 1.0 : 0.0;
       roadUniforms.uLightning.value = lightning;
-
-      rainMat.uniforms.uTime.value = time;
-      rainMat.uniforms.uBrightness.value = 0.34 + (floodlightOn ? 0.24 : 0) + lightning * 0.45;
 
       // Lift hydraulic barrier arm cleanly upward along Z-X plane
       gateArmPivot.rotation.x = gateAngle;

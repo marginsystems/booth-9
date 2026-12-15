@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { BoothAudioEngine } from './audio/audio-engine.ts';
 import {
@@ -8,6 +9,7 @@ import {
   reportShiftScore,
   resetOwaReporter,
 } from './game/owa-bridge.ts';
+import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
@@ -19,7 +21,12 @@ import {
   LAYER_MAIN,
 } from './render/vehicle-controller.ts';
 import { createWetHighwaySystem } from './render/wet-highway.ts';
-import { SHIFT_ENCOUNTERS } from './sim/encounters.ts';
+import {
+  EXTRA_ANOMALY_ENCOUNTERS,
+  EXTRA_SAFE_ENCOUNTERS,
+  generateShiftDeck,
+  SHIFT_ENCOUNTERS,
+} from './sim/encounters.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
 import type { BoothManifest, CameraStation } from './sim/types.ts';
 import { BoothHud } from './ui/hud.ts';
@@ -77,7 +84,8 @@ async function boot(): Promise<void> {
     onStart: (endless, guidedTutorial) => {
       void audio.unlock();
       resetOwaReporter();
-      sim.startShift(endless, guidedTutorial);
+      const deck = generateShiftDeck({ guidedTutorial, endless });
+      sim.startShift(endless, guidedTutorial, deck);
     },
     onStation: (st) => {
       sim.setStation(st);
@@ -98,10 +106,16 @@ async function boot(): Promise<void> {
     },
   });
 
-  hud.setLoadProgress(15, 'LOADING BOOTH 9 MANIFEST & CYCLES HDR PROBE...');
+  hud.setLoadProgress(12, 'LOADING BOOTH 9 MANIFEST & PRECOMPUTING LIGHT FIELD...');
 
   const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
+
+  // Start precomputing the 2.5D paged bounce-light volume ONCE off-thread in parallel with asset loads!
+  const bounceLight = createBoothBounceLightSystem(manifest);
+
   const gltfLoader = new GLTFLoader();
+  const ktx2Loader = new KTX2Loader().setTranscoderPath('./basis/').detectSupport(renderer);
+  gltfLoader.setKTX2Loader(ktx2Loader);
   const texLoader = new THREE.TextureLoader();
   const rgbeLoader = new RGBELoader();
 
@@ -118,12 +132,7 @@ async function boot(): Promise<void> {
   envTex.dispose();
   pmrem.dispose();
 
-  hud.setLoadProgress(42, 'BAKING 2.5D BOUNCE-LIGHT PROBE VOLUME...');
-
-  // Bake real occluded 2.5D multi-bounce probe volume (@marginsystems/bounce-light) for Booth 9!
-  const bounceLight = createBoothBounceLightSystem(manifest);
-
-  hud.setLoadProgress(58, 'ASSEMBLING WET COASTAL HIGHWAY & HIGH-FI CAST...');
+  hud.setLoadProgress(52, 'ASSEMBLING 2K COASTAL HIGHWAY & HIGH-FI CAST...');
 
   const boothRoot = boothGltf.scene;
   scene.add(boothRoot);
@@ -133,7 +142,7 @@ async function boot(): Promise<void> {
     if (o.name === 'DeskLampBulb_Glow') o.visible = false;
   });
 
-  // Attach bounce-light probe volume to Booth 9 exterior architecture (preserving Cycles interior chiaroscuro)
+  // Attach precomputed bounce-light probe volume to Booth 9 exterior architecture (preserving Cycles interior GI)
   boothRoot.traverse((o) => {
     if (o instanceof THREE.Mesh && manifest.meshAtlasMap[o.name] === 'booth_ext') {
       bounceLight.attach(o);
@@ -144,11 +153,16 @@ async function boot(): Promise<void> {
     createWetHighwaySystem(manifest, gltfLoader, texLoader),
     createVehicleSystem(scene, gltfLoader, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
   ]);
+  ktx2Loader.dispose();
   scene.add(highway.group);
-  // Apply bounce-light probe volume across wet asphalt, canopy signs, barrier gate, shutter & coastal trees!
+  // Apply bounce-light probe volume across wet asphalt, canopy signs, barrier gate, shutter, 2K rocks & trees!
   bounceLight.attach(highway.group);
 
-  hud.setLoadProgress(84, 'CALIBRATING THERMAL FLIR, CCTV & AUDIO...');
+  // Layered volumetric coastal fog banks, instanced rain streaks, splashes, exhaust plumes & breaker sparks!
+  const atmosphere = createAtmosphereFxSystem(manifest, lowPowerSoftwareGl);
+  scene.add(atmosphere.group);
+
+  hud.setLoadProgress(82, 'PRE-WARMING SHADERS, THERMAL FLIR & BREACH RIGS...');
 
   const hardware = createBoothHardware(
     scene,
@@ -158,6 +172,9 @@ async function boot(): Promise<void> {
     boothRefs.fuseBoxMesh,
   );
   bounceLight.attach(hardware.group);
+
+  // Wait for off-thread bounce-light precompute to finish uploading to GPU memory before warmup compile
+  const bounceStats = await bounceLight.ready;
 
   // Subtle ambient coastal storm fill so dark exterior silhouettes never clip to flat black
   const hemi = new THREE.HemisphereLight(0x3a5272, 0x101418, 0.30);
@@ -260,7 +277,8 @@ async function boot(): Promise<void> {
     if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
       void audio.unlock();
       resetOwaReporter();
-      sim.startShift(sim.endless, false);
+      const deck = generateShiftDeck({ guidedTutorial: false, endless: sim.endless });
+      sim.startShift(sim.endless, false, deck);
       return;
     }
     if (sim.mode !== 'playing') return;
@@ -558,6 +576,69 @@ async function boot(): Promise<void> {
       return;
     }
 
+    if (preset === 'suit_commuter') {
+      const enc = EXTRA_SAFE_ENCOUNTERS[0];
+      sim.mode = 'playing';
+      sim.encounterIndex = 1;
+      sim.currentEncounter = enc;
+      sim.carPhase = 'stopped';
+      sim.carX = getVehicleStopX(enc.vehicle);
+      sim.carLightsOn = true;
+      sim.passInTray = true;
+      sim.decisionMade = 'none';
+      vehicles.loadEncounter(enc);
+      loadedEncounterId = enc.id;
+      sim.station = 'center';
+      sim.crtChannel = 'approach';
+      sim.floodlightOn = true;
+      sim.setSubtitle(enc.greetSubtitle, 10);
+      curYaw = 0;
+      curPitch = -0.11;
+      return;
+    }
+
+    if (preset === 'rear_decoy') {
+      const enc = EXTRA_ANOMALY_ENCOUNTERS[2];
+      sim.mode = 'playing';
+      sim.encounterIndex = 5;
+      sim.currentEncounter = enc;
+      sim.carPhase = 'stopped';
+      sim.carX = getVehicleStopX(enc.vehicle);
+      sim.carLightsOn = true;
+      sim.passInTray = true;
+      sim.decisionMade = 'none';
+      sim.prowlerProgress = 0.56;
+      vehicles.loadEncounter(enc);
+      loadedEncounterId = enc.id;
+      sim.station = 'right';
+      sim.crtChannel = 'rear';
+      sim.dread = 0.62;
+      sim.setSubtitle(enc.askSubtitle, 10);
+      curYaw = -0.44;
+      curPitch = -0.20;
+      return;
+    }
+
+    if (preset === 'fog_approach') {
+      const enc = SHIFT_ENCOUNTERS[4];
+      sim.mode = 'playing';
+      sim.encounterIndex = 4;
+      sim.currentEncounter = enc;
+      sim.carPhase = 'approaching';
+      sim.carX = 6.2;
+      sim.carSpeed = 5.4;
+      sim.carLightsOn = true;
+      vehicles.loadEncounter(enc);
+      loadedEncounterId = enc.id;
+      sim.station = 'center';
+      sim.crtChannel = 'thermal';
+      sim.floodlightOn = false;
+      sim.dread = 0.38;
+      curYaw = -0.26;
+      curPitch = -0.09;
+      return;
+    }
+
     if (preset === 'cover') {
       loadCar(2);
       hud.setHudVisibleForCover(false);
@@ -576,23 +657,41 @@ async function boot(): Promise<void> {
     sim,
     startShift: (endless = false, guidedTutorial = true) => {
       void audio.unlock();
-      sim.startShift(endless, guidedTutorial);
+      const deck = generateShiftDeck({ guidedTutorial, endless });
+      sim.startShift(endless, guidedTutorial, deck);
     },
     stageShot,
-    bounceStats: {
-      pageCount: bounceLight.stats.pageCount,
-      textureBytes: bounceLight.stats.textureBytes,
-      bakeMs: bounceLight.stats.bakeMs,
-      lightCount: bounceLight.stats.lightCount,
-      patchCount: bounceLight.stats.patchCount,
-    },
+    bounceStats: bounceStats
+      ? {
+          pageCount: bounceStats.pageCount,
+          textureBytes: bounceStats.textureBytes,
+          bakeMs: bounceStats.bakeMs,
+          lightCount: bounceStats.lightCount,
+          patchCount: bounceStats.patchCount,
+        }
+      : undefined,
   };
 
-  // Stage atmospheric title scene
+  // Stage atmospheric title scene & pre-warm EVERY GPU texture, PSO, breach rig, post-pass, CRT feed,
+  // and all 4 camera orientations (including 180-deg Rear Door!) BEFORE SHIFT READY so Deny -> Breach has ZERO freezes!
   vehicles.loadEncounter(SHIFT_ENCOUNTERS[0]);
   loadedEncounterId = SHIFT_ENCOUNTERS[0].id;
   sim.carPhase = 'approaching';
   sim.carX = 8.5;
+
+  vehicles.warmup(renderer, camera, scene, () => {
+    hardware.warmupFeeds(renderer, scene, (work) => bounceLight.withSuspended(work));
+    camera.rotation.order = 'YXZ';
+    // Render front, right, and 180-deg rear station once through full EffectComposer pipeline during boot!
+    for (const st of ['center', 'right', 'rear'] as const) {
+      const ang = STATION_ANGLES[st];
+      camera.position.set(eyeX, eyeY, st === 'rear' ? -0.18 : eyeZ);
+      camera.rotation.set(ang.pitch, ang.yaw, 0);
+      post.render({ time: 0.1, dread: 0.2, scare: 0, lightning: 0, blackout: st === 'rear' ? 1.0 : 0.0, exposure: 1.18 });
+    }
+    camera.position.set(eyeX, eyeY, eyeZ);
+    camera.rotation.set(curPitch, curYaw, 0);
+  });
 
   hud.setLoadProgress(100, 'SHIFT READY');
   hud.markReady();
@@ -625,7 +724,7 @@ async function boot(): Promise<void> {
         audio.playVoice(ev.id, 'dispatch', false);
         dispatchVoiceActiveTimer = 7.5;
       } else if (ev.type === 'driver_voice' && ev.id) {
-        audio.playVoice(ev.id, 'intercom', !!ev.distorted);
+        audio.playVoice(ev.id, 'intercom', !!ev.distorted, sim.currentEncounter?.voiceRate ?? 1.0);
       } else if (ev.type === 'horror_sting') {
         audio.playSfx('horror_reveal_sting', 0.88);
       } else if (ev.type === 'toast' && ev.text) {
@@ -733,6 +832,20 @@ async function boot(): Promise<void> {
       floodlightOn: sim.floodlightOn && !sim.breakerTripped,
     });
 
+    atmosphere.update({
+      time: sim.elapsed,
+      dt,
+      carX: sim.carX,
+      carSpeed: sim.carSpeed,
+      carVisible,
+      carLightsOn: sim.carLightsOn,
+      floodlightOn: sim.floodlightOn && !sim.breakerTripped,
+      lightning: sim.lightning,
+      emergencyRed: vehState.emergencyRed,
+      emergencyBlue: vehState.emergencyBlue,
+      breakerTripped: sim.breakerTripped,
+    });
+
     for (const gm of boothRefs.rainGlassMats) {
       gm.uniforms.uTime.value = sim.elapsed;
       gm.uniforms.uHeadlightGlow.value = vehState.headlightFactor;
@@ -774,6 +887,7 @@ async function boot(): Promise<void> {
 
     hardware.renderLiveFeeds(renderer, scene, {
       channel: sim.crtChannel,
+      station: sim.station,
       breakerTripped: sim.breakerTripped,
       time: sim.elapsed,
       carX: sim.carX,
@@ -783,6 +897,7 @@ async function boot(): Promise<void> {
       cabinFocusY: vehicles.getCabinFocusY(),
       driverWindowLocalZ: vehicles.getDriverWindowLocalZ(),
       driverLocalX: vehicles.getDriverLocalX(),
+      withBounceSuspended: (work) => bounceLight.withSuspended(work),
     });
 
     audio.updateAtmosphere({

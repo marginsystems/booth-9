@@ -57,6 +57,9 @@ const SHOTS = [
   'veh_6', // Med-4 ambulance (corrupted pale MakeHuman)
   'veh_7', // Toby hatch (MakeHuman man)
   'veh_8', // Final Visitor sedan (Doctor + Hollow Walker)
+  'suit_commuter', // Wave 4: 2K KTX2 Suit character + sedan
+  'fog_approach', // Wave 4: headlights cutting through volumetric coastal fog & rain streaks
+  'rear_decoy', // Wave 4: proactive Hollow Walker creeping on CAM-02 while decoy stalls
   'thermal_stowaways',
   'cold_cop_mirror',
   'cam2_rear_cctv',
@@ -94,7 +97,8 @@ try {
 
   await page.goto('http://localhost:5209/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(window.__BOOTH9__), { timeout: 25000 });
-  await page.waitForTimeout(900);
+  await page.waitForFunction(() => Boolean(window.__BOOTH9__?.bounceStats?.pageCount > 0), { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(700);
 
   const info = await page.evaluate(() => {
     const c = document.getElementById('viewport');
@@ -205,6 +209,111 @@ try {
     tutDone.approved !== expectedTut.tutDoneApproved
   ) {
     errors.push(`tutorial_e2e_mismatch: got ${JSON.stringify(actualTut)}`);
+  }
+
+  // Verify precomputed bounce-light worker completed cleanly
+  if (!info.bounceStats || !(info.bounceStats.pageCount > 0)) {
+    errors.push(`bounce_light_not_ready: ${JSON.stringify(info.bounceStats)}`);
+  }
+
+  // Stress-benchmark Deny -> Monster Breach frame times (front lunge + rear stalk + CRT switch + jumpscare)
+  // Verifies zero GLSL shader-compile freeze spikes when denying vehicles and monsters spawn!
+  const breachBench = await page.evaluate(async () => {
+    const collectFrames = async (durationMs, onTick) => {
+      const deltas = [];
+      let last = performance.now();
+      const start = last;
+      await new Promise((resolve) => {
+        function step(now) {
+          const dt = now - last;
+          last = now;
+          deltas.push(dt);
+          if (onTick) onTick(now - start);
+          if (now - start >= durationMs) resolve();
+          else requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      });
+      deltas.sort((a, b) => a - b);
+      const pick = (q) => Number((deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * q))] ?? 0).toFixed(2));
+      return {
+        frames: deltas.length,
+        p50: pick(0.5),
+        p95: pick(0.95),
+        p99: pick(0.99),
+        maxMs: Number((deltas[deltas.length - 1] ?? 0).toFixed(2)),
+      };
+    };
+
+    const sim = window.__BOOTH9__.sim;
+
+    // 1) Front Lunge Breach: Deny Maya -> scratching_front -> lunging_front -> slam Shutter -> retreat
+    window.__BOOTH9__.stageShot('veh_2');
+    await new Promise((r) => setTimeout(r, 120));
+    let frontDenied = false;
+    let frontShuttered = false;
+    const front = await collectFrames(2400, (elapsed) => {
+      if (!frontDenied && elapsed > 120) {
+        frontDenied = true;
+        sim.denyVehicle();
+      }
+      if (frontDenied && !frontShuttered && elapsed > 900) {
+        frontShuttered = true;
+        sim.toggleShutter(true);
+      }
+      if (elapsed > 500 && elapsed < 700) {
+        sim.setCrtChannel('rear');
+      } else if (elapsed > 700 && elapsed < 900) {
+        sim.setCrtChannel('thermal');
+      }
+    });
+
+    // 2) Rear Stalk Breach: Deny Cold Cop -> exiting_car -> stalking_rear -> CAM-02 -> Rear Deadbolt
+    window.__BOOTH9__.stageShot('veh_4');
+    await new Promise((r) => setTimeout(r, 120));
+    let rearDenied = false;
+    let rearCam = false;
+    let rearBolted = false;
+    const rear = await collectFrames(2400, (elapsed) => {
+      if (!rearDenied && elapsed > 120) {
+        rearDenied = true;
+        sim.denyVehicle();
+      }
+      if (rearDenied && !rearCam && elapsed > 450) {
+        rearCam = true;
+        sim.setCrtChannel('rear');
+        sim.step(3.0); // Advance straight into stalking_rear
+      }
+      if (rearCam && !rearBolted && elapsed > 1100) {
+        rearBolted = true;
+        sim.setStation('rear');
+        sim.toggleRearDeadbolt(true);
+      }
+    });
+
+    // 3) Live Jumpscare transition on already-loaded encounter (real breach -> jumpscare flow, zero car re-clone)
+    let scared = false;
+    const jumpscare = await collectFrames(900, (elapsed) => {
+      if (!scared && elapsed > 150) {
+        scared = true;
+        sim.mode = 'jumpscare';
+        sim.jumpscareOrigin = 'rear';
+        sim.jumpscareTimer = 1.35;
+        sim.scareIntensity = 0.92;
+        sim.dread = 1.0;
+      }
+    });
+
+    return { front, rear, jumpscare };
+  });
+  console.log('BREACH_FRAME_BENCH:', JSON.stringify(breachBench));
+  for (const [label, stats] of Object.entries(breachBench)) {
+    if (stats.p50 > 24) {
+      errors.push(`breach_bench_${label}_low_fps: p50=${stats.p50}ms`);
+    }
+    if (stats.maxMs > 140) {
+      errors.push(`breach_bench_${label}_freeze_spike: maxMs=${stats.maxMs}ms`);
+    }
   }
 
   console.log('ERRORS_COUNT:', errors.length);

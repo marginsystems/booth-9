@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { BoothManifest, CrtChannel } from '../sim/types.ts';
+import type { BoothManifest, CameraStation, CrtChannel } from '../sim/types.ts';
+import { createVolumetricBeamMaterial } from './atmosphere-fx.ts';
 import {
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
@@ -36,11 +37,13 @@ export interface BoothHardwareSystem {
   interiorFluorLight: THREE.PointLight;
   deskLampLight: THREE.PointLight;
   crtBounceLight: THREE.PointLight;
+  warmupFeeds: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, withBounceSuspended?: <T>(work: () => T) => T) => void;
   renderLiveFeeds: (
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     params: {
       channel: CrtChannel;
+      station: CameraStation;
       breakerTripped: boolean;
       time: number;
       carX: number;
@@ -50,6 +53,7 @@ export interface BoothHardwareSystem {
       cabinFocusY: number;
       driverWindowLocalZ: number;
       driverLocalX: number;
+      withBounceSuspended?: <T>(work: () => T) => T;
     },
   ) => void;
   update: (params: {
@@ -150,27 +154,20 @@ export function createBoothHardware(
   emergencyDome.position.set(0.76, 2.24, -0.76);
   group.add(emergencyDome);
 
-  // High-Wattage Exterior Overhead Floodlight cutting directly into car cab & backseat!
+  // High-Wattage Exterior Overhead Floodlight angled cleanly into cab & backseat (zero windshield glare orb!)
   const [flx, fly, flz] = manifest.anchors.floodlightPos;
-  const floodSpot = new THREE.SpotLight(0xf6faff, 0, 22, Math.PI / 3.9, 0.42, 1.25);
-  floodSpot.position.set(flx, fly, flz);
+  const floodSpot = new THREE.SpotLight(0xf2f8ff, 0, 22, Math.PI / 3.6, 0.78, 1.35);
+  floodSpot.position.set(flx + 0.48, fly + 0.32, flz + 0.08);
   const floodTarget = new THREE.Object3D();
   floodTarget.position.set(0.35, 0.92, manifest.anchors.laneZ);
   floodSpot.target = floodTarget;
   group.add(floodSpot, floodTarget);
 
-  const floodConeGeo = new THREE.ConeGeometry(1.75, 4.2, 20, 1, true);
+  const floodConeGeo = new THREE.ConeGeometry(1.75, 4.2, 24, 1, true);
   floodConeGeo.translate(0, -2.1, 0);
-  const floodConeMat = new THREE.MeshBasicMaterial({
-    color: 0xeef6ff,
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  const floodConeMat = createVolumetricBeamMaterial(0xdcf0ff, 0.0, 0.55);
   const floodCone = new THREE.Mesh(floodConeGeo, floodConeMat);
-  floodCone.position.set(flx, fly, flz);
+  floodCone.position.copy(floodSpot.position);
   floodCone.lookAt(floodTarget.position);
   floodCone.rotateX(Math.PI / 2);
   group.add(floodCone);
@@ -697,6 +694,8 @@ export function createBoothHardware(
   register(breakerHandle, 'breaker', 'RESET FUSE BREAKER', 'B');
 
   let frameTicker = 0;
+  // Pre-allocated background color for FLIR thermal pass (zero per-frame GC allocation!)
+  const thermalBgColor = new THREE.Color(0x030414);
 
   return {
     group,
@@ -706,10 +705,54 @@ export function createBoothHardware(
     interiorFluorLight,
     deskLampLight,
     crtBounceLight,
+    warmupFeeds(renderer, mainScene, withBounceSuspended) {
+      const prevBg = mainScene.background;
+      const prevFog = mainScene.fog;
+      const prevTarget = renderer.getRenderTarget();
+      // Pre-compile & warm all 3 CRT channels + Exterior Convex Mirror once at boot!
+      renderer.setRenderTarget(crtRT);
+      const renderThermal = () => {
+        mainScene.background = thermalBgColor;
+        mainScene.fog = null;
+        renderer.render(mainScene, thermalCam);
+      };
+      if (withBounceSuspended) withBounceSuspended(renderThermal);
+      else renderThermal();
+      mainScene.background = prevBg;
+      mainScene.fog = prevFog;
+
+      renderer.render(mainScene, rearCam);
+      renderer.render(mainScene, approachCam);
+
+      mirrorHousing.visible = false;
+      renderer.setRenderTarget(mirrorRT);
+      mirrorCam.layers.disableAll();
+      mirrorCam.layers.enable(LAYER_MAIN);
+      mirrorCam.layers.enable(LAYER_HIDE_IN_MIRROR);
+      renderer.render(mainScene, mirrorCam);
+      mirrorCam.layers.disable(LAYER_HIDE_IN_MIRROR);
+      mirrorCam.layers.enable(LAYER_MIRROR_ONLY);
+      renderer.render(mainScene, mirrorCam);
+      mirrorHousing.visible = true;
+      renderer.setRenderTarget(prevTarget);
+    },
     renderLiveFeeds(
       renderer,
       mainScene,
-      { channel, breakerTripped, time, carX, carVisible, clockLabel, mirrorAnomalyActive, cabinFocusY, driverWindowLocalZ, driverLocalX },
+      {
+        channel,
+        station,
+        breakerTripped,
+        time,
+        carX,
+        carVisible,
+        clockLabel,
+        mirrorAnomalyActive,
+        cabinFocusY,
+        driverWindowLocalZ,
+        driverLocalX,
+        withBounceSuspended,
+      },
     ) {
       frameTicker++;
       crtScreenMat.uniforms.uTime.value = time;
@@ -730,15 +773,20 @@ export function createBoothHardware(
       const prevFog = mainScene.fog;
       const prevTarget = renderer.getRenderTarget();
 
-      if (!breakerTripped && frameTicker % 2 === 0) {
+      // Skip CRT feed render only when power is out or player is turned 180 deg away facing rear door
+      if (!breakerTripped && station !== 'rear' && frameTicker % 2 === 0) {
         renderer.setRenderTarget(crtRT);
         if (channel === 'thermal') {
-          mainScene.background = new THREE.Color(0x030414);
-          mainScene.fog = null;
-          const lookX = carVisible ? THREE.MathUtils.clamp(carX, -6, 8) : 0.35;
-          thermalCam.position.set(lookX + 0.25, 4.15, manifest.anchors.laneZ + 0.95);
-          thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.05);
-          renderer.render(mainScene, thermalCam);
+          const doThermal = () => {
+            mainScene.background = thermalBgColor;
+            mainScene.fog = null;
+            const lookX = carVisible ? THREE.MathUtils.clamp(carX, -6, 8) : 0.35;
+            thermalCam.position.set(lookX + 0.25, 4.15, manifest.anchors.laneZ + 0.95);
+            thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.05);
+            renderer.render(mainScene, thermalCam);
+          };
+          if (withBounceSuspended) withBounceSuspended(doThermal);
+          else doThermal();
         } else if (channel === 'rear') {
           renderer.render(mainScene, rearCam);
         } else {
@@ -751,8 +799,8 @@ export function createBoothHardware(
         mainScene.fog = prevFog;
       }
 
-      if (frameTicker % 2 === 1) {
-        // Position mirrorCam right outside the front-right booth corner looking straight into the US left driver window!
+      // Skip exterior front mirror render when looking straight at rear steel door
+      if (station !== 'rear' && frameTicker % 2 === 1) {
         mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.22), mz);
         mirrorCam.lookAt(
           carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.4, 1.4) : 0.25,
@@ -819,9 +867,10 @@ export function createBoothHardware(
         emergencyDomeMat.color.setRGB(0.22, 0.04, 0.03);
       }
 
-      // Exterior Floodlight intensity & volumetric beam cone (crisp dramatic contrast without white-paint glare!)
-      floodSpot.intensity = floodlightOn && !breakerTripped ? 7.4 : 0.0;
-      floodConeMat.opacity = floodlightOn && !breakerTripped ? 0.036 : 0.0;
+      // Exterior Floodlight intensity & volumetric beam cone (soft Fresnel mist-modulated cone!)
+      floodSpot.intensity = floodlightOn && !breakerTripped ? 4.8 : 0.0;
+      floodConeMat.uniforms.uTime.value = time;
+      floodConeMat.uniforms.uOpacity.value = floodlightOn && !breakerTripped ? 0.11 : 0.0;
 
       // Floodlight physical heat gauge bar
       heatBarMesh.scale.x = Math.max(0.05, floodHeat);

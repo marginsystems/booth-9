@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHIFT_ENCOUNTERS } from '../src/sim/encounters.ts';
+import {
+  EXTRA_ANOMALY_ENCOUNTERS,
+  EXTRA_SAFE_ENCOUNTERS,
+  generateShiftDeck,
+  SHIFT_ENCOUNTERS,
+} from '../src/sim/encounters.ts';
 import { ShiftSim } from '../src/sim/shift-sim.ts';
 
 function advance(sim: ShiftSim, seconds: number, step = 0.05): void {
@@ -197,4 +202,81 @@ test('All encounters place US left-hand driver on booth side (+X) and log struct
   assert.equal(sim.unreadBoloCount, 1);
   assert.equal(sim.carPhase, 'stopped');
   assert.equal(sim.checks.mirror, true);
+});
+
+test('generateShiftDeck randomizes non-guided shifts while preserving guided Car #1 tutorial safety', () => {
+  const guided = generateShiftDeck({ guidedTutorial: true, endless: false, seed: 101 });
+  assert.equal(guided.length, 9);
+  assert.equal(guided[0].driverName, 'Clara Reyes');
+  assert.equal(guided[0].actualPlate, '7TR-418');
+  assert.equal(guided[0].isAnomaly, false);
+
+  const deckA = generateShiftDeck({ guidedTutorial: false, endless: false, seed: 42 });
+  const deckB = generateShiftDeck({ guidedTutorial: false, endless: false, seed: 999123 });
+  assert.equal(deckA.length, 9);
+  assert.equal(deckB.length, 9);
+  const sigA = deckA.map((e) => `${e.driverName}:${e.vehicle}:${e.actualPlate}`).join('|');
+  const sigB = deckB.map((e) => `${e.driverName}:${e.vehicle}:${e.actualPlate}`).join('|');
+  assert.notEqual(sigA, sigB, 'different seeds must produce distinct randomized shifts');
+
+  for (const enc of [...deckA, ...deckB, ...EXTRA_SAFE_ENCOUNTERS, ...EXTRA_ANOMALY_ENCOUNTERS]) {
+    assert.ok(enc.thermalTargets.length >= 1, `${enc.id} has thermal targets`);
+    assert.ok(enc.thermalTargets[0].x > 0, `${enc.id} primary driver must be on US left side (+X)`);
+    if (enc.isAnomaly) {
+      assert.ok(enc.violatedRules.length >= 1, `${enc.id} anomaly lists violated rules`);
+    }
+  }
+
+  // Random plates must never collide with the live 4KX BOLO prefix on non-BOLO cars
+  // and rewritten plates must stay synchronized across subtitles and debrief text
+  for (let s = 1; s <= 40; s++) {
+    const deck = generateShiftDeck({ guidedTutorial: false, endless: true, seed: s * 7919, wave: s });
+    for (const enc of deck) {
+      if (enc.anomaly !== 'bolo_white_van') {
+        assert.ok(!enc.actualPlate.startsWith('4KX'), `unexpected 4KX BOLO plate collision on ${enc.id}: ${enc.actualPlate}`);
+        assert.ok(!enc.pass.plateOnPass.startsWith('4KX'), `unexpected 4KX BOLO pass plate collision on ${enc.id}: ${enc.pass.plateOnPass}`);
+      } else if (enc.actualPlate !== '4KX-809') {
+        assert.ok(!enc.debriefReason.includes('4KX-809'), `stale 4KX-809 left in debriefReason: ${enc.debriefReason}`);
+        assert.ok(enc.debriefReason.includes(enc.actualPlate), `debriefReason missing randomized plate ${enc.actualPlate}`);
+      }
+      if (enc.driverName === 'Nina Kowalski' && enc.actualPlate !== '3DN-741') {
+        assert.ok(!enc.askSubtitle.includes('3DN-741'), `stale 3DN-741 left in Nina askSubtitle: ${enc.askSubtitle}`);
+        assert.ok(enc.askSubtitle.includes(enc.actualPlate), `Nina askSubtitle missing randomized plate ${enc.actualPlate}`);
+      }
+    }
+  }
+});
+
+test('New anomaly mechanics: rear_decoy_stalker creeps on CAM-02 before Deny & expired_northbound reacts to Floodlight', () => {
+  const decoy = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'rear_decoy_stalker')!;
+  const expired = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'expired_northbound')!;
+  const forger = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'plate_forger')!;
+  assert.notEqual(forger.actualPlate, forger.pass.plateOnPass, 'plate_forger must mismatch physical plate vs pass');
+
+  const sim = new ShiftSim();
+  sim.startShift(false, false, [decoy, expired]);
+  advance(sim, 12.0);
+  assert.equal(sim.carPhase, 'stopped');
+  assert.equal(sim.currentEncounter?.anomaly, 'rear_decoy_stalker');
+  // While decoy stalls at window, Hollow Walker creeps closer in rear alley!
+  advance(sim, 4.0);
+  assert.ok(sim.prowlerProgress > 0.15, `expected rear decoy prowler to creep forward, got ${sim.prowlerProgress}`);
+  sim.setCrtChannel('rear');
+  assert.equal(sim.rearDecoySpottedThisCar, true);
+
+  // Denying triggers rear breach seamlessly; Rear Deadbolt blocks it
+  sim.denyVehicle();
+  assert.equal(sim.breachPhase, 'stalking_rear');
+  sim.toggleRearDeadbolt(true);
+  advance(sim, 12.0);
+  assert.equal(sim.mode, 'playing');
+  assert.equal(sim.stats.breachesSurvived, 1);
+
+  // Advance to expired_northbound & verify floodlight reveal
+  advance(sim, 16.0);
+  assert.equal(sim.currentEncounter?.anomaly, 'expired_northbound');
+  assert.equal(sim.carPhase, 'stopped');
+  sim.toggleFloodlight(true);
+  advance(sim, 0.2);
+  assert.equal(sim.stats.anomaliesSpottedFlood, 1);
 });
