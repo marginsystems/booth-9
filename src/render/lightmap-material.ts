@@ -301,6 +301,17 @@ export function applyCyclesLightmapsToBooth(
       const existing = clonedCache.get(cacheKey);
       if (existing) return existing;
 
+      if (lowPowerSoftwareGl) {
+        const swMat = new THREE.MeshLambertMaterial({
+          color: srcMat.color.clone(),
+          map: srcMat.map,
+          lightMap: lmTex,
+          lightMapIntensity: manifest.lightmapScale * Math.PI * (isExt ? 0.82 : 0.76),
+        });
+        clonedCache.set(cacheKey, swMat);
+        return swMat;
+      }
+
       const mat = srcMat.clone();
       patchBoothLightmapMaterial(mat, lmTex, manifest.lightmapScale, isExt, lowPowerSoftwareGl);
       clonedCache.set(cacheKey, mat);

@@ -1,5 +1,9 @@
 # BOOTH 9
 
+**Play it now:** [booth-9.openwebarcade.com](https://booth-9.openwebarcade.com) · [Open Web Arcade listing](https://openwebarcade.com/games/booth-9)
+
+[![Listed on Open Web Arcade](https://openwebarcade.com/badge.svg)](https://openwebarcade.com/games/booth-9)
+
 **A Cycles-baked photorealistic first-person night-shift highway tollbooth horror game in Three.js - *Papers, Please* meets *Fears to Fathom*.**
 
 ![BOOTH 9 - Backseat Stowaways on Live Thermal FLIR](docs/cover.jpg)

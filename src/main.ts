@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { BoothAudioEngine } from './audio/audio-engine.ts';
+import {
+  computeShiftScore,
+  reportEndlessVehicles,
+  reportShiftScore,
+  resetOwaReporter,
+} from './game/owa-bridge.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
@@ -61,6 +67,7 @@ async function boot(): Promise<void> {
   const hud = new BoothHud({
     onStart: (endless) => {
       void audio.unlock();
+      resetOwaReporter();
       sim.startShift(endless);
     },
     onStation: (st) => {
@@ -227,6 +234,7 @@ async function boot(): Promise<void> {
     }
     if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
       void audio.unlock();
+      resetOwaReporter();
       sim.startShift(sim.endless);
       return;
     }
@@ -702,13 +710,23 @@ async function boot(): Promise<void> {
       driverWindowLocalZ: vehicles.getDriverWindowLocalZ(),
     });
 
-    // Update WebAudio atmosphere & HUD
+    // Update WebAudio atmosphere, OWA leaderboard score & HUD
     audio.updateAtmosphere({
       dread: sim.dread,
       shutterPos: sim.shutterPos,
       breakerTripped: sim.breakerTripped,
       fluorFlicker: sim.fluorFlicker,
     });
+    if (sim.mode === 'playing' || sim.mode === 'gameover' || sim.mode === 'victory') {
+      const score = computeShiftScore({
+        ...sim.stats,
+        survived: sim.mode === 'victory',
+      });
+      reportShiftScore(score);
+      if (sim.endless && sim.stats.vehiclesProcessed > 0) {
+        reportEndlessVehicles(sim.stats.vehiclesProcessed);
+      }
+    }
     hud.sync(sim, dt);
 
     // Final A24 AgX Filmic Post-Processed Render
