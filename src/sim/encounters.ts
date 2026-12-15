@@ -84,7 +84,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'CLARA REYES: "Just me, yeah. Coffee went cold an hour ago. Can you lift the gate? I am barely keeping my eyes open."',
     thermalTargets: [
-      { x: 0.38, y: 0.90, z: 0.06, heat: 0.92, scale: [0.38, 0.62, 0.36], kind: 'human' },
+      { x: 0.40, y: 0.90, z: 0.00, heat: 0.92, scale: [0.38, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'CLARA M. REYES',
@@ -129,7 +129,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'DALE MERCER: "What, the bed? Just sixty pounds of crushed ice and halibut. Cold as hell back there, nothing else. Let me roll through."',
     thermalTargets: [
-      { x: 0.36, y: 0.92, z: 0.22, heat: 0.93, scale: [0.42, 0.64, 0.38], kind: 'human' },
+      { x: 0.36, y: 0.90, z: -0.02, heat: 0.93, scale: [0.42, 0.64, 0.38], kind: 'human' },
       { x: 0.0, y: 0.80, z: -1.35, heat: 0.14, scale: [0.95, 0.50, 0.78], kind: 'icebox' },
     ],
     pass: {
@@ -175,7 +175,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'MAYA LIN: "No! Nobody is in the back! It is just me... please do not shine that light in here, just open the gate!"',
     thermalTargets: [
-      { x: 0.38, y: 0.90, z: 0.08, heat: 0.94, scale: [0.36, 0.60, 0.34], kind: 'human' },
+      { x: 0.40, y: 0.90, z: 0.00, heat: 0.94, scale: [0.36, 0.60, 0.34], kind: 'human' },
       // THREE scorching anomalous backseat figures packed behind the headrests!
       { x: 0.40, y: 0.88, z: -0.82, heat: 1.0, scale: [0.34, 0.64, 0.36], kind: 'crawler' },
       { x: 0.0, y: 0.94, z: -0.76, heat: 1.0, scale: [0.36, 0.68, 0.36], kind: 'crawler' },
@@ -226,8 +226,8 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'LOU BIANCHI: "Yeah, two of us total. Poor guy missed the last ferry. Plate is clean, pass is valid, wave us on whenever you are ready."',
     thermalTargets: [
-      { x: 0.42, y: 1.18, z: 0.16, heat: 0.92, scale: [0.40, 0.64, 0.38], kind: 'human' },
-      { x: -0.34, y: 1.12, z: -0.78, heat: 0.89, scale: [0.38, 0.56, 0.38], kind: 'human' },
+      { x: 0.40, y: 1.18, z: 0.24, heat: 0.92, scale: [0.40, 0.64, 0.38], kind: 'human' },
+      { x: -0.34, y: 1.12, z: -0.86, heat: 0.89, scale: [0.38, 0.56, 0.38], kind: 'human' },
     ],
     pass: {
       holderName: 'LOUIS BIANCHI',
@@ -293,7 +293,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       '"OFFICER MILLER": "Do not look in the side mirror, Booth Nine. Just raise the gate. Open the door, Booth Nine."',
     thermalTargets: [
       // DEAD COLD ZERO-HEAT ENTITY IN US LEFT DRIVER SEAT!
-      { x: 0.38, y: 0.92, z: 0.08, heat: 0.06, scale: [0.42, 0.72, 0.40], kind: 'human' },
+      { x: 0.40, y: 0.92, z: -0.02, heat: 0.06, scale: [0.42, 0.72, 0.40], kind: 'human' },
     ],
     pass: {
       holderName: 'OFC. MILLER [NO FIRST]',
@@ -358,7 +358,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'VAN DRIVER: "Abandoned? Oh, no, no... I found it warming up by the lighthouse. And my passenger in the back does not like waiting."',
     thermalTargets: [
-      { x: 0.46, y: 1.32, z: 1.16, heat: 0.10, scale: [0.40, 0.68, 0.38], kind: 'human' },
+      { x: 0.44, y: 1.32, z: 1.02, heat: 0.10, scale: [0.40, 0.68, 0.38], kind: 'human' },
       // Towering folded scorching mass filling the cargo bay!
       { x: 0.0, y: 1.18, z: -0.82, heat: 1.0, scale: [1.18, 1.12, 1.50], kind: 'mass' },
     ],
@@ -411,7 +411,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       '"MED-4": "Why are you looking at the thermal screen? They are supposed to be cold... open the glass, let us warm up inside."',
     thermalTargets: [
-      { x: 0.46, y: 1.34, z: 1.18, heat: 0.08, scale: [0.42, 0.70, 0.40], kind: 'human' },
+      { x: 0.44, y: 1.34, z: 1.08, heat: 0.08, scale: [0.42, 0.70, 0.40], kind: 'human' },
       { x: 0.45, y: 1.05, z: -0.55, heat: 0.07, scale: [0.35, 0.35, 1.1], kind: 'icebox' },
       { x: -0.45, y: 1.05, z: -0.55, heat: 0.07, scale: [0.35, 0.35, 1.1], kind: 'icebox' },
       { x: 0.0, y: 1.48, z: -1.15, heat: 1.0, scale: [0.65, 0.85, 0.95], kind: 'mass' },
@@ -460,7 +460,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'TOBY PARK: "I swear I am alone! Check the camera, check my pass, my hands are shaking so bad, please just let me past!"',
     thermalTargets: [
-      { x: 0.36, y: 0.88, z: 0.04, heat: 0.96, scale: [0.36, 0.58, 0.34], kind: 'human' },
+      { x: 0.38, y: 0.88, z: 0.06, heat: 0.96, scale: [0.36, 0.58, 0.34], kind: 'human' },
     ],
     pass: {
       holderName: 'TOBY J. PARK',
@@ -510,8 +510,8 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'INTERCOM [DISTORTED]: "Your shutter will not hold forever. Check Cam Two. We are right behind the glass."',
     thermalTargets: [
-      { x: 0.38, y: 0.90, z: 0.08, heat: 0.04, scale: [0.42, 0.72, 0.40], kind: 'crawler' },
-      { x: -0.36, y: 0.90, z: 0.08, heat: 1.0, scale: [0.40, 0.68, 0.38], kind: 'crawler' },
+      { x: 0.40, y: 0.90, z: 0.00, heat: 0.04, scale: [0.42, 0.72, 0.40], kind: 'crawler' },
+      { x: -0.36, y: 0.90, z: 0.00, heat: 1.0, scale: [0.40, 0.68, 0.38], kind: 'crawler' },
       { x: 0.0, y: 0.94, z: -0.78, heat: 1.0, scale: [0.85, 0.80, 0.65], kind: 'mass' },
     ],
     pass: {
@@ -649,20 +649,23 @@ function cloneEncounter(src: EncounterSpec): EncounterSpec {
 function driverThermalPos(vehicle: EncounterSpec['vehicle']): { x: number; y: number; z: number } {
   switch (vehicle) {
     case 'van':
+      return { x: 0.46, y: 1.34, z: 1.00 };
     case 'ambulance':
-      return { x: 0.46, y: 1.32, z: 1.16 };
+      return { x: 0.46, y: 1.36, z: 1.06 };
     case 'suv':
-      return { x: 0.44, y: 1.24, z: 0.20 };
+      return { x: 0.42, y: 1.22, z: 0.04 };
     case 'taxi':
-      return { x: 0.42, y: 1.18, z: 0.24 };
+      return { x: 0.40, y: 1.18, z: 0.22 };
     case 'coupe':
-      return { x: 0.40, y: 0.84, z: 0.06 };
+      return { x: 0.38, y: 0.82, z: -0.23 };
     case 'pickup':
-      return { x: 0.36, y: 0.92, z: 0.22 };
+      return { x: 0.36, y: 0.90, z: -0.07 };
     case 'hatch':
-      return { x: 0.36, y: 0.88, z: 0.12 };
+      return { x: 0.38, y: 0.88, z: 0.03 };
+    case 'police':
+      return { x: 0.40, y: 0.92, z: -0.05 };
     default:
-      return { x: 0.38, y: 0.90, z: 0.12 };
+      return { x: 0.40, y: 0.90, z: -0.04 };
   }
 }
 
@@ -703,7 +706,7 @@ export const EXTRA_SAFE_ENCOUNTERS: EncounterSpec[] = [
       'HAROLD VANCE: "Just my briefcase on the passenger seat. Plate matches, pass is current through 2028. Let me get out of this rain."',
     voiceRate: 1.06,
     thermalTargets: [
-      { x: 0.40, y: 0.84, z: 0.06, heat: 0.93, scale: [0.40, 0.60, 0.36], kind: 'human' },
+      { x: 0.38, y: 0.82, z: -0.18, heat: 0.93, scale: [0.40, 0.60, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'HAROLD G. VANCE',
@@ -749,7 +752,7 @@ export const EXTRA_SAFE_ENCOUNTERS: EncounterSpec[] = [
       'NINA KOWALSKI: "Just me up front and refrigerated pastry racks in back. Plate is 3DN-741, nowhere near that white 4KX van."',
     voiceRate: 1.07,
     thermalTargets: [
-      { x: 0.46, y: 1.32, z: 1.16, heat: 0.92, scale: [0.38, 0.62, 0.36], kind: 'human' },
+      { x: 0.44, y: 1.32, z: 1.02, heat: 0.92, scale: [0.38, 0.62, 0.36], kind: 'human' },
       { x: 0.0, y: 1.05, z: -0.95, heat: 0.18, scale: [0.92, 0.58, 0.90], kind: 'icebox' },
     ],
     pass: {
@@ -796,7 +799,7 @@ export const EXTRA_SAFE_ENCOUNTERS: EncounterSpec[] = [
       'SAM ORTIZ: "Two living heartbeats total, me and the clinic patient. Lights are hot, permit is 2028, stopping right at Harbor Cove."',
     voiceRate: 0.95,
     thermalTargets: [
-      { x: 0.46, y: 1.32, z: 1.16, heat: 0.93, scale: [0.40, 0.64, 0.38], kind: 'human' },
+      { x: 0.44, y: 1.34, z: 1.08, heat: 0.93, scale: [0.40, 0.64, 0.38], kind: 'human' },
       { x: -0.10, y: 1.12, z: -0.95, heat: 0.91, scale: [0.40, 0.56, 0.85], kind: 'human' },
     ],
     pass: {
@@ -849,7 +852,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
       'ARTHUR BELL: "The front bumper plate? Must be mud from the storm... do not check Cam Three, just press the green button."',
     voiceRate: 1.07,
     thermalTargets: [
-      { x: 0.38, y: 0.90, z: 0.12, heat: 0.91, scale: [0.40, 0.62, 0.36], kind: 'human' },
+      { x: 0.40, y: 0.90, z: 0.00, heat: 0.91, scale: [0.40, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'ARTHUR L. BELL',
@@ -900,7 +903,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
       'ELENA VANCE: "Turn that floodlight OFF! My eyes cannot take it... the pass date does not matter anymore, let me north!"',
     voiceRate: 0.94,
     thermalTargets: [
-      { x: 0.36, y: 0.92, z: 0.22, heat: 0.14, scale: [0.38, 0.62, 0.36], kind: 'human' },
+      { x: 0.36, y: 0.90, z: -0.02, heat: 0.14, scale: [0.38, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'ELENA M. VANCE',
@@ -950,7 +953,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
       'MARCUS COLE: "Footsteps in the back alley? Just the wind in the pines, friend. Definitely do not turn around or check Cam Two."',
     voiceRate: 0.93,
     thermalTargets: [
-      { x: 0.44, y: 1.24, z: 0.20, heat: 0.90, scale: [0.38, 0.62, 0.36], kind: 'human' },
+      { x: 0.42, y: 1.22, z: 0.08, heat: 0.90, scale: [0.38, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'MARCUS D. COLE',

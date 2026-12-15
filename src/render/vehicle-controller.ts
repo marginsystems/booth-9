@@ -3,6 +3,15 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { BreachPhase, DriverCastProfile, EncounterSpec, VehicleModelId } from '../sim/types.ts';
+import {
+  alignRigHeadToCar,
+  type DriverSeatingController,
+  poseSleepingPassengerRig,
+  selectGripStyle,
+  setupDriverSeating,
+  type SteeringWheelRigSpec,
+  updateDriverSeatingMotion,
+} from './driver-seating.ts';
 import { createVehicleOpticsAssembly } from './vehicle-headlights.ts';
 
 /**
@@ -32,6 +41,10 @@ export interface VehicleCabinSpec {
   targetHeadTopY: number;
   /** Character rig body scale inside this cabin */
   driverScale: number;
+  /** Natural backrest recline angle in radians for this vehicle's seat geometry */
+  seatBackRecline: number;
+  /** Measured native steering wheel center, radius, and tilt in carRoot local space */
+  wheel: SteeringWheelRigSpec;
   /** Car world X stop coordinate so the driver window aligns dead-center in front of Booth 9! */
   stopX: number;
   plateFrontY: number;
@@ -53,48 +66,54 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
   sedan: {
     head: [0.585, 0.681, 2.293, 0.38, 0.21],
     tail: [0.65, 0.71, -2.373, 0.29, 0.18],
-    driverX: 0.38, seatZ: 0.24, backZ: -0.78,
-    roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
+    driverX: 0.40, seatZ: -0.04, backZ: -0.78,
+    roofY: 1.35, targetHeadTopY: 1.19, driverScale: 0.85, seatBackRecline: 0.18, stopX: 0.12,
+    wheel: { pos: [0.40, 0.77, 0.34], radius: 0.160, tilt: 0.44 },
     plateFrontY: 0.44, plateFrontZ: 2.52, plateRearY: 0.56, plateRearZ: -2.52,
     wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.35, shadowLength: 5.55,
   },
   wagon: {
     head: [0.60, 0.677, 2.209, 0.38, 0.22],
     tail: [0.65, 0.71, -2.364, 0.29, 0.18],
-    driverX: 0.38, seatZ: 0.24, backZ: -0.80,
-    roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
+    driverX: 0.40, seatZ: -0.04, backZ: -0.80,
+    roofY: 1.35, targetHeadTopY: 1.19, driverScale: 0.85, seatBackRecline: 0.18, stopX: 0.12,
+    wheel: { pos: [0.40, 0.78, 0.35], radius: 0.160, tilt: 0.44 },
     plateFrontY: 0.44, plateFrontZ: 2.53, plateRearY: 0.56, plateRearZ: -2.53,
     wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.35, shadowLength: 5.55,
   },
   hatch: {
     head: [0.58, 0.64, 2.003, 0.27, 0.22],
     tail: [0.61, 0.758, -2.052, 0.29, 0.16],
-    driverX: 0.36, seatZ: 0.16, backZ: -0.74,
-    roofY: 1.32, targetHeadTopY: 1.15, driverScale: 0.82, stopX: 0.36,
+    driverX: 0.38, seatZ: 0.03, backZ: -0.74,
+    roofY: 1.32, targetHeadTopY: 1.17, driverScale: 0.83, seatBackRecline: 0.17, stopX: 0.19,
+    wheel: { pos: [0.38, 0.74, 0.39], radius: 0.155, tilt: 0.44 },
     plateFrontY: 0.40, plateFrontZ: 2.18, plateRearY: 0.54, plateRearZ: -2.18,
     wiperY: 0.81, wiperZ: 0.92, wiperPitch: -0.76, shadowWidth: 2.15, shadowLength: 4.85,
   },
   pickup: {
     head: [0.621, 0.66, 2.057, 0.32, 0.27],
     tail: [0.648, 0.672, -2.214, 0.17, 0.20],
-    driverX: 0.36, seatZ: 0.26, backZ: -1.10,
-    roofY: 1.29, targetHeadTopY: 1.13, driverScale: 0.82, stopX: 0.46,
+    driverX: 0.36, seatZ: -0.07, backZ: -1.10,
+    roofY: 1.29, targetHeadTopY: 1.15, driverScale: 0.82, seatBackRecline: 0.14, stopX: 0.09,
+    wheel: { pos: [0.36, 0.78, 0.31], radius: 0.155, tilt: 0.46 },
     plateFrontY: 0.42, plateFrontZ: 2.38, plateRearY: 0.50, plateRearZ: -2.38,
     wiperY: 0.81, wiperZ: 0.96, wiperPitch: -0.62, shadowWidth: 2.32, shadowLength: 5.25,
   },
   van: {
     head: [0.665, 0.972, 2.405, 0.34, 0.19],
     tail: [0.755, 0.959, -2.422, 0.26, 0.23],
-    driverX: 0.46, seatZ: 1.14, backZ: -0.68,
-    roofY: 1.93, targetHeadTopY: 1.62, driverScale: 0.88, stopX: 1.34,
+    driverX: 0.46, seatZ: 1.00, backZ: -0.68,
+    roofY: 1.93, targetHeadTopY: 1.69, driverScale: 0.90, seatBackRecline: 0.12, stopX: 1.16,
+    wheel: { pos: [0.44, 1.18, 1.38], radius: 0.170, tilt: 0.56 },
     plateFrontY: 0.54, plateFrontZ: 2.48, plateRearY: 0.62, plateRearZ: -2.48,
     wiperY: 1.21, wiperZ: 1.96, wiperPitch: -0.48, shadowWidth: 2.55, shadowLength: 5.65,
   },
   police: {
     head: [0.585, 0.681, 2.257, 0.38, 0.21],
     tail: [0.65, 0.71, -2.410, 0.29, 0.18],
-    driverX: 0.38, seatZ: 0.24, backZ: -0.78,
-    roofY: 1.35, targetHeadTopY: 1.17, driverScale: 0.84, stopX: 0.44,
+    driverX: 0.40, seatZ: -0.05, backZ: -0.78,
+    roofY: 1.35, targetHeadTopY: 1.19, driverScale: 0.85, seatBackRecline: 0.18, stopX: 0.11,
+    wheel: { pos: [0.40, 0.77, 0.33], radius: 0.160, tilt: 0.44 },
     plateFrontY: 0.44, plateFrontZ: 2.56, plateRearY: 0.56, plateRearZ: -2.56,
     wiperY: 0.83, wiperZ: 1.04, wiperPitch: -0.82, shadowWidth: 2.38, shadowLength: 5.60,
     hasLightbar: true, lightbarY: 1.48, lightbarZ: -0.22,
@@ -102,16 +121,18 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
   taxi: {
     head: [0.722, 1.004, 2.566, 0.38, 0.28],
     tail: [0.831, 0.97, -2.526, 0.19, 0.16],
-    driverX: 0.42, seatZ: 0.36, backZ: -0.78,
-    roofY: 1.73, targetHeadTopY: 1.50, driverScale: 0.88, stopX: 0.56,
+    driverX: 0.40, seatZ: 0.22, backZ: -0.86,
+    roofY: 1.73, targetHeadTopY: 1.48, driverScale: 0.88, seatBackRecline: 0.16, stopX: 0.38,
+    wheel: { pos: [0.38, 1.03, 0.60], radius: 0.170, tilt: 0.45 },
     plateFrontY: 0.48, plateFrontZ: 2.68, plateRearY: 0.58, plateRearZ: -2.68,
     wiperY: 1.09, wiperZ: 1.24, wiperPitch: -0.72, shadowWidth: 2.55, shadowLength: 5.85,
   },
   ambulance: {
     head: [0.665, 0.962, 2.467, 0.34, 0.19],
     tail: [0.753, 0.945, -2.365, 0.26, 0.23],
-    driverX: 0.46, seatZ: 1.18, backZ: -0.72,
-    roofY: 2.23, targetHeadTopY: 1.62, driverScale: 0.88, stopX: 1.38,
+    driverX: 0.46, seatZ: 1.06, backZ: -0.72,
+    roofY: 2.23, targetHeadTopY: 1.69, driverScale: 0.90, seatBackRecline: 0.12, stopX: 1.22,
+    wheel: { pos: [0.44, 1.18, 1.44], radius: 0.170, tilt: 0.56 },
     plateFrontY: 0.54, plateFrontZ: 2.54, plateRearY: 0.62, plateRearZ: -2.54,
     wiperY: 1.21, wiperZ: 2.00, wiperPitch: -0.48, shadowWidth: 2.65, shadowLength: 5.85,
     hasLightbar: true, lightbarY: 2.20, lightbarZ: 1.12,
@@ -119,8 +140,9 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
   coupe: {
     head: [0.66, 0.64, 2.20, 0.34, 0.16],
     tail: [0.66, 0.72, -2.20, 0.34, 0.14],
-    driverX: 0.40, seatZ: 0.06, backZ: -0.78,
-    roofY: 1.24, targetHeadTopY: 1.09, driverScale: 0.80, stopX: 0.26,
+    driverX: 0.38, seatZ: -0.23, backZ: -0.78,
+    roofY: 1.24, targetHeadTopY: 1.08, driverScale: 0.82, seatBackRecline: 0.24, stopX: -0.07,
+    wheel: { pos: [0.36, 0.72, 0.16], radius: 0.150, tilt: 0.38 },
     plateFrontY: 0.38, plateFrontZ: 2.29, plateRearY: 0.56, plateRearZ: -2.26,
     wiperY: 0.77, wiperZ: 0.94, wiperPitch: -0.94, shadowWidth: 2.45, shadowLength: 5.25,
     hasNativeOptics: true,
@@ -128,8 +150,9 @@ export const VEHICLE_SPECS: Record<VehicleModelId, VehicleCabinSpec> = {
   suv: {
     head: [0.74, 0.88, 2.34, 0.36, 0.18],
     tail: [0.74, 0.96, -2.35, 0.36, 0.18],
-    driverX: 0.44, seatZ: 0.22, backZ: -0.78,
-    roofY: 1.89, targetHeadTopY: 1.56, driverScale: 0.86, stopX: 0.42,
+    driverX: 0.42, seatZ: 0.04, backZ: -0.78,
+    roofY: 1.89, targetHeadTopY: 1.49, driverScale: 0.87, seatBackRecline: 0.17, stopX: 0.20,
+    wheel: { pos: [0.40, 1.04, 0.42], radius: 0.170, tilt: 0.44 },
     plateFrontY: 0.46, plateFrontZ: 2.44, plateRearY: 0.68, plateRearZ: -2.44,
     wiperY: 1.16, wiperZ: 1.16, wiperPitch: -0.76, shadowWidth: 2.62, shadowLength: 5.55,
     hasNativeOptics: true,
@@ -263,24 +286,6 @@ function findObjectByRegex(root: THREE.Object3D, re: RegExp): THREE.Object3D | n
     }
   });
   return found;
-}
-
-/** Build a compact 3D Steering Wheel & Steering Column inside the car's US left driver side! */
-function createSteeringWheelAssembly(): THREE.Group {
-  const g = new THREE.Group();
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.55, metalness: 0.25 });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.017, 10, 22), darkMat);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.036, 12), darkMat);
-  hub.rotation.x = Math.PI / 2;
-  const spokeH = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.020, 0.018), darkMat);
-  const spokeV = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.018), darkMat);
-  spokeV.position.set(0, -0.075, 0);
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.28, 10), darkMat);
-  column.rotation.x = Math.PI / 2;
-  column.position.set(0, 0, 0.14);
-  g.add(rim, hub, spokeH, spokeV, column);
-  g.rotation.x = 0.42;
-  return g;
 }
 
 /** Build glowing retro 1980s interior instrument cluster + dash binnacle + rearview mirror. */
@@ -525,11 +530,11 @@ export async function createVehicleSystem(
           if (m.name === 'Glass') {
             const glass = new THREE.MeshStandardMaterial({
               color: new THREE.Color(0x091118),
-              roughness: 0.56,
+              roughness: 0.82,
               metalness: 0.0,
               transparent: true,
-              opacity: 0.16,
-              envMapIntensity: 0.24,
+              opacity: 0.14,
+              envMapIntensity: 0.20,
               depthWrite: false,
             });
             glass.name = 'Glass';
@@ -647,7 +652,7 @@ export async function createVehicleSystem(
     return { rig, mixer, headBone, neckBone, spineBone };
   }
 
-  /** Instantiate the CC BY 4.0 Doctor/Torturer weathered trenchcoat visitor in a seated driving posture */
+  /** Instantiate the CC BY 4.0 Doctor/Torturer weathered trenchcoat visitor (seated via driver-seating.ts IK) */
   function buildDoctorSeatedRig(profile: DriverCastProfile): {
     rig: THREE.Object3D;
     mixer: THREE.AnimationMixer | null;
@@ -675,29 +680,10 @@ export async function createVehicleSystem(
       }
     });
 
-    // Apply subtle idle or manual seated bend so thighs/knees tuck cleanly inside the cabin & hands rest forward on wheel!
-    const lThigh = findBoneByRegex(rig, /LeftUpLeg/i);
-    const rThigh = findBoneByRegex(rig, /RightUpLeg/i);
-    const lShin = findBoneByRegex(rig, /LeftLeg/i);
-    const rShin = findBoneByRegex(rig, /RightLeg/i);
-    const lArm = findBoneByRegex(rig, /LeftArm/i);
-    const rArm = findBoneByRegex(rig, /RightArm/i);
-    const lFore = findBoneByRegex(rig, /LeftForeArm/i);
-    const rFore = findBoneByRegex(rig, /RightForeArm/i);
-
-    if (lThigh) lThigh.rotation.x = -1.48;
-    if (rThigh) rThigh.rotation.x = -1.48;
-    if (lShin) lShin.rotation.x = 1.52;
-    if (rShin) rShin.rotation.x = 1.52;
-    if (lArm) { lArm.rotation.x = 0.65; lArm.rotation.z = -0.78; }
-    if (rArm) { rArm.rotation.x = 0.65; rArm.rotation.z = 0.78; }
-    if (lFore) lFore.rotation.y = 0.62;
-    if (rFore) rFore.rotation.y = -0.62;
-
     const headBone = findBoneByRegex(rig, /Head_/i) ?? findBoneByRegex(rig, /Head$/i);
     const neckBone = findBoneByRegex(rig, /Neck/i);
     const crownRef = findObjectByRegex(rig, /HeadTop_End/i);
-    // Do NOT run standing Idle animation over our seated limb rotations (keeps legs safely tucked in cabin!)
+    // Seated posture, level pelvis, footwell leg aiming, and 2-bone steering-wheel arm IK run in setupDriverSeating()
     void doctorIdleClip;
     return { rig, mixer: null, headBone, neckBone, crownRef };
   }
@@ -739,36 +725,6 @@ export async function createVehicleSystem(
     const neckBone = findBoneByRegex(rig, /Neck/i);
     const crownRef = findObjectByRegex(rig, /HeadTop_End/i);
     return { rig, mixer, action, headBone, neckBone, crownRef };
-  }
-
-  /**
-   * Mathematically aligns ANY character rig so the top of their head/hat sits EXACTLY
-   * at (targetX, targetHeadTopY, targetZ) in carRoot local space (strictly below the roof
-   * AND squarely centered in front of the B-pillar inside the open driver window!).
-   */
-  function alignRigHeadToCar(
-    rig: THREE.Object3D,
-    targetX: number,
-    targetHeadTopY: number,
-    targetZ: number,
-    headRef: THREE.Object3D | null,
-    crownOffset: number,
-  ): void {
-    rig.position.set(targetX, 0, targetZ);
-    rig.updateMatrixWorld(true);
-    let headLocalY = 1.35 * rig.scale.y;
-    let headLocalZ = targetZ;
-    if (headRef) {
-      const wp = new THREE.Vector3();
-      headRef.getWorldPosition(wp);
-      const inCar = rig.parent ? rig.parent.worldToLocal(wp.clone()) : wp;
-      headLocalY = inCar.y;
-      headLocalZ = inCar.z;
-    }
-    const crownY = headLocalY + crownOffset * rig.scale.y;
-    rig.position.y += targetHeadTopY - crownY;
-    rig.position.z += targetZ - headLocalZ;
-    rig.updateMatrixWorld(true);
   }
 
   /** Build a crouched, tightly tucked backseat Hollow Walker (zero arm clipping outside car glass!) */
@@ -867,12 +823,12 @@ export async function createVehicleSystem(
   carLightsGroup.add(emergRedLight, emergBlueLight);
   carRoot.add(emergRedBulb, emergBlueBulb);
 
-  // Compact localized Driver Face Key Light (inside permanent carLightsGroup; Floodlight illuminates backseat!)
-  const driverFaceLight = new THREE.PointLight(0xffe2bc, 0.0, 2.0, 2.0);
+  // Compact localized Interior Dome Light (inside permanent carLightsGroup; Floodlight illuminates backseat!)
+  const driverFaceLight = new THREE.PointLight(0xffe2bc, 0.0, 2.35, 1.85);
   carLightsGroup.add(driverFaceLight);
 
   // Reusable shared static geometries & 3D cabin/exterior detail kits (zero per-encounter GPU leaks!)
-  const sharedSteeringWheel = createSteeringWheelAssembly();
+  // All 10 vehicle GLBs carry native US left-hand steering wheels, so no duplicate wheel mesh is overlaid.
   const sharedDashKit = createCabinDashboardKit();
   const sharedWiperKit = createWindshieldWiperKit();
   const sharedPlateGeo = new THREE.PlaneGeometry(0.42, 0.20);
@@ -887,9 +843,8 @@ export async function createVehicleSystem(
   // Active encounter animation & disposal tracking
   let activeEncounter: EncounterSpec | null = null;
   let activeHeadlampMats: THREE.MeshStandardMaterial[] = [];
-  let activeDriverHead: THREE.Bone | null = null;
-  let activeDriverAnimated = false;
-  let activeDriverHeadBaseQuat = new THREE.Quaternion();
+  let activeDriverSeating: DriverSeatingController | null = null;
+  let activeSleepOverlay: ((time: number) => void) | null = null;
   let activeHeadOverrides: Array<{ bone: THREE.Bone; baseQuat: THREE.Quaternion; quat: THREE.Quaternion; animated: boolean }> = [];
   let activeMixers: THREE.AnimationMixer[] = [];
   let activeCrawlers: THREE.Object3D[] = [];
@@ -990,8 +945,8 @@ export async function createVehicleSystem(
     disposeEncounterResources();
     activeEncounter = enc;
     activeHeadlampMats = [];
-    activeDriverHead = null;
-    activeDriverAnimated = false;
+    activeDriverSeating = null;
+    activeSleepOverlay = null;
     activeHeadOverrides = [];
     activeMixers = [];
     activeCrawlers = [];
@@ -1055,8 +1010,13 @@ export async function createVehicleSystem(
     emergRedBulb.visible = enc.hasEmergencyLights;
     emergBlueBulb.visible = enc.hasEmergencyLights;
 
-    // Position compact localized driver face key light cleanly inside cabin
-    driverFaceLight.position.set(spec.driverX - 0.12, spec.targetHeadTopY - 0.10, spec.seatZ + 0.02);
+    // Position localized interior dome light per approved #7 cabin calibration
+    // (paired with Glass.roughness = 0.82 so face, torso, and steering-wheel hands read cleanly without glare dots!)
+    driverFaceLight.position.set(
+      spec.driverX - 0.28,
+      spec.targetHeadTopY - 0.18,
+      spec.wheel.pos[2] - 0.08,
+    );
 
     // Front & Rear Readable License Plates with 3D Recessed Bracket & Subtle Overhead Tag-Lamp Glow
     const plateTex = makeLicensePlateTexture(enc.actualPlate);
@@ -1084,38 +1044,59 @@ export async function createVehicleSystem(
     rearPlate.rotation.y = Math.PI;
     plateSlot.add(rearBracket, rearPlate);
 
-    // Mount pooled 3D Steering Wheel, Glowing Interior Gauges + Rearview Mirror & Flush Animated Rain Wipers!
-    sharedSteeringWheel.position.set(spec.driverX, spec.targetHeadTopY - 0.32, spec.seatZ + 0.38);
-    sharedDashKit.group.position.set(spec.driverX, spec.targetHeadTopY - 0.34, spec.seatZ + 0.42);
+    // Mount glowing interior gauges + rearview mirror tucked behind the native steering wheel & flush wipers!
+    sharedDashKit.group.position.set(spec.wheel.pos[0], spec.wheel.pos[1] + 0.01, spec.wheel.pos[2] + 0.11);
     sharedWiperKit.group.position.set(0, spec.wiperY, spec.wiperZ);
     sharedWiperKit.group.rotation.x = spec.wiperPitch;
-    interiorSlot.add(sharedSteeringWheel, sharedDashKit.group, sharedWiperKit.group);
+    interiorSlot.add(sharedDashKit.group, sharedWiperKit.group);
 
-    // Mount High-Fidelity 2K Rigged Driver inside US LEFT DRIVER SEAT (+spec.driverX -> directly next to Booth 9 window!)
+    // Mount High-Fidelity 2K Rigged Driver squarely inside US LEFT DRIVER SEAT (+spec.driverX -> Booth 9 window!)
+    // Hips face straight forward, spine reclines naturally into the backrest, and 2-bone IK grips the native wheel!
+    const isMimic = enc.driverType === 'mimic';
+    const gripStyle = selectGripStyle(enc.driverCast.cast, isMimic, enc.vehicle);
     let driverRoot: THREE.Object3D;
     if (enc.driverCast.cast === 'doctor') {
       const doc = buildDoctorSeatedRig(enc.driverCast);
       driverRoot = doc.rig;
       driverRoot.scale.setScalar(spec.driverScale * 0.94);
-      driverRoot.rotation.y = 0.56;
       interiorSlot.add(driverRoot);
-      alignRigHeadToCar(driverRoot, spec.driverX, spec.targetHeadTopY, spec.seatZ, doc.crownRef ?? doc.headBone, doc.crownRef ? 0.08 : 0.28);
-      activeDriverHead = doc.headBone;
-      activeDriverAnimated = false;
-      if (doc.headBone) activeDriverHeadBaseQuat.copy(doc.headBone.quaternion);
+      activeDriverSeating = setupDriverSeating({
+        carRoot,
+        rig: driverRoot,
+        cast: 'doctor',
+        isMimic,
+        gripStyle,
+        driverX: spec.driverX,
+        seatZ: spec.seatZ,
+        targetHeadTopY: spec.targetHeadTopY,
+        seatBackRecline: spec.seatBackRecline,
+        wheel: spec.wheel,
+        headRef: doc.headBone,
+        crownHeightRef: doc.crownRef,
+        crownOffset: doc.crownRef ? 0.06 : 0.26,
+        isAnimated: false,
+      });
     } else {
       const mh = buildMakeHumanRig(enc.driverCast, drivingClip);
       driverRoot = mh.rig;
-      driverRoot.scale.setScalar(spec.driverScale);
-      driverRoot.rotation.y = 0.44;
+      const castScaleMult = enc.driverCast.cast === 'woman' ? 0.97 : 1.0;
+      driverRoot.scale.setScalar(spec.driverScale * castScaleMult);
       interiorSlot.add(driverRoot);
-      alignRigHeadToCar(driverRoot, spec.driverX, spec.targetHeadTopY, spec.seatZ, mh.headBone, 0.165);
-      activeDriverHead = mh.headBone;
-      activeDriverAnimated = Boolean(
-        mh.mixer &&
-          drivingClip?.tracks.some((t) => /DEF-head\.quaternion$/i.test(t.name)),
-      );
-      if (mh.headBone) activeDriverHeadBaseQuat.copy(mh.headBone.quaternion);
+      activeDriverSeating = setupDriverSeating({
+        carRoot,
+        rig: driverRoot,
+        cast: enc.driverCast.cast,
+        isMimic,
+        gripStyle,
+        driverX: spec.driverX,
+        seatZ: spec.seatZ,
+        targetHeadTopY: spec.targetHeadTopY,
+        seatBackRecline: spec.seatBackRecline,
+        wheel: spec.wheel,
+        headRef: mh.headBone,
+        crownOffset: 0.165,
+        isAnimated: Boolean(mh.mixer),
+      });
       if (mh.mixer) activeMixers.push(mh.mixer);
     }
 
@@ -1137,22 +1118,15 @@ export async function createVehicleSystem(
         },
         sittingClip,
       );
-      fare.rig.scale.setScalar(spec.driverScale * 0.94);
-      fare.rig.rotation.y = 0.12;
+      fare.rig.scale.setScalar(spec.driverScale * 0.93);
       interiorSlot.add(fare.rig);
-      alignRigHeadToCar(fare.rig, -0.32, spec.targetHeadTopY - 0.10, spec.backZ, fare.headBone, 0.16);
-      if (fare.headBone) {
-        const fareHeadAnim = Boolean(
-          fare.mixer &&
-            sittingClip?.tracks.some((t) => /DEF-head\.quaternion$/i.test(t.name)),
-        );
-        activeHeadOverrides.push({
-          bone: fare.headBone,
-          baseQuat: fare.headBone.quaternion.clone(),
-          quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.25, 0, 0.42, 'YXZ')),
-          animated: fareHeadAnim,
-        });
-      }
+      const sleepPose = poseSleepingPassengerRig(
+        fare.rig,
+        -0.34,
+        spec.targetHeadTopY - 0.08,
+        spec.backZ,
+      );
+      activeSleepOverlay = sleepPose.applySleepOverlay;
       if (fare.mixer) activeMixers.push(fare.mixer);
       trackClonedMaterials(fare.rig);
       onAttachBounce?.(fare.rig);
@@ -1163,7 +1137,15 @@ export async function createVehicleSystem(
       mEnt.rig.scale.setScalar(spec.driverScale * 0.92);
       mEnt.rig.rotation.y = Math.PI / 2;
       mirrorOnlySlot.add(mEnt.rig);
-      alignRigHeadToCar(mEnt.rig, spec.driverX, spec.targetHeadTopY, spec.seatZ, mEnt.crownRef ?? mEnt.headBone, 0.04);
+      alignRigHeadToCar(
+        mEnt.rig,
+        spec.driverX,
+        spec.targetHeadTopY,
+        spec.seatZ,
+        mEnt.headBone ?? mEnt.crownRef,
+        0.04,
+        mEnt.crownRef,
+      );
       if (mEnt.headBone) {
         const skillClip = hollowClips.get('Skill_01') ?? hollowGltf.animations[0];
         const headName = mEnt.headBone.name;
@@ -1252,6 +1234,8 @@ export async function createVehicleSystem(
     disposeEncounterResources();
     activeEncounter = null;
     activeHeadlampMats = [];
+    activeDriverSeating = null;
+    activeSleepOverlay = null;
     activeMixers = [];
     activeHeadOverrides = [];
     activeCrawlers = [];
@@ -1418,46 +1402,30 @@ export async function createVehicleSystem(
         emergBlueLight.intensity = 0;
       }
 
-      // Localized driver face key light (Floodlight illuminates cab & backseat cleanly!)
-      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.15 : 0.72) : 0;
+      // Localized interior dome light (Floodlight illuminates cab & backseat cleanly!)
+      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.25 : 0.85) : 0;
 
-      // Step skeletal animation mixers only while car is visible
+      // Step skeletal animation mixers, anatomical driver seating + 2-bone steering-wheel IK & sleeping fare!
       if (carVisible) {
         for (const m of activeMixers) {
           m.update(dt);
+        }
+        if (activeDriverSeating) {
+          updateDriverSeatingMotion(activeDriverSeating, {
+            time,
+            dt,
+            carPhase,
+            floodlightOn,
+          });
+        }
+        if (activeSleepOverlay) {
+          activeSleepOverlay(time);
         }
         for (const ov of activeHeadOverrides) {
           if (ov.animated) {
             ov.bone.quaternion.multiply(ov.quat);
           } else {
             ov.bone.quaternion.copy(ov.baseQuat).multiply(ov.quat);
-          }
-        }
-      }
-
-      // Animate realistic driver head glance TOWARD Booth 9 (+X -> positive Y yaw!)
-      if (activeDriverHead && activeEncounter) {
-        if (activeEncounter.driverType === 'mimic' && floodlightOn) {
-          tmpEuler.set(
-            -0.06,
-            0.78 + Math.sin(time * 18) * 0.04,
-            0.34 + Math.sin(time * 24) * 0.08,
-            'YXZ',
-          );
-          tmpQuat.setFromEuler(tmpEuler);
-          if (activeDriverAnimated) {
-            activeDriverHead.quaternion.multiply(tmpQuat);
-          } else {
-            activeDriverHead.quaternion.copy(activeDriverHeadBaseQuat).multiply(tmpQuat);
-          }
-        } else {
-          const glance = carPhase === 'stopped' ? 0.36 + Math.sin(time * 0.95) * 0.10 : 0.08;
-          tmpEuler.set(Math.sin(time * 0.7) * 0.03, glance, Math.sin(time * 0.6) * 0.025, 'YXZ');
-          tmpQuat.setFromEuler(tmpEuler);
-          if (activeDriverAnimated) {
-            activeDriverHead.quaternion.multiply(tmpQuat);
-          } else {
-            activeDriverHead.quaternion.copy(activeDriverHeadBaseQuat).multiply(tmpQuat);
           }
         }
       }
