@@ -11,7 +11,7 @@
         --amber-dim: rgba(245, 166, 66, 0.28);
         --phosphor: #58f29e;
         --danger: #ff382e;
-        --panel: rgba(9, 12, 14, 0.80);
+        --panel: rgba(9, 12, 14, 0.84);
         --border: rgba(214, 224, 218, 0.16);
         --paper: #ded6c0;
       }
@@ -90,7 +90,7 @@
         flex-direction: column;
         justify-content: space-between;
         padding: 44px 52px;
-        background: linear-gradient(95deg, rgba(4, 7, 9, 0.84) 0%, rgba(4, 7, 9, 0.42) 48%, rgba(4, 7, 9, 0.16) 100%);
+        background: linear-gradient(95deg, rgba(4, 7, 9, 0.86) 0%, rgba(4, 7, 9, 0.44) 50%, rgba(4, 7, 9, 0.16) 100%);
         transition: opacity 0.22s ease;
       }
       #title-overlay.hidden {
@@ -104,10 +104,10 @@
         color: var(--amber);
         font-size: 11px;
         letter-spacing: 0.22em;
-        background: rgba(12, 10, 8, 0.65);
+        background: rgba(12, 10, 8, 0.68);
       }
       .title-hero {
-        margin: 14px 0 6px;
+        margin: 14px 0 8px;
         font-size: clamp(54px, 7.5vw, 88px);
         line-height: 0.94;
         font-weight: 900;
@@ -116,29 +116,58 @@
         text-shadow: 0 6px 38px rgba(0, 0, 0, 0.88), 0 0 24px rgba(245, 166, 66, 0.26);
       }
       .title-tagline {
-        max-width: 520px;
-        font-size: 13.5px;
+        max-width: 550px;
+        font-size: 13px;
         line-height: 1.62;
-        color: rgba(232, 236, 230, 0.82);
-        margin-bottom: 26px;
+        color: rgba(232, 236, 230, 0.84);
+        margin-bottom: 16px;
+      }
+      .title-loop-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(150px, 185px));
+        gap: 10px;
+        margin-bottom: 24px;
+      }
+      .loop-step {
+        background: rgba(8, 12, 15, 0.72);
+        border: 1px solid rgba(214, 224, 220, 0.18);
+        border-top: 2px solid var(--amber);
+        padding: 10px 12px;
+      }
+      .loop-step > b {
+        display: block;
+        font-size: 10.5px;
+        letter-spacing: 0.14em;
+        color: var(--amber);
+        margin-bottom: 4px;
+      }
+      .loop-step span b {
+        color: #ffd089;
+        font-weight: 800;
+      }
+      .loop-step span {
+        display: block;
+        font-size: 11px;
+        line-height: 1.45;
+        color: rgba(226, 232, 228, 0.8);
       }
       .title-actions {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
+        gap: 10px;
       }
       .btn-primary, .btn-secondary {
         cursor: pointer;
         border-radius: 2px;
-        padding: 13px 24px;
+        padding: 12px 20px;
         font-family: inherit;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 800;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.14em;
         transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
       }
       .btn-primary {
-        background: rgba(245, 166, 66, 0.92);
+        background: rgba(245, 166, 66, 0.94);
         color: #0b0d0e;
         border: 1px solid #ffd089;
         box-shadow: 0 0 28px rgba(245, 166, 66, 0.34);
@@ -152,7 +181,7 @@
         cursor: wait;
       }
       .btn-secondary {
-        background: rgba(11, 15, 18, 0.78);
+        background: rgba(11, 15, 18, 0.82);
         color: #d6e0dc;
         border: 1px solid rgba(214, 224, 220, 0.28);
       }
@@ -186,9 +215,9 @@
 
       .hud-top {
         position: absolute;
-        top: 16px;
-        left: 18px;
-        right: 18px;
+        top: 14px;
+        left: 16px;
+        right: 16px;
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
@@ -197,12 +226,12 @@
       .status-strip {
         display: flex;
         align-items: center;
-        gap: 14px;
-        padding: 8px 14px;
+        gap: 12px;
+        padding: 7px 13px;
         background: var(--panel);
         border: 1px solid var(--border);
         backdrop-filter: blur(6px);
-        font-size: 11.5px;
+        font-size: 11px;
         letter-spacing: 0.11em;
       }
       .clock-readout {
@@ -218,7 +247,7 @@
         color: rgba(230, 236, 232, 0.8);
       }
       .mini-bar {
-        width: 54px;
+        width: 52px;
         height: 6px;
         background: rgba(255, 255, 255, 0.12);
         overflow: hidden;
@@ -232,12 +261,12 @@
       .hud-chip-btn {
         pointer-events: auto;
         cursor: pointer;
-        padding: 7px 11px;
+        padding: 7px 10px;
         background: var(--panel);
         border: 1px solid var(--border);
         color: #d6e0dc;
         font-family: inherit;
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 700;
         letter-spacing: 0.12em;
       }
@@ -255,16 +284,20 @@
         from { box-shadow: 0 0 6px rgba(255, 56, 46, 0.35); }
         to { box-shadow: 0 0 18px rgba(255, 56, 46, 0.85); }
       }
+      @keyframes amberBeacon {
+        from { box-shadow: 0 0 4px rgba(245, 166, 66, 0.45); }
+        to { box-shadow: 0 0 18px rgba(245, 166, 66, 0.95); }
+      }
 
       /* CRT Feed Legend Badge (top right) */
       .cam-badge {
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 8px 13px;
+        gap: 9px;
+        padding: 7px 12px;
         background: var(--panel);
         border: 1px solid var(--border);
-        font-size: 11px;
+        font-size: 10.5px;
         letter-spacing: 0.12em;
       }
       .rec-dot {
@@ -279,25 +312,127 @@
         50% { opacity: 0.2; }
       }
 
+      /* Live Per-Vehicle Inspection Checklist (top-right under CAM badge) */
+      #check-strip {
+        position: absolute;
+        top: 56px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 9px;
+        background: rgba(8, 11, 13, 0.82);
+        border: 1px solid var(--border);
+        font-size: 9.5px;
+        letter-spacing: 0.10em;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+      #check-strip.visible {
+        opacity: 1;
+      }
+      .chk-label {
+        color: rgba(214, 224, 220, 0.55);
+        margin-right: 4px;
+      }
+      .chk-pill {
+        padding: 2px 6px;
+        border: 1px solid rgba(214, 224, 220, 0.18);
+        color: rgba(214, 224, 220, 0.48);
+      }
+      .chk-pill.done {
+        border-color: rgba(88, 242, 158, 0.55);
+        color: var(--phosphor);
+        background: rgba(88, 242, 158, 0.10);
+      }
+
+      /* Live Interactive Guided Training Card (top-left under status bar, never blocks driver or CRT!) */
+      #tutorial-card {
+        position: absolute;
+        top: 58px;
+        left: 16px;
+        width: min(362px, 88vw);
+        padding: 13px 15px;
+        background: rgba(9, 13, 16, 0.92);
+        border: 1px solid rgba(245, 166, 66, 0.65);
+        border-left: 4px solid var(--amber);
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+        pointer-events: auto;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+      }
+      #tutorial-card.hidden {
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-6px);
+      }
+      .tut-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        color: var(--amber);
+      }
+      .tut-skip {
+        cursor: pointer;
+        background: transparent;
+        border: 1px solid rgba(214, 224, 220, 0.24);
+        color: rgba(214, 224, 220, 0.72);
+        font-family: inherit;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        padding: 2px 7px;
+      }
+      .tut-skip:hover {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+      .tut-title {
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #f6efe0;
+        margin-bottom: 6px;
+      }
+      .tut-body {
+        font-size: 11.5px;
+        line-height: 1.52;
+        color: rgba(226, 232, 228, 0.88);
+        margin-bottom: 8px;
+      }
+      .tut-action {
+        display: inline-block;
+        padding: 4px 8px;
+        background: rgba(245, 166, 66, 0.16);
+        border: 1px solid rgba(245, 166, 66, 0.5);
+        color: #ffd089;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.10em;
+      }
+
       /* Alert Toast */
       #toast-bar {
         position: absolute;
-        top: 66px;
+        top: 58px;
         left: 50%;
         transform: translateX(-50%);
         padding: 8px 18px;
-        background: rgba(14, 11, 9, 0.90);
+        background: rgba(14, 11, 9, 0.92);
         border: 1px solid var(--amber);
         color: var(--amber);
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 800;
-        letter-spacing: 0.14em;
+        letter-spacing: 0.12em;
         opacity: 0;
         transition: opacity 0.2s ease;
         white-space: nowrap;
-        max-width: 92vw;
+        max-width: 90vw;
         overflow: hidden;
         text-overflow: ellipsis;
+        z-index: 25;
       }
       #toast-bar.visible {
         opacity: 1;
@@ -305,7 +440,7 @@
       #toast-bar.alert {
         border-color: var(--danger);
         color: #ff9994;
-        background: rgba(48, 8, 8, 0.92);
+        background: rgba(48, 8, 8, 0.94);
       }
 
       /* Hover Tooltip for 3D Desk Hardware */
@@ -335,14 +470,14 @@
       /* Subtitle Caption Strip */
       #subtitle-box {
         position: absolute;
-        bottom: 72px;
+        bottom: 66px;
         left: 50%;
         transform: translateX(-50%);
         max-width: min(760px, 88vw);
-        padding: 10px 18px;
-        background: rgba(6, 9, 11, 0.86);
+        padding: 9px 16px;
+        background: rgba(6, 9, 11, 0.88);
         border-left: 3px solid var(--amber);
-        font-size: 13px;
+        font-size: 12.5px;
         line-height: 1.5;
         color: #f2ede1;
         letter-spacing: 0.03em;
@@ -364,7 +499,7 @@
         align-items: center;
         gap: 4px;
         padding: 6px 8px;
-        background: rgba(7, 10, 12, 0.86);
+        background: rgba(7, 10, 12, 0.88);
         border: 1px solid var(--border);
         backdrop-filter: blur(6px);
         pointer-events: auto;
@@ -392,8 +527,9 @@
       }
       .dock-btn.pulse-amber {
         border-color: var(--amber);
-        color: var(--amber);
-        box-shadow: 0 0 10px rgba(245, 166, 66, 0.35);
+        color: #ffd599;
+        background: rgba(245, 166, 66, 0.18);
+        animation: amberBeacon 0.85s infinite alternate;
       }
       .dock-btn:hover {
         border-color: var(--amber);
@@ -426,7 +562,7 @@
         font-family: inherit;
       }
 
-      /* Physical Paper Inspection Modals (Transit Pass & Rules Clipboard) */
+      /* Physical Paper Inspection Modals (Transit Pass, Structured Rules Clipboard & Quick Help) */
       .paper-modal {
         position: fixed;
         z-index: 32;
@@ -434,7 +570,7 @@
         left: 50%;
         transform: translate(-50%, -52%);
         pointer-events: auto;
-        box-shadow: 0 24px 68px rgba(0, 0, 0, 0.86);
+        box-shadow: 0 24px 68px rgba(0, 0, 0, 0.88);
         transition: opacity 0.2s ease, transform 0.2s ease;
       }
       .paper-modal.hidden {
@@ -528,7 +664,7 @@
       .pass-close {
         margin-top: 12px;
         width: 100%;
-        padding: 8px;
+        padding: 9px;
         cursor: pointer;
         border: 1px solid #2b353c;
         background: #1d262c;
@@ -538,43 +674,136 @@
         font-weight: 800;
         letter-spacing: 0.14em;
       }
+      .pass-close:hover {
+        background: #2b3740;
+      }
 
-      /* Clipboard Rules & Live BOLO Sheet */
+      /* Structured Shift Rules & Live BOLO Clipboard Manual */
       .clipboard-sheet {
-        width: min(500px, 92vw);
-        background: linear-gradient(170deg, #e7dfc7 0%, #d5c9ab 100%);
-        color: #1b201e;
+        width: min(650px, 94vw);
+        max-height: 88vh;
+        overflow-y: auto;
+        background: linear-gradient(170deg, #eae2cc 0%, #d8ccb0 100%);
+        color: #191e1c;
         border: 6px solid #49321f;
         border-radius: 4px;
-        padding: 20px 22px;
+        padding: 13px 17px;
       }
       .clip-title {
+        font-size: 13.5px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        border-bottom: 2px solid #2a241d;
+        padding-bottom: 6px;
+        margin-bottom: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .clip-sub {
+        font-size: 10.5px;
+        color: #463c30;
+        margin-bottom: 8px;
+        line-height: 1.4;
+      }
+      .rules-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .rule-card {
+        background: rgba(255, 252, 242, 0.56);
+        border: 1px solid rgba(42, 36, 29, 0.25);
+        border-left: 4px solid #243e54;
+        padding: 6px 9px;
+      }
+      .rule-card.bolo {
+        background: rgba(168, 27, 21, 0.12);
+        border-color: rgba(168, 27, 21, 0.45);
+        border-left: 4px solid #a81b15;
+      }
+      .rule-card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 5px;
+      }
+      .rule-code {
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.12em;
+        color: #1a3347;
+      }
+      .rule-card.bolo .rule-code {
+        color: #9e1510;
+      }
+      .rule-tool {
+        font-size: 9.5px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        padding: 2px 6px;
+        background: rgba(26, 51, 71, 0.12);
+        color: #1a3347;
+      }
+      .rule-card.bolo .rule-tool {
+        background: rgba(168, 27, 21, 0.18);
+        color: #8f1410;
+      }
+      .rule-line {
+        font-size: 10.6px;
+        line-height: 1.38;
+        margin: 1px 0;
+      }
+      .rule-tag-pass {
+        font-weight: 900;
+        color: #145e36;
+      }
+      .rule-tag-deny {
+        font-weight: 900;
+        color: #9e1510;
+      }
+
+      /* Quick Reference Help Sheet */
+      .help-sheet {
+        width: min(600px, 92vw);
+        background: #0d1216;
+        border: 1px solid rgba(245, 166, 66, 0.45);
+        padding: 20px 22px;
+        color: #e6ece8;
+      }
+      .help-title {
         font-size: 14px;
         font-weight: 900;
         letter-spacing: 0.16em;
-        border-bottom: 2px solid #2a241d;
+        color: var(--amber);
+        border-bottom: 1px solid rgba(214, 224, 220, 0.16);
         padding-bottom: 8px;
         margin-bottom: 12px;
-        display: flex;
-        justify-content: space-between;
       }
-      .clip-list {
-        margin: 0;
-        padding-left: 18px;
-        display: flex;
-        flex-direction: column;
-        gap: 9px;
-        font-size: 12px;
-        line-height: 1.5;
+      .help-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        font-size: 11.5px;
+        line-height: 1.55;
       }
-      .clip-list li.bolo {
-        color: #8f1410;
-        font-weight: 800;
-        background: rgba(168, 27, 21, 0.1);
-        padding: 6px 8px;
-        list-style: none;
-        margin-left: -18px;
-        border-left: 3px solid #a81b15;
+      .help-box {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 10px 12px;
+      }
+      .help-box h4 {
+        margin: 0 0 6px;
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: var(--phosphor);
+      }
+      .help-box.danger h4 {
+        color: #ff7e78;
+      }
+      .help-box b {
+        color: var(--amber);
       }
 
       /* End-of-Shift / Death Incident Report */
@@ -660,7 +889,7 @@
     <div id="loading-screen">
       <div class="load-title">BOOTH 9</div>
       <div class="load-bar-wrap"><div class="load-bar" id="load-bar"></div></div>
-      <div class="load-sub" id="load-sub">INITIALIZING CYCLES LIGHTMAPS &amp; COASTAL STORM...</div>
+      <div class="load-sub" id="load-sub">BAKING BOUNCE-LIGHT VOLUME &amp; COASTAL STORM...</div>
     </div>
 
     <div id="title-overlay" class="hidden">
@@ -668,21 +897,35 @@
         <div class="title-badge">ROUTE 1 COASTAL FOGWAY &middot; MILEPOST 47</div>
         <h1 class="title-hero">BOOTH 9</h1>
         <p class="title-tagline">
-          12:00 AM to 5:00 AM. You work the last coastal tollbooth before the rockslide closure.
-          Inspect every driver with your overhead <strong>Thermal FLIR</strong>, <strong>Exterior Convex Mirror</strong>,
-          <strong>Plate Cam</strong>, and <strong>Floodlight</strong>. Listen closely to the intercom.
-          If something in the car isn't human, drop the steel shutter and bolt the rear door.
+          12:00 AM to 5:00 AM. Route 1 North is closed past Mile 52 for a rockslide.
+          Screen every car against the 5 Shift Rules before lifting the gate.
+          Some drivers arriving out of the fog are not human.
         </p>
+        <div class="title-loop-grid">
+          <div class="loop-step">
+            <b>1. INSPECT</b>
+            <span>Check Transit Pass <b>[Q]</b>, Plate Cam <b>[3]</b>, Thermal FLIR <b>[1]</b>, Floodlight <b>[F]</b>, Side Mirror <b>[D]</b>, &amp; Intercom <b>[E]</b>.</span>
+          </div>
+          <div class="loop-step">
+            <b>2. DECIDE</b>
+            <span>All 5 Rules clear? Open Gate <b>[G]</b>. Any mismatch, BOLO, cold body, or hidden stowaway? Deny Lane <b>[X]</b>.</span>
+          </div>
+          <div class="loop-step">
+            <b>3. SURVIVE</b>
+            <span>Denied anomalies attack. Slam Steel Shutter <b>[SPACE]</b> for front glass or bolt Rear Door <b>[TAB -&gt; L]</b>.</span>
+          </div>
+        </div>
         <div class="title-actions">
-          <button id="play-btn" class="btn-primary" disabled>BEGIN NIGHT SHIFT</button>
+          <button id="play-btn" class="btn-primary" disabled>BEGIN NIGHT SHIFT (GUIDED)</button>
+          <button id="play-direct-btn" class="btn-secondary">SKIP TRAINING</button>
           <button id="endless-btn" class="btn-secondary">ENDLESS NIGHT</button>
         </div>
       </div>
       <div class="title-footer">
-        <span><b>CLICK</b> 3D DESK HARDWARE</span>
-        <span><b>A / W / D / TAB</b> LOOK AROUND BOOTH</span>
-        <span><b>1 / 2 / 3</b> THERMAL / REAR / PLATE CAM</span>
-        <span><b>F</b> FLOODLIGHT</span>
+        <span><b>CLICK</b> 3D HARDWARE OR DOCK</span>
+        <span><b>A / W / D / TAB</b> LOOK AROUND</span>
+        <span><b>C</b> SHIFT RULES</span>
+        <span><b>1 / 2 / 3</b> FLIR / REAR / PLATE</span>
         <span><b>SPACE</b> STEEL SHUTTER</span>
       </div>
     </div>
@@ -703,13 +946,35 @@
           </div>
           <div class="meter-pill" id="pill-rear">REAR: UNLOCKED</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
+        <div style="display:flex;gap:6px;align-items:center;">
           <div class="cam-badge">
             <div class="rec-dot"></div>
             <span id="hud-cam-label">CAM-01 &middot; FLIR THERMAL</span>
           </div>
+          <button class="hud-chip-btn" id="btn-help">[H] GUIDE</button>
           <button class="hud-chip-btn" id="btn-mute">AUDIO: ON</button>
         </div>
+      </div>
+
+      <!-- Compact Live Per-Car Inspection Checklist -->
+      <div id="check-strip">
+        <span class="chk-label">CHECKS</span>
+        <span class="chk-pill" id="chk-pass">PASS</span>
+        <span class="chk-pill" id="chk-plate">PLATE</span>
+        <span class="chk-pill" id="chk-flir">FLIR</span>
+        <span class="chk-pill" id="chk-flood">FLOOD</span>
+        <span class="chk-pill" id="chk-talk">TALK</span>
+      </div>
+
+      <!-- Live Interactive Step-by-Step Guided First-Shift Tutorial Card -->
+      <div id="tutorial-card" class="hidden">
+        <div class="tut-head">
+          <span id="tut-step-label">NIGHT SHIFT TRAINING &middot; STEP 1 / 7</span>
+          <button class="tut-skip" id="tut-skip-btn">SKIP GUIDE</button>
+        </div>
+        <div class="tut-title" id="tut-title">READ TONIGHT'S 5 SHIFT RULES</div>
+        <div class="tut-body" id="tut-body"></div>
+        <div class="tut-action" id="tut-action">PRESS [C] OR CLICK RULES</div>
       </div>
 
       <div id="toast-bar"></div>
@@ -718,22 +983,22 @@
       <div class="hud-dock" id="hud-dock">
         <button class="dock-btn" data-station="left"><kbd>A</kbd>RADIO</button>
         <button class="dock-btn active" data-station="center"><kbd>W</kbd>WINDOW</button>
-        <button class="dock-btn" data-station="right"><kbd>D</kbd>CRT/MIRROR</button>
-        <button class="dock-btn" data-station="rear"><kbd>TAB</kbd>REAR DOOR</button>
+        <button class="dock-btn" data-station="right" id="dock-right"><kbd>D</kbd>CRT/MIRROR</button>
+        <button class="dock-btn" data-station="rear" id="dock-rear"><kbd>TAB</kbd>REAR DOOR</button>
         <div class="dock-sep"></div>
-        <button class="dock-btn active" data-action="cam_thermal"><kbd>1</kbd>FLIR</button>
-        <button class="dock-btn" data-action="cam_rear"><kbd>2</kbd>REAR CAM</button>
-        <button class="dock-btn" data-action="cam_approach"><kbd>3</kbd>PLATE</button>
+        <button class="dock-btn active" data-action="cam_thermal" id="dock-flir"><kbd>1</kbd>FLIR</button>
+        <button class="dock-btn" data-action="cam_rear" id="dock-cam-rear"><kbd>2</kbd>REAR CAM</button>
+        <button class="dock-btn" data-action="cam_approach" id="dock-plate"><kbd>3</kbd>PLATE</button>
         <div class="dock-sep"></div>
-        <button class="dock-btn" data-action="floodlight"><kbd>F</kbd>FLOOD</button>
-        <button class="dock-btn" data-action="intercom"><kbd>E</kbd>TALK</button>
+        <button class="dock-btn" data-action="floodlight" id="dock-flood"><kbd>F</kbd>FLOOD</button>
+        <button class="dock-btn" data-action="intercom" id="dock-talk"><kbd>E</kbd>TALK</button>
         <button class="dock-btn" data-action="pass" id="dock-pass"><kbd>Q</kbd>PASS</button>
         <button class="dock-btn" data-action="clipboard" id="dock-rules"><kbd>C</kbd>RULES</button>
         <div class="dock-sep"></div>
-        <button class="dock-btn green" data-action="approve"><kbd>G</kbd>GATE</button>
-        <button class="dock-btn red" data-action="deny"><kbd>X</kbd>DENY</button>
-        <button class="dock-btn red" data-action="shutter"><kbd>SPC</kbd>SHUTTER</button>
-        <button class="dock-btn" data-action="deadbolt"><kbd>L</kbd>BOLT</button>
+        <button class="dock-btn green" data-action="approve" id="dock-gate"><kbd>G</kbd>GATE</button>
+        <button class="dock-btn red" data-action="deny" id="dock-deny"><kbd>X</kbd>DENY</button>
+        <button class="dock-btn red" data-action="shutter" id="dock-shutter"><kbd>SPC</kbd>SHUTTER</button>
+        <button class="dock-btn" data-action="deadbolt" id="dock-bolt"><kbd>L</kbd>BOLT</button>
         <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>B</kbd>BREAKER</button>
       </div>
     </div>
@@ -761,15 +1026,48 @@
       </div>
     </div>
 
-    <!-- Shift Rules & Live BOLO Clipboard Modal -->
+    <!-- Structured Shift Rules & Live BOLO Clipboard Manual -->
     <div id="clipboard-modal" class="paper-modal hidden">
       <div class="clipboard-sheet">
         <div class="clip-title">
-          <span>BOOTH 9 NIGHT-SHIFT LOG</span>
-          <span>MILE 47</span>
+          <span>BOOTH 9 NIGHT-SHIFT PROTOCOL</span>
+          <span>MILEPOST 47</span>
         </div>
-        <ol class="clip-list" id="clip-list"></ol>
-        <button class="pass-close" id="clip-close">SET DOWN CLIPBOARD [C / ESC]</button>
+        <div class="clip-sub">
+          Inspect EVERY vehicle against all 5 directives and active CHP BOLOs. If ALL rules pass, press <strong>[G] OPEN GATE</strong>. If ANY rule fails, press <strong>[X] DENY LANE</strong> and prepare Booth defenses.
+        </div>
+        <div class="rules-stack" id="clip-list"></div>
+        <button class="pass-close" id="clip-close">SET DOWN MANUAL [C / ESC]</button>
+      </div>
+    </div>
+
+    <!-- Quick Reference Controls & Survival Guide Modal -->
+    <div id="help-modal" class="paper-modal hidden">
+      <div class="help-sheet">
+        <div class="help-title">BOOTH 9 OPERATOR QUICK REFERENCE</div>
+        <div class="help-grid">
+          <div class="help-box">
+            <h4>INSPECTION TOOLS</h4>
+            <div><b>[C] RULES</b> - Open 5 Shift Directives &amp; live CHP BOLOs</div>
+            <div><b>[Q] PASS</b> - Read driver's Transit Pass in tray</div>
+            <div><b>[3] PLATE CAM</b> - Verify real front plate on CRT</div>
+            <div><b>[1] FLIR THERMAL</b> - Yellow = alive; Blue = dead; Extra = stowaways</div>
+            <div><b>[F] FLOODLIGHT</b> - Illuminate driver &amp; backseat (cools when off)</div>
+            <div><b>[D] CRT / MIRROR</b> - Inspect Exterior Convex Mirror reflection</div>
+            <div><b>[E] INTERCOM</b> - Question driver for dispatch contradictions</div>
+          </div>
+          <div class="help-box danger">
+            <h4>DECISION &amp; BREACH SURVIVAL</h4>
+            <div><b>[G] OPEN GATE</b> - Approve valid Harbor Cove commuters</div>
+            <div><b>[X] DENY LANE</b> - Reject any vehicle violating a rule</div>
+            <div><b>[SPACE] SHUTTER</b> - Slam steel shutter when front glass is attacked</div>
+            <div><b>[2] REAR CAM</b> - Watch back alley for stalking entities</div>
+            <div><b>[TAB] -&gt; [L] BOLT</b> - Turn to rear door &amp; lock steel deadbolt</div>
+            <div><b>[TAB] -&gt; [B] BREAKER</b> - Restore booth power if breaker trips</div>
+            <div><b>NOTE:</b> Holding Shutter drains Backup Battery (recharges when open).</div>
+          </div>
+        </div>
+        <button class="pass-close" id="help-close">RETURN TO BOOTH [H / ESC]</button>
       </div>
     </div>
 

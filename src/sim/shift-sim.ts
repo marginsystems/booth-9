@@ -1,13 +1,17 @@
-import { BASE_SHIFT_RULES, SHIFT_ENCOUNTERS } from './encounters.ts';
+import { BASE_SHIFT_RULES, CORE_SHIFT_RULES, SHIFT_ENCOUNTERS } from './encounters.ts';
+import { VEHICLE_STOP_X } from './vehicle-layout.ts';
 import type {
   BreachPhase,
   CameraStation,
+  CarInspectionChecks,
   CarPhase,
   CrtChannel,
   EncounterSpec,
   GameMode,
+  ShiftRuleEntry,
   ShiftStats,
   SimEvent,
+  TutorialStepId,
 } from './types.ts';
 
 export class ShiftSim {
@@ -15,18 +19,34 @@ export class ShiftSim {
   endless = false;
   elapsed = 0;
 
+  // Interactive First-Shift Guided Tutorial state
+  tutorialEnabled = false;
+  tutorialStep: TutorialStepId = 'complete';
+  private tutorialSawRulesOpen = false;
+  private tutorialSawPassOpen = false;
+
   // Encounter progression
   encounterIndex = -1;
   currentEncounter: EncounterSpec | null = null;
   nextCarDelay = 0;
   encounterTimer = 0;
   activeRules: string[] = [...BASE_SHIFT_RULES];
+  structuredRules: ShiftRuleEntry[] = [...CORE_SHIFT_RULES];
+  unreadBoloCount = 0;
   askedIntercom = false;
   thermalSpottedThisCar = false;
   floodRevealedThisCar = false;
   decisionMade: 'none' | 'approved' | 'denied' = 'none';
+  checks: CarInspectionChecks = {
+    pass: false,
+    plate: false,
+    thermal: false,
+    flood: false,
+    intercom: false,
+    mirror: false,
+  };
 
-  // Vehicle motion along highway X axis (approaches from +X -> stops at 0.35 -> exits -X)
+  // Vehicle motion along highway X axis (approaches from +X -> stops at vehicle stopX -> exits -X)
   carPhase: CarPhase = 'idle';
   carX = 36.0;
   carSpeed = 0;
@@ -58,6 +78,7 @@ export class ShiftSim {
   passInTray = false;
   passInspected = false;
   clipboardOpen = false;
+  helpOpen = false;
 
   // Atmosphere & cinematic horror dynamics
   dread = 0; // 0..1 continuous terror/heartbeat intensity
@@ -86,19 +107,28 @@ export class ShiftSim {
 
   private eventQueue: SimEvent[] = [];
 
-  startShift(endless = false): void {
+  startShift(endless = false, guidedTutorial = false): void {
     this.mode = 'playing';
     this.endless = endless;
     this.elapsed = 0;
+
+    this.tutorialEnabled = !endless && guidedTutorial;
+    this.tutorialStep = this.tutorialEnabled ? 'open_rules' : 'complete';
+    this.tutorialSawRulesOpen = false;
+    this.tutorialSawPassOpen = false;
+
     this.encounterIndex = -1;
     this.currentEncounter = null;
     this.nextCarDelay = 4.2;
     this.encounterTimer = 0;
     this.activeRules = [...BASE_SHIFT_RULES];
+    this.structuredRules = [...CORE_SHIFT_RULES];
+    this.unreadBoloCount = 0;
     this.askedIntercom = false;
     this.thermalSpottedThisCar = false;
     this.floodRevealedThisCar = false;
     this.decisionMade = 'none';
+    this.resetCarChecks();
 
     this.carPhase = 'idle';
     this.carX = 36.0;
@@ -129,6 +159,7 @@ export class ShiftSim {
     this.passInTray = false;
     this.passInspected = false;
     this.clipboardOpen = false;
+    this.helpOpen = false;
 
     this.dread = 0.08;
     this.scareIntensity = 0;
@@ -153,12 +184,39 @@ export class ShiftSim {
       anomaliesSpottedFlood: 0,
     };
 
-    // Play opening dispatch shift briefing immediately!
     const intro = SHIFT_ENCOUNTERS[0].preDispatch;
     if (intro) {
       this.emit({ type: 'sfx', id: 'radio_squelch' });
       this.emit({ type: 'dispatch_voice', id: intro.audio, text: intro.subtitle, speaker: 'DISPATCH' });
       this.setSubtitle(intro.subtitle, 10.5);
+    }
+  }
+
+  private resetCarChecks(): void {
+    this.checks = {
+      pass: false,
+      plate: false,
+      thermal: false,
+      flood: false,
+      intercom: false,
+      mirror: false,
+    };
+  }
+
+  skipTutorial(): void {
+    if (!this.tutorialEnabled && this.tutorialStep === 'complete') return;
+    this.tutorialEnabled = false;
+    this.tutorialStep = 'complete';
+    this.emit({ type: 'toast', text: 'TRAINING SKIPPED - OPEN RULES [C] OR GUIDE [H] ANYTIME' });
+  }
+
+  toggleHelp(force?: boolean): void {
+    if (this.mode !== 'playing') return;
+    const want = force !== undefined ? force : !this.helpOpen;
+    this.helpOpen = want;
+    if (want) {
+      this.passInspected = false;
+      this.clipboardOpen = false;
     }
   }
 
@@ -176,6 +234,11 @@ export class ShiftSim {
   setSubtitle(text: string, duration = 6.5): void {
     this.subtitleText = text;
     this.subtitleTimer = duration;
+  }
+
+  getCurrentStopX(): number {
+    if (!this.currentEncounter) return 0.28;
+    return VEHICLE_STOP_X[this.currentEncounter.vehicle];
   }
 
   getClockDisplay(): string {
@@ -197,21 +260,41 @@ export class ShiftSim {
         this.clipboardOpen = false;
       }
     }
+    if (next === 'right' && this.carPhase === 'stopped') {
+      this.checks.mirror = true;
+      if (this.tutorialEnabled && this.tutorialStep === 'check_flood_mirror' && this.checks.flood) {
+        this.tutorialStep = 'ask_intercom';
+      }
+    }
   }
 
   setCrtChannel(ch: CrtChannel): void {
     if (this.mode !== 'playing') return;
-    if (this.crtChannel !== ch) {
-      this.crtChannel = ch;
+    const changed = this.crtChannel !== ch;
+    this.crtChannel = ch;
+    if (changed) {
       this.emit({ type: 'sfx', id: 'switch_click' });
-      this.checkThermalDiscovery();
+    }
+    if (this.carPhase === 'stopped' && !this.breakerTripped) {
+      if (ch === 'approach') this.checks.plate = true;
+      if (ch === 'thermal') this.checks.thermal = true;
+    }
+    this.checkThermalDiscovery();
+
+    // Advance guided tutorial steps when player tries Plate Cam (3) then Thermal FLIR (1)
+    if (this.tutorialEnabled) {
+      if (this.tutorialStep === 'check_plate' && ch === 'approach') {
+        this.tutorialStep = 'check_thermal';
+      } else if (this.tutorialStep === 'check_thermal' && ch === 'thermal') {
+        this.tutorialStep = 'check_flood_mirror';
+      }
     }
   }
 
   toggleFloodlight(force?: boolean): void {
     if (this.mode !== 'playing') return;
     if (this.breakerTripped) {
-      this.emit({ type: 'toast', text: 'POWER OFFLINE - RESET BREAKER ON REAR RIGHT WALL (TAB)' });
+      this.emit({ type: 'toast', text: 'POWER OFFLINE - RESET BREAKER ON REAR RIGHT WALL (TAB -> B)' });
       this.emit({ type: 'sfx', id: 'switch_click' });
       return;
     }
@@ -225,7 +308,11 @@ export class ShiftSim {
       this.floodlightOn = want;
       this.emit({ type: 'sfx', id: want ? 'floodlight_clunk' : 'switch_click' });
       if (want) {
+        if (this.carPhase === 'stopped') this.checks.flood = true;
         this.checkFloodlightDiscovery();
+        if (this.tutorialEnabled && this.tutorialStep === 'check_flood_mirror' && this.checks.mirror) {
+          this.tutorialStep = 'ask_intercom';
+        }
       }
     }
   }
@@ -277,14 +364,21 @@ export class ShiftSim {
   togglePassInspect(force?: boolean): void {
     if (this.mode !== 'playing') return;
     if (!this.passInTray) {
-      this.emit({ type: 'toast', text: 'NO TRANSIT PASS IN TRAY' });
+      this.emit({ type: 'toast', text: 'WAIT FOR VEHICLE TO STOP - NO PASS IN TRAY YET' });
       return;
     }
     const want = force !== undefined ? force : !this.passInspected;
     this.passInspected = want;
     if (want) {
       this.clipboardOpen = false;
+      this.helpOpen = false;
+      this.checks.pass = true;
       this.emit({ type: 'sfx', id: 'switch_click' });
+      if (this.tutorialEnabled && this.tutorialStep === 'check_pass') {
+        this.tutorialSawPassOpen = true;
+      }
+    } else if (this.tutorialEnabled && this.tutorialStep === 'check_pass' && this.tutorialSawPassOpen) {
+      this.tutorialStep = 'check_plate';
     }
   }
 
@@ -294,7 +388,14 @@ export class ShiftSim {
     this.clipboardOpen = want;
     if (want) {
       this.passInspected = false;
+      this.helpOpen = false;
+      this.unreadBoloCount = 0;
       this.emit({ type: 'sfx', id: 'switch_click' });
+      if (this.tutorialEnabled && this.tutorialStep === 'open_rules') {
+        this.tutorialSawRulesOpen = true;
+      }
+    } else if (this.tutorialEnabled && this.tutorialStep === 'open_rules' && this.tutorialSawRulesOpen) {
+      this.tutorialStep = 'check_pass';
     }
   }
 
@@ -307,6 +408,7 @@ export class ShiftSim {
       return;
     }
     this.askedIntercom = true;
+    this.checks.intercom = true;
     const distorted = enc.anomaly === 'final_mimic' || enc.anomaly === 'cold_impostor_cop';
     this.emit({
       type: 'driver_voice',
@@ -318,6 +420,9 @@ export class ShiftSim {
     this.setSubtitle(enc.askSubtitle, 7.5);
     if (enc.isAnomaly) {
       this.dread = Math.min(1, this.dread + 0.14);
+    }
+    if (this.tutorialEnabled && this.tutorialStep === 'ask_intercom') {
+      this.tutorialStep = 'make_decision';
     }
   }
 
@@ -340,19 +445,25 @@ export class ShiftSim {
     this.emit({ type: 'sfx', id: 'gate_lift' });
     this.emit({ type: 'sfx', id: 'car_depart_wet' });
 
+    if (this.tutorialEnabled && this.encounterIndex === 0) {
+      this.tutorialEnabled = false;
+      this.tutorialStep = 'complete';
+    }
+
     if (!enc.isAnomaly) {
       this.stats.correctApprovals++;
       this.dread = Math.max(0.08, this.dread - 0.12);
-      this.emit({ type: 'toast', text: `LANE CLEARED - ${enc.driverName.toUpperCase()} APPROVED` });
+      this.emit({ type: 'toast', text: `LANE CLEARED - ${enc.driverName.toUpperCase()} PASSED ALL 5 RULES` });
     } else {
       this.stats.anomaliesMissed++;
       this.dread = Math.min(1.0, this.dread + 0.42);
       this.cameraShake = Math.max(this.cameraShake, 0.35);
       this.emit({ type: 'horror_sting' });
+      const ruleHit = enc.violatedRules[0] ?? 'ANOMALY CLEARED';
+      this.emit({ type: 'toast', text: `VIOLATION: ${ruleHit.toUpperCase()}` });
       this.emit({ type: 'dispatch_voice', id: 'disp_breach_warn', text: 'DISPATCH: "Booth 9! Our sensor shows you just cleared an unregistered vehicle! Lock your back door right now!"', speaker: 'DISPATCH' });
       this.setSubtitle('DISPATCH: "Booth 9! You just let an anomaly past the gate! Lock your back door!"', 6.5);
       if (this.stats.anomaliesMissed >= 2 || enc.anomaly === 'final_mimic') {
-        // Letting 2 anomalies past (or letting the Final Mimic past) brings it straight back for Booth 9!
         this.pendingFinalRetribution = true;
       }
     }
@@ -370,12 +481,17 @@ export class ShiftSim {
     this.stats.vehiclesProcessed++;
     this.emit({ type: 'sfx', id: 'switch_click' });
 
+    if (this.tutorialEnabled && this.encounterIndex === 0) {
+      this.tutorialEnabled = false;
+      this.tutorialStep = 'complete';
+    }
+
     if (!enc.isAnomaly) {
       this.stats.civiliansDenied++;
       this.carPhase = 'reversing_out';
       this.carSpeed = 0;
       this.emit({ type: 'sfx', id: 'car_depart_wet' });
-      this.emit({ type: 'toast', text: `CITATION: TURNED AWAY VALID RESIDENT (${enc.driverName.toUpperCase()})` });
+      this.emit({ type: 'toast', text: `CITATION: ${enc.driverName.toUpperCase()} PASSED ALL 5 RULES (VALID RESIDENT)` });
     } else {
       this.stats.correctDenials++;
       if (enc.breachBehavior === 'none') {
@@ -392,6 +508,7 @@ export class ShiftSim {
   private checkThermalDiscovery(): void {
     const enc = this.currentEncounter;
     if (!enc || this.carPhase !== 'stopped' || this.crtChannel !== 'thermal' || this.breakerTripped) return;
+    this.checks.thermal = true;
     if (enc.isAnomaly && !this.thermalSpottedThisCar) {
       this.thermalSpottedThisCar = true;
       this.stats.anomaliesSpottedThermal++;
@@ -406,6 +523,7 @@ export class ShiftSim {
   private checkFloodlightDiscovery(): void {
     const enc = this.currentEncounter;
     if (!enc || this.carPhase !== 'stopped' || !this.floodlightOn || this.breakerTripped) return;
+    this.checks.flood = true;
     if (enc.floodlightReveal && !this.floodRevealedThisCar) {
       this.floodRevealedThisCar = true;
       this.stats.anomaliesSpottedFlood++;
@@ -413,7 +531,7 @@ export class ShiftSim {
       this.cameraShake = Math.max(this.cameraShake, 0.32);
       this.emit({ type: 'horror_sting' });
       if (enc.anomaly === 'backseat_stowaways') {
-        this.emit({ type: 'toast', text: 'SOMETHING IS IN THE BACKSEAT - DENY & SLAM SHUTTER!' });
+        this.emit({ type: 'toast', text: 'RULE 3 & 4 VIOLATION: STOWAWAYS IN BACKSEAT - DENY [X] & SLAM SHUTTER [SPACE]!' });
       }
     }
   }
@@ -426,26 +544,25 @@ export class ShiftSim {
 
     if (enc.breachBehavior === 'front_lunge') {
       this.breachPhase = 'scratching_front';
-      this.breachTimer = 3.0;
+      this.breachTimer = 3.2;
       this.emit({ type: 'breach_start', text: 'front' });
       this.emit({ type: 'sfx', id: 'glass_scratch' });
-      this.emit({ type: 'toast', text: 'IT IS AT THE GLASS - SLAM THE STEEL SHUTTER (SPACE)!' });
+      this.emit({ type: 'toast', text: 'FRONT BREACH! SLAM THE STEEL SHUTTER [SPACE] NOW!' });
     } else if (enc.breachBehavior === 'rear_stalk') {
       this.carLightsOn = false;
       this.breachPhase = 'exiting_car';
-      this.breachTimer = 2.4;
+      this.breachTimer = 2.6;
       this.emit({ type: 'breach_start', text: 'rear' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-      this.emit({ type: 'toast', text: 'CAR DOOR OPENED - CHECK CAM 2 & LOCK REAR DEADBOLT (TAB)!' });
+      this.emit({ type: 'toast', text: 'REAR BREACH! CHECK CAM-02 [2] & LOCK REAR DEADBOLT [TAB -> L]!' });
     } else if (enc.breachBehavior === 'dual_siege') {
-      // Climactic 4:47 AM siege: trips breaker -> stalks rear door -> then lunges at front window!
       this.tripBreaker();
       this.breachPhase = 'exiting_car';
-      this.breachTimer = 2.6;
+      this.breachTimer = 2.8;
       this.breachStage = 1;
       this.emit({ type: 'breach_start', text: 'dual' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-      this.emit({ type: 'toast', text: 'POWER OUT! LOCK REAR DOOR (TAB) & PREPARE SHUTTER (SPACE)!' });
+      this.emit({ type: 'toast', text: 'DUAL SIEGE! LOCK REAR DOOR [TAB -> L] THEN PREPARE SHUTTER [SPACE]!' });
     }
   }
 
@@ -469,6 +586,7 @@ export class ShiftSim {
     this.deathDetail = detail;
     this.passInspected = false;
     this.clipboardOpen = false;
+    this.helpOpen = false;
     this.emit({ type: 'jumpscare', text: origin });
     this.emit({ type: 'sfx', id: 'breach_jumpscare' });
   }
@@ -493,6 +611,7 @@ export class ShiftSim {
     this.gateOpen = false;
     this.passInTray = false;
     this.passInspected = false;
+    this.resetCarChecks();
 
     this.carPhase = 'approaching';
     this.carX = 34.0;
@@ -502,6 +621,7 @@ export class ShiftSim {
     // Dramatic mid-shift breaker trip right before Car 6 (03:09 AM Witching Hour!)
     if (spec.id === 'c6_bolo_van' && this.breakerTripsCount === 0) {
       this.tripBreaker();
+      this.emit({ type: 'toast', text: 'POWER OUT! TURN AROUND [TAB] & RESET FUSE BREAKER [B]!' });
     }
 
     if (spec.preDispatch && spec.id !== 'c1_clara') {
@@ -516,6 +636,14 @@ export class ShiftSim {
       if (spec.preDispatch.ruleAdd && !this.activeRules.includes(spec.preDispatch.ruleAdd)) {
         this.activeRules.push(spec.preDispatch.ruleAdd);
       }
+      if (
+        spec.preDispatch.boloEntry &&
+        !this.structuredRules.some((r) => r.id === spec.preDispatch!.boloEntry!.id)
+      ) {
+        this.structuredRules.push(spec.preDispatch.boloEntry);
+        this.unreadBoloCount++;
+        this.emit({ type: 'toast', text: `NEW DISPATCH BOLO LOGGED - OPEN RULES [C]` });
+      }
     }
 
     this.emit({ type: 'sfx', id: 'car_approach_wet' });
@@ -525,7 +653,6 @@ export class ShiftSim {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.elapsed += dt;
 
-    // Decay transient cinema effects
     this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
     this.lightning = Math.max(0, this.lightning - dt * 2.8);
     this.denyLampTimer = Math.max(0, this.denyLampTimer - dt);
@@ -534,7 +661,6 @@ export class ShiftSim {
       if (this.subtitleTimer === 0) this.subtitleText = '';
     }
 
-    // Coastal storm lightning cadence
     this.nextLightningTimer -= dt;
     if (this.nextLightningTimer <= 0) {
       this.nextLightningTimer = 19 + ((Math.sin(this.elapsed * 3.7) * 0.5 + 0.5) * 16);
@@ -555,7 +681,6 @@ export class ShiftSim {
     }
 
     if (this.mode !== 'playing') {
-      // Keep gentle fluorescent buzz alive on title screen
       this.fluorFlicker = 0.92 + 0.08 * Math.sin(this.elapsed * 29.0);
       return;
     }
@@ -596,7 +721,7 @@ export class ShiftSim {
       this.backupBattery = Math.min(100, this.backupBattery + dt * 4.8);
     }
 
-    // Fluorescent light flicker reacts strongly to nearby anomalies & breaches!
+    // Fluorescent light flicker reacts strongly to nearby anomalies & breaches
     if (this.breakerTripped) {
       this.fluorFlicker = 0.0;
     } else {
@@ -611,7 +736,6 @@ export class ShiftSim {
       }
     }
 
-    // Dread baseline
     const targetDread =
       this.breachPhase !== 'none'
         ? 0.92
@@ -622,13 +746,11 @@ export class ShiftSim {
             : 0.10;
     this.dread += (targetDread - this.dread) * Math.min(1, dt * 1.4);
 
-    // Handle active breach sequence FIRST
     if (this.breachPhase !== 'none') {
       this.stepBreach(dt);
       return;
     }
 
-    // Handle car arrival / wait / departure
     if (this.carPhase === 'idle') {
       if (this.pendingFinalRetribution) {
         this.pendingFinalRetribution = false;
@@ -637,7 +759,7 @@ export class ShiftSim {
         this.prowlerProgress = 0.2;
         this.emit({ type: 'breach_start', text: 'rear' });
         this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-        this.emit({ type: 'toast', text: 'IT CAME BACK FOR BOOTH 9 - CHECK CAM 2 & LOCK REAR DOOR!' });
+        this.emit({ type: 'toast', text: 'IT CAME BACK FOR BOOTH 9 - CHECK CAM-02 [2] & LOCK REAR DOOR [TAB -> L]!' });
         return;
       }
       this.nextCarDelay -= dt;
@@ -645,14 +767,12 @@ export class ShiftSim {
         this.spawnNextEncounter();
       }
     } else if (this.carPhase === 'approaching') {
-      const stopX = 0.35;
+      const stopX = this.getCurrentStopX();
       const dist = this.carX - stopX;
-      // Smooth realistic braking curve into Booth 9
       const desiredSpeed = Math.max(1.1, Math.min(11.0, dist * 0.85));
       this.carSpeed += (desiredSpeed - this.carSpeed) * Math.min(1, dt * 4.0);
       this.carX -= this.carSpeed * dt;
-      // Final Mimic flips blinding headlights ON at the last moment!
-      if (this.currentEncounter?.anomaly === 'final_mimic' && this.carX < 5.5 && !this.carLightsOn) {
+      if (this.currentEncounter?.anomaly === 'final_mimic' && this.carX < stopX + 5.2 && !this.carLightsOn) {
         this.carLightsOn = true;
         this.cameraShake = Math.max(this.cameraShake, 0.25);
         this.emit({ type: 'horror_sting' });
@@ -672,6 +792,9 @@ export class ShiftSim {
           distorted: enc.anomaly === 'final_mimic',
         });
         this.setSubtitle(enc.greetSubtitle, 7.5);
+        if (this.station === 'right') {
+          this.checks.mirror = true;
+        }
         this.checkThermalDiscovery();
         this.checkFloodlightDiscovery();
       }
@@ -679,11 +802,9 @@ export class ShiftSim {
       const enc = this.currentEncounter;
       if (enc) {
         this.encounterTimer += dt;
-        // Check ongoing thermal/flood discoveries
         this.checkThermalDiscovery();
         this.checkFloodlightDiscovery();
 
-        // Aggressive anomalies lose patience if player stalls too long!
         if (enc.isAnomaly && enc.breachBehavior !== 'none' && this.encounterTimer >= enc.patienceSec) {
           this.decisionMade = 'denied';
           this.passInTray = false;
@@ -721,7 +842,7 @@ export class ShiftSim {
         this.breachPhase = 'stalking_rear';
         this.breachTimer = 4.6;
         this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK CAM 2 & LOCK REAR DEADBOLT!' });
+        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK CAM-02 [2] & LOCK REAR DEADBOLT [TAB -> L]!' });
       }
     } else if (this.breachPhase === 'stalking_rear') {
       this.prowlerProgress = Math.min(1.0, this.prowlerProgress + dt * 0.18);
@@ -744,18 +865,16 @@ export class ShiftSim {
           );
           return;
         }
-        // Rear deadbolt HELD!
         this.cameraShake = Math.max(this.cameraShake, 0.65);
         this.stats.breachesSurvived++;
         this.emit({ type: 'breach_blocked', text: 'rear' });
         this.emit({ type: 'sfx', id: 'door_pound_steel' });
         if (this.breachStage === 1) {
-          // Dual siege stage 2 -> circles straight to the front service glass!
           this.breachStage = 2;
           this.breachPhase = 'scratching_front';
           this.breachTimer = 3.2;
           this.emit({ type: 'sfx', id: 'glass_scratch' });
-          this.emit({ type: 'toast', text: 'REAR DOOR HELD! IT IS MOVING TO THE FRONT WINDOW - SLAM SHUTTER (SPACE)!' });
+          this.emit({ type: 'toast', text: 'REAR DOOR HELD! IT IS MOVING TO THE FRONT WINDOW - SLAM SHUTTER [SPACE]!' });
         } else {
           this.breachPhase = 'retreating';
           this.breachTimer = 2.6;
@@ -783,7 +902,6 @@ export class ShiftSim {
           );
           return;
         }
-        // Steel shutter HELD!
         this.cameraShake = Math.max(this.cameraShake, 0.75);
         this.stats.breachesSurvived++;
         this.emit({ type: 'breach_blocked', text: 'front' });

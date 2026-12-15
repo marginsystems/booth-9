@@ -49,6 +49,7 @@ export interface BoothHardwareSystem {
       mirrorAnomalyActive: boolean;
       cabinFocusY: number;
       driverWindowLocalZ: number;
+      driverLocalX: number;
     },
   ) => void;
   update: (params: {
@@ -708,7 +709,7 @@ export function createBoothHardware(
     renderLiveFeeds(
       renderer,
       mainScene,
-      { channel, breakerTripped, time, carX, carVisible, clockLabel, mirrorAnomalyActive, cabinFocusY, driverWindowLocalZ },
+      { channel, breakerTripped, time, carX, carVisible, clockLabel, mirrorAnomalyActive, cabinFocusY, driverWindowLocalZ, driverLocalX },
     ) {
       frameTicker++;
       crtScreenMat.uniforms.uTime.value = time;
@@ -717,10 +718,11 @@ export function createBoothHardware(
       mirrorShaderMat.uniforms.uTime.value = time;
       redrawCrtHud(channel, clockLabel, breakerTripped, Math.floor(time * 2) % 2 === 0);
 
-      // Aim Floodlight & Mirror dynamically at the stopped vehicle's actual driver cabin window!
-      // Remember car rotates -PI/2 around Y -> local +Z points along -X!
+      // Aim Floodlight & Mirror dynamically at the US LEFT driver cabin window (+driverLocalX -> Booth 9 side)!
+      // Remember car rotates -PI/2 around Y -> local +Z points along -X, local +X points along +Z!
       const driverWorldX = carX - driverWindowLocalZ;
-      floodTarget.position.set(THREE.MathUtils.clamp(driverWorldX, -1.2, 0.8), cabinFocusY, manifest.anchors.laneZ);
+      const driverWorldZ = manifest.anchors.laneZ + driverLocalX;
+      floodTarget.position.set(THREE.MathUtils.clamp(driverWorldX, -1.2, 1.0), cabinFocusY, driverWorldZ - 0.12);
       floodCone.lookAt(floodTarget.position);
       floodCone.rotateX(Math.PI / 2);
 
@@ -735,13 +737,14 @@ export function createBoothHardware(
           mainScene.fog = null;
           const lookX = carVisible ? THREE.MathUtils.clamp(carX, -6, 8) : 0.35;
           thermalCam.position.set(lookX + 0.25, 4.15, manifest.anchors.laneZ + 0.95);
-          thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.10);
+          thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.05);
           renderer.render(mainScene, thermalCam);
         } else if (channel === 'rear') {
           renderer.render(mainScene, rearCam);
         } else {
-          const plateLookX = carVisible ? THREE.MathUtils.clamp(carX - 2.1, -3.0, 14.0) : 4.0;
-          approachCam.lookAt(plateLookX, 0.56, manifest.anchors.laneZ);
+          const plateLookX = carVisible ? THREE.MathUtils.clamp(carX - 2.45, -2.8, 14.0) : 4.0;
+          approachCam.position.set(Math.min(-3.65, plateLookX - 1.55), 0.58, manifest.anchors.laneZ + 0.12);
+          approachCam.lookAt(plateLookX, 0.48, manifest.anchors.laneZ);
           renderer.render(mainScene, approachCam);
         }
         mainScene.background = prevBg;
@@ -749,12 +752,12 @@ export function createBoothHardware(
       }
 
       if (frameTicker % 2 === 1) {
-        // Position mirrorCam just outside driver window angle so tall vans never block their own cab view!
-        mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.28), mz);
+        // Position mirrorCam right outside the front-right booth corner looking straight into the US left driver window!
+        mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.22), mz);
         mirrorCam.lookAt(
-          carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.6, 1.4) : 0.25,
-          cabinFocusY - 0.05,
-          manifest.anchors.laneZ + 0.08,
+          carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.4, 1.4) : 0.25,
+          cabinFocusY,
+          driverWorldZ,
         );
         mirrorCam.layers.disableAll();
         mirrorCam.layers.enable(LAYER_MAIN);
@@ -816,9 +819,9 @@ export function createBoothHardware(
         emergencyDomeMat.color.setRGB(0.22, 0.04, 0.03);
       }
 
-      // Exterior Floodlight intensity & volumetric beam cone (dramatic without blowing out white cars!)
-      floodSpot.intensity = floodlightOn && !breakerTripped ? 14.5 : 0.0;
-      floodConeMat.opacity = floodlightOn && !breakerTripped ? 0.042 : 0.0;
+      // Exterior Floodlight intensity & volumetric beam cone (crisp dramatic contrast without white-paint glare!)
+      floodSpot.intensity = floodlightOn && !breakerTripped ? 7.4 : 0.0;
+      floodConeMat.opacity = floodlightOn && !breakerTripped ? 0.036 : 0.0;
 
       // Floodlight physical heat gauge bar
       heatBarMesh.scale.x = Math.max(0.05, floodHeat);

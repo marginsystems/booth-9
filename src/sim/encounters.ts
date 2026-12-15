@@ -1,12 +1,51 @@
-import type { EncounterSpec } from './types.ts';
+import type { EncounterSpec, ShiftRuleEntry } from './types.ts';
 
-export const BASE_SHIFT_RULES: string[] = [
-  'Route 1 North CLOSED past Mile 52 (rockslide). Only Harbor Cove local passes & active emergency units permitted.',
-  'Cross-check actual License Plate (Cam 3 / Front) against the driver Transit Pass.',
-  'Use Thermal Cam (Cam 1) to verify passenger count and living body temperature.',
-  'Blast Floodlight (F) only when needed to inspect dark cabins - bulb overheats quickly.',
-  'If an anomaly threatens the booth: SLAM SHUTTER (Space) for front glass, LOCK DEADBOLT on rear door (Tab).',
+export const CORE_SHIFT_RULES: ShiftRuleEntry[] = [
+  {
+    id: 'rule_pass',
+    code: 'RULE 1',
+    title: 'ROUTE & PASS VALIDITY',
+    toolHint: '[Q] TRANSIT PASS',
+    passRule: 'Destination MUST be Harbor Cove (Mile 49) or an active Dispatch-verified emergency unit. Permit must NOT be EXPIRED or ILLEGIBLE.',
+    denyRule: 'Route 1 North is CLOSED past Mile 52 (rockslide). DENY expired, void, illegible, or northbound Mile 52+ passes.',
+  },
+  {
+    id: 'rule_plate',
+    code: 'RULE 2',
+    title: 'LICENSE PLATE & BOLO MATCH',
+    toolHint: '[3] CAM-03 PLATE + [Q] PASS',
+    passRule: 'Physical front license plate on CAM-03 MUST match the plate printed on the Transit Pass and be clear of active CHP BOLOs.',
+    denyRule: 'DENY mismatched plates, missing plates (NO-PLATE), or any vehicle matching a live Dispatch BOLO bulletin.',
+  },
+  {
+    id: 'rule_thermal',
+    code: 'RULE 3',
+    title: 'THERMAL FLIR OCCUPANCY & BODY HEAT',
+    toolHint: '[1] CAM-01 FLIR THERMAL',
+    passRule: 'Living humans glow warm ORANGE/YELLOW (~37C). Total warm signatures must match the driver\'s stated passengers (cold coolers/ice chests in truck beds are normal).',
+    denyRule: 'DENY freezing BLUE/DARK drivers (0C-15C corpses/mimics) or undeclared SCORCHING WHITE-HOT figures hidden in the backseat or cargo bay.',
+  },
+  {
+    id: 'rule_visual',
+    code: 'RULE 4',
+    title: 'CABIN VISUAL & CONVEX MIRROR',
+    toolHint: '[F] FLOODLIGHT + [D] SIDE MIRROR',
+    passRule: 'Flash the Floodlight briefly to inspect the driver and backseat. The round Exterior Convex Mirror outside your right window must reflect a normal driver.',
+    denyRule: 'DENY if the mirror shows an EMPTY DRIVER SEAT, a TWISTED NECK, or a LOOMING ENTITY behind the driver, or if figures hide behind the headrests.',
+  },
+  {
+    id: 'rule_breach',
+    code: 'RULE 5',
+    title: 'INTERCOM & BREACH PROTOCOL',
+    toolHint: '[E] INTERCOM · [SPACE] SHUTTER · [TAB]+[L] BOLT',
+    passRule: 'Question the driver on Intercom to confirm their story matches Dispatch and their pass. Approve safe commuters with [G] OPEN GATE.',
+    denyRule: 'After pressing [X] DENY on an anomaly: slam [SPACE] STEEL SHUTTER if it lunges at the front glass; watch [2] CAM-02 & lock [TAB] -> [L] REAR DEADBOLT if it stalks behind Booth 9. Reset [B] BREAKER if power trips.',
+  },
 ];
+
+export const BASE_SHIFT_RULES: string[] = CORE_SHIFT_RULES.map(
+  (r) => `${r.code} (${r.title}): ${r.passRule}`,
+);
 
 export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
   {
@@ -19,12 +58,20 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Clara Reyes',
     driverType: 'normal',
+    driverCast: {
+      cast: 'woman',
+      hair: 'ponytail01',
+      shirtHex: 0x266c75,
+      skinHex: 0xeac4a8,
+      hairHex: 0x2a1f1a,
+    },
     anomaly: 'none',
     isAnomaly: false,
+    violatedRules: [],
     mirrorAnomaly: 'none',
     floodlightReveal: false,
     breachBehavior: 'none',
-    patienceSec: 95,
+    patienceSec: 120,
     preDispatch: {
       audio: 'disp_intro',
       subtitle:
@@ -37,7 +84,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'CLARA REYES: "Just me, yeah. Coffee went cold an hour ago. Can you lift the gate? I am barely keeping my eyes open."',
     thermalTargets: [
-      { x: -0.38, y: 0.96, z: 0.12, heat: 0.92, scale: [0.38, 0.65, 0.36], kind: 'human' },
+      { x: 0.38, y: 0.90, z: 0.06, heat: 0.92, scale: [0.38, 0.62, 0.36], kind: 'human' },
     ],
     pass: {
       holderName: 'CLARA M. REYES',
@@ -49,7 +96,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       passType: 'RESIDENT PASS',
       photoTint: '#5a736e',
     },
-    debriefReason: 'Clara Reyes was an exhausted local nurse with a valid Harbor Cove pass, matching plate 7TR-418, and 1 normal warm thermal signature.',
+    debriefReason: 'Clara Reyes was an exhausted local nurse who passed ALL 5 RULES: valid Harbor Cove pass, matching plate 7TR-418, 1 normal warm thermal signature, and clean mirror reflection.',
   },
   {
     id: 'c2_dale',
@@ -61,8 +108,16 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Dale Mercer',
     driverType: 'normal',
+    driverCast: {
+      cast: 'man',
+      hair: 'short01',
+      shirtHex: 0x4b5842,
+      skinHex: 0xd9ae90,
+      hairHex: 0x6b6058,
+    },
     anomaly: 'none',
     isAnomaly: false,
+    violatedRules: [],
     mirrorAnomaly: 'none',
     floodlightReveal: false,
     breachBehavior: 'none',
@@ -74,8 +129,8 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'DALE MERCER: "What, the bed? Just sixty pounds of crushed ice and halibut. Cold as hell back there, nothing else. Let me roll through."',
     thermalTargets: [
-      { x: -0.36, y: 0.98, z: 0.25, heat: 0.93, scale: [0.42, 0.68, 0.38], kind: 'human' },
-      { x: 0.0, y: 0.85, z: -1.35, heat: 0.14, scale: [0.95, 0.52, 0.78], kind: 'icebox' },
+      { x: 0.36, y: 0.92, z: 0.22, heat: 0.93, scale: [0.42, 0.64, 0.38], kind: 'human' },
+      { x: 0.0, y: 0.80, z: -1.35, heat: 0.14, scale: [0.95, 0.50, 0.78], kind: 'icebox' },
     ],
     pass: {
       holderName: 'DALE E. MERCER',
@@ -87,7 +142,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       passType: 'COMMERCIAL',
       photoTint: '#6a5d48',
     },
-    debriefReason: 'Dale Mercer was a legitimate Harbor Cove commercial fisherman. The cold thermal block in his truck bed was simply his ice chest of fish.',
+    debriefReason: 'Dale Mercer was a legitimate Harbor Cove fisherman. Under Rule 3, his warm human signature matched his story and the cold block in the truck bed was his disclosed ice chest of halibut.',
   },
   {
     id: 'c3_maya_stowaway',
@@ -99,12 +154,20 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Maya Lin',
     driverType: 'normal',
+    driverCast: {
+      cast: 'woman',
+      hair: 'braid01',
+      shirtHex: 0x6c2f3b,
+      skinHex: 0xf1d1b8,
+      hairHex: 0x1a1718,
+    },
     anomaly: 'backseat_stowaways',
     isAnomaly: true,
+    violatedRules: ['RULE 3 (THERMAL): 3 undeclared scorching figures in backseat', 'RULE 4 (VISUAL/MIRROR): Clawed figures behind headrests & looming mirror shadow'],
     mirrorAnomaly: 'looming_shadow',
     floodlightReveal: true,
     breachBehavior: 'front_lunge',
-    patienceSec: 52,
+    patienceSec: 58,
     greetAudio: 'c3_greet',
     greetSubtitle:
       'MAYA LIN: "Hi... please, just take my pass and open the gate. I am just going to Harbor Cove. Please hurry."',
@@ -112,11 +175,11 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'MAYA LIN: "No! Nobody is in the back! It is just me... please do not shine that light in here, just open the gate!"',
     thermalTargets: [
-      { x: -0.38, y: 0.95, z: 0.16, heat: 0.94, scale: [0.36, 0.62, 0.34], kind: 'human' },
+      { x: 0.38, y: 0.90, z: 0.08, heat: 0.94, scale: [0.36, 0.60, 0.34], kind: 'human' },
       // THREE scorching anomalous backseat figures packed behind the headrests!
-      { x: -0.44, y: 0.92, z: -0.78, heat: 1.0, scale: [0.34, 0.68, 0.36], kind: 'crawler' },
-      { x: 0.02, y: 0.98, z: -0.70, heat: 1.0, scale: [0.36, 0.74, 0.36], kind: 'crawler' },
-      { x: 0.45, y: 0.90, z: -0.82, heat: 0.99, scale: [0.34, 0.66, 0.36], kind: 'crawler' },
+      { x: 0.40, y: 0.88, z: -0.82, heat: 1.0, scale: [0.34, 0.64, 0.36], kind: 'crawler' },
+      { x: 0.0, y: 0.94, z: -0.76, heat: 1.0, scale: [0.36, 0.68, 0.36], kind: 'crawler' },
+      { x: -0.40, y: 0.88, z: -0.84, heat: 0.99, scale: [0.34, 0.64, 0.36], kind: 'crawler' },
     ],
     pass: {
       holderName: 'MAYA S. LIN',
@@ -129,7 +192,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       photoTint: '#634c54',
       anomalyNote: 'PASS VALID - INSPECT BACKSEAT ON THERMAL / FLOODLIGHT!',
     },
-    debriefReason: 'Maya insisted she was alone, yet Thermal Cam 1 revealed THREE scorching crouched figures packed behind her headrests (and Floodlight exposed clawed hands gripping her seat).',
+    debriefReason: 'VIOLATED RULE 3 & RULE 4: Maya swore she was alone, yet Thermal Cam 1 revealed THREE scorching crouched figures behind her headrests and Floodlight exposed clawed stowaways in her backseat.',
   },
   {
     id: 'c4_lou_taxi',
@@ -141,8 +204,17 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Lou Bianchi',
     driverType: 'normal',
+    driverCast: {
+      cast: 'man',
+      hair: 'short04',
+      shirtHex: 0x9b7946,
+      skinHex: 0xdfba9c,
+      hairHex: 0x3b2d24,
+      hasSleepingPassenger: true,
+    },
     anomaly: 'none',
     isAnomaly: false,
+    violatedRules: [],
     mirrorAnomaly: 'none',
     floodlightReveal: false,
     breachBehavior: 'none',
@@ -154,8 +226,8 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'LOU BIANCHI: "Yeah, two of us total. Poor guy missed the last ferry. Plate is clean, pass is valid, wave us on whenever you are ready."',
     thermalTargets: [
-      { x: -0.40, y: 1.04, z: 0.22, heat: 0.92, scale: [0.40, 0.66, 0.38], kind: 'human' },
-      { x: 0.34, y: 0.98, z: -0.72, heat: 0.89, scale: [0.38, 0.58, 0.38], kind: 'human' },
+      { x: 0.42, y: 1.18, z: 0.16, heat: 0.92, scale: [0.40, 0.64, 0.38], kind: 'human' },
+      { x: -0.34, y: 1.12, z: -0.78, heat: 0.89, scale: [0.38, 0.56, 0.38], kind: 'human' },
     ],
     pass: {
       holderName: 'LOUIS BIANCHI',
@@ -167,7 +239,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       passType: 'COMMERCIAL',
       photoTint: '#6f6544',
     },
-    debriefReason: 'Lou Bianchi was a genuine cab driver who openly disclosed his sleeping fare (matching 2 normal warm signatures on Thermal Cam 1).',
+    debriefReason: 'Lou Bianchi passed ALL 5 RULES: valid Harbor Cove commercial pass, matching plate TXI-604, and 2 normal warm thermal signatures matching his openly disclosed sleeping passenger.',
   },
   {
     id: 'c5_cold_cop',
@@ -179,17 +251,39 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: true,
     driverName: '"Officer Miller"',
     driverType: 'mimic',
+    driverCast: {
+      cast: 'man',
+      hair: 'short02',
+      shirtHex: 0x162436,
+      skinHex: 0x9aa6ab,
+      hairHex: 0x1d1f22,
+      corruptedEyes: true,
+    },
     anomaly: 'cold_impostor_cop',
     isAnomaly: true,
+    violatedRules: [
+      'BOLO 02:20 AM: ZERO county patrol units assigned to Route 1 tonight',
+      'RULE 1 & 2: Illegible pass, northbound CLOSED destination & plate mismatch (COP-009 vs COP-911)',
+      'RULE 3 & 4: Freezing corpse-cold thermal signature & snapped 90-degree neck in Convex Mirror',
+    ],
     mirrorAnomaly: 'neck_tilt',
     floodlightReveal: true,
     breachBehavior: 'rear_stalk',
-    patienceSec: 46,
+    patienceSec: 52,
     preDispatch: {
       audio: 'disp_bolo_cop',
       subtitle:
         'DISPATCH: "Booth 9, be advised: NO patrol units are assigned to Route 1 tonight. Every county cruiser is down in Port Haven. Repeat, zero police units on the coastal highway."',
       ruleAdd: 'BOLO 02:20 AM - ZERO county police units are assigned to Route 1 tonight!',
+      boloEntry: {
+        id: 'bolo_cop',
+        code: 'BOLO 02:20',
+        title: 'NO POLICE UNITS ON ROUTE 1',
+        toolHint: 'DISPATCH ALERT',
+        passRule: 'All county patrol cruisers are stationed in Port Haven.',
+        denyRule: 'DENY IMMEDIATELY any police cruiser claiming patrol duty on Route 1. Prepare Rear Deadbolt [TAB]+[L].',
+        isBolo: true,
+      },
     },
     greetAudio: 'c5_greet',
     greetSubtitle:
@@ -198,8 +292,8 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       '"OFFICER MILLER": "Do not look in the side mirror, Booth Nine. Just raise the gate. Open the door, Booth Nine."',
     thermalTargets: [
-      // DEAD COLD ZERO-HEAT ENTITY IN DRIVER SEAT!
-      { x: -0.38, y: 0.98, z: 0.14, heat: 0.06, scale: [0.42, 0.78, 0.40], kind: 'human' },
+      // DEAD COLD ZERO-HEAT ENTITY IN US LEFT DRIVER SEAT!
+      { x: 0.38, y: 0.92, z: 0.08, heat: 0.06, scale: [0.42, 0.72, 0.40], kind: 'human' },
     ],
     pass: {
       holderName: 'OFC. MILLER [NO FIRST]',
@@ -212,7 +306,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       photoTint: '#1b2025',
       anomalyNote: 'DISPATCH CONFIRMED ZERO COPS ON ROUTE 1 + PLATE MISMATCH!',
     },
-    debriefReason: 'Dispatch confirmed zero police units on Route 1, its plate (COP-009) mismatched the badge (COP-911), Thermal Cam 1 showed an ice-cold corpse temperature, and its neck was bent 90 degrees in the mirror.',
+    debriefReason: 'VIOLATED BOLO + RULES 1, 2, 3 & 4: Dispatch confirmed zero police units on Route 1, plate COP-009 mismatched COP-911, Thermal Cam 1 showed an ice-cold driver, and the Convex Mirror exposed a creature with a snapped neck.',
   },
   {
     id: 'c6_bolo_van',
@@ -224,17 +318,38 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Unidentified Driver',
     driverType: 'mimic',
+    driverCast: {
+      cast: 'doctor',
+      hair: 'none',
+      shirtHex: 0x1b242c,
+      skinHex: 0xc2b8ac,
+      hairHex: 0x22201e,
+    },
     anomaly: 'bolo_white_van',
     isAnomaly: true,
+    violatedRules: [
+      'BOLO 03:05 AM: Abandoned White \'92 Cargo Van (plate prefix 4KX)',
+      'RULE 3 (THERMAL): Ice-cold driver & massive folded scorching heat mass in cargo bay',
+      'RULE 4 (MIRROR): Driver seat appears completely EMPTY in Exterior Convex Mirror',
+    ],
     mirrorAnomaly: 'empty_seat',
     floodlightReveal: true,
     breachBehavior: 'front_lunge',
-    patienceSec: 44,
+    patienceSec: 50,
     preDispatch: {
       audio: 'disp_bolo_van',
       subtitle:
         'DISPATCH: "All stations, BOLO update. A white \'92 cargo van, plate prefix 4KX, was found abandoned near Lighthouse Point two hours ago. Keys were still on the dash. Nobody should be driving that van."',
       ruleAdd: 'BOLO 03:05 AM - White \'92 Cargo Van (plate prefix 4KX) was reported ABANDONED. DENY IMMEDIATELY.',
+      boloEntry: {
+        id: 'bolo_van',
+        code: 'BOLO 03:05',
+        title: 'ABANDONED WHITE VAN (4KX)',
+        toolHint: '[3] CAM-03 PLATE',
+        passRule: 'White \'92 Cargo Van (plate prefix 4KX) was found abandoned at Lighthouse Point.',
+        denyRule: 'DENY IMMEDIATELY if plate starts with 4KX. Prepare [SPACE] Steel Shutter!',
+        isBolo: true,
+      },
     },
     greetAudio: 'c6_greet',
     greetSubtitle:
@@ -243,9 +358,9 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'VAN DRIVER: "Abandoned? Oh, no, no... I found it warming up by the lighthouse. And my passenger in the back does not like waiting."',
     thermalTargets: [
-      { x: -0.44, y: 1.24, z: 0.72, heat: 0.12, scale: [0.40, 0.70, 0.38], kind: 'human' },
+      { x: 0.46, y: 1.32, z: 1.16, heat: 0.10, scale: [0.40, 0.68, 0.38], kind: 'human' },
       // Towering folded scorching mass filling the cargo bay!
-      { x: 0.05, y: 1.18, z: -0.92, heat: 1.0, scale: [1.18, 1.15, 1.55], kind: 'mass' },
+      { x: 0.0, y: 1.18, z: -0.82, heat: 1.0, scale: [1.18, 1.12, 1.50], kind: 'mass' },
     ],
     pass: {
       holderName: 'M. LIGHTHOUSE',
@@ -258,7 +373,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       photoTint: '#363b3c',
       anomalyNote: 'MATCHES BOLO ABANDONED PLATE 4KX + EMPTY SEAT IN CONVEX MIRROR!',
     },
-    debriefReason: 'White cargo van 4KX-809 matched the Lighthouse Point BOLO, the convex mirror showed an empty driver seat, and Thermal Cam 1 showed a massive folded heat signature filling the cargo bay.',
+    debriefReason: 'VIOLATED BOLO 03:05 + RULES 3 & 4: White cargo van 4KX-809 matched the abandoned Lighthouse Point BOLO, the Convex Mirror showed an empty driver seat, and Thermal Cam 1 revealed a massive scorching entity in the cargo bay.',
   },
   {
     id: 'c7_ambulance',
@@ -270,12 +385,25 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: '"Med-4"',
     driverType: 'mimic',
+    driverCast: {
+      cast: 'man',
+      hair: 'short01',
+      shirtHex: 0x263842,
+      skinHex: 0x909ca2,
+      hairHex: 0x262628,
+      corruptedEyes: true,
+    },
     anomaly: 'dead_ambulance',
     isAnomaly: true,
+    violatedRules: [
+      'RULE 1 (PASS): Permit EXPIRED in 04/1989 (VOID) & heading north past closed Mile 52',
+      'RULE 3 (THERMAL): Freezing driver & cold bodies alongside a scorching mass in the rear bay',
+      'RULE 4 (MIRROR): Looming Hollow entity behind driver in Convex Mirror',
+    ],
     mirrorAnomaly: 'looming_shadow',
     floodlightReveal: true,
     breachBehavior: 'rear_stalk',
-    patienceSec: 42,
+    patienceSec: 48,
     greetAudio: 'c7_greet',
     greetSubtitle:
       '"MED-4": "Med Four, priority transfer! Siren shorted out in the storm. Open the lane right now, we are losing him!"',
@@ -283,10 +411,9 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       '"MED-4": "Why are you looking at the thermal screen? They are supposed to be cold... open the glass, let us warm up inside."',
     thermalTargets: [
-      { x: -0.46, y: 1.28, z: 0.76, heat: 0.08, scale: [0.42, 0.74, 0.40], kind: 'human' },
-      // Five ice-cold bodies lined up in the ambulance bay + one scorching crawling mass!
-      { x: -0.45, y: 1.05, z: -0.55, heat: 0.07, scale: [0.35, 0.35, 1.1], kind: 'icebox' },
+      { x: 0.46, y: 1.34, z: 1.18, heat: 0.08, scale: [0.42, 0.70, 0.40], kind: 'human' },
       { x: 0.45, y: 1.05, z: -0.55, heat: 0.07, scale: [0.35, 0.35, 1.1], kind: 'icebox' },
+      { x: -0.45, y: 1.05, z: -0.55, heat: 0.07, scale: [0.35, 0.35, 1.1], kind: 'icebox' },
       { x: 0.0, y: 1.48, z: -1.15, heat: 1.0, scale: [0.65, 0.85, 0.95], kind: 'mass' },
     ],
     pass: {
@@ -300,7 +427,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       photoTint: '#442b2b',
       anomalyNote: 'PASS EXPIRED 1989 + DEAD-COLD CREW ON THERMAL CAM!',
     },
-    debriefReason: 'The Med-4 pass expired in 1989, the siren/lights were dead, and Thermal Cam 1 revealed cold silhouettes alongside a massive scorching mass inside the rear cabin.',
+    debriefReason: 'VIOLATED RULES 1, 3 & 4: Med-4 presented a pass expired in 1989 with dead emergency lights, and Thermal Cam 1 exposed an ice-cold driver plus a scorching crawling mass in the rear bay.',
   },
   {
     id: 'c8_toby_fleeing',
@@ -312,8 +439,16 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'Toby Park',
     driverType: 'normal',
+    driverCast: {
+      cast: 'man',
+      hair: 'short02',
+      shirtHex: 0x3c5c7e,
+      skinHex: 0xf4d8c0,
+      hairHex: 0x3a2a1e,
+    },
     anomaly: 'none',
     isAnomaly: false,
+    violatedRules: [],
     mirrorAnomaly: 'none',
     floodlightReveal: false,
     breachBehavior: 'none',
@@ -325,7 +460,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'TOBY PARK: "I swear I am alone! Check the camera, check my pass, my hands are shaking so bad, please just let me past!"',
     thermalTargets: [
-      { x: -0.35, y: 0.92, z: 0.14, heat: 0.96, scale: [0.36, 0.60, 0.34], kind: 'human' },
+      { x: 0.36, y: 0.88, z: 0.04, heat: 0.96, scale: [0.36, 0.58, 0.34], kind: 'human' },
     ],
     pass: {
       holderName: 'TOBY J. PARK',
@@ -337,7 +472,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       passType: 'RESIDENT PASS',
       photoTint: '#4d6070',
     },
-    debriefReason: 'Toby Park was a terrified but genuinely human Harbor Cove local with a valid pass, matching plate 5LV-227, and 1 warm signature.',
+    debriefReason: 'Toby Park passed ALL 5 RULES: terrified but genuinely human Harbor Cove resident with a valid pass, matching plate 5LV-227, and 1 warm signature.',
   },
   {
     id: 'c9_final_mimic',
@@ -349,12 +484,25 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     hasEmergencyLights: false,
     driverName: 'BOOTH 9',
     driverType: 'mimic',
+    driverCast: {
+      cast: 'doctor',
+      hair: 'none',
+      shirtHex: 0x101317,
+      skinHex: 0x869094,
+      hairHex: 0x101010,
+      corruptedEyes: true,
+    },
     anomaly: 'final_mimic',
     isAnomaly: true,
+    violatedRules: [
+      'RULE 1 & 2: Blacked-out vehicle, NO LICENSE PLATE, illegible pass reading "OPEN THE DOOR"',
+      'RULE 3 & 4: Freezing driver + scorching hidden entities & snapped neck in Convex Mirror',
+      'RULE 5: DUAL SIEGE - Lock Rear Deadbolt [TAB]+[L], then slam Steel Shutter [SPACE]!',
+    ],
     mirrorAnomaly: 'neck_tilt',
     floodlightReveal: true,
     breachBehavior: 'dual_siege',
-    patienceSec: 36,
+    patienceSec: 40,
     greetAudio: 'c9_greet',
     greetSubtitle:
       'INTERCOM [DISTORTED]: "Booth Nine... copy? Route One is closed. We are already past the gate. Step outside into the rain."',
@@ -362,9 +510,9 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     askSubtitle:
       'INTERCOM [DISTORTED]: "Your shutter will not hold forever. Check Cam Two. We are right behind the glass."',
     thermalTargets: [
-      { x: -0.38, y: 0.98, z: 0.14, heat: 0.04, scale: [0.46, 0.85, 0.44], kind: 'crawler' },
-      { x: 0.36, y: 0.96, z: 0.12, heat: 1.0, scale: [0.42, 0.78, 0.40], kind: 'crawler' },
-      { x: 0.0, y: 1.02, z: -0.76, heat: 1.0, scale: [0.85, 0.88, 0.65], kind: 'mass' },
+      { x: 0.38, y: 0.90, z: 0.08, heat: 0.04, scale: [0.42, 0.72, 0.40], kind: 'crawler' },
+      { x: -0.36, y: 0.90, z: 0.08, heat: 1.0, scale: [0.40, 0.68, 0.38], kind: 'crawler' },
+      { x: 0.0, y: 0.94, z: -0.78, heat: 1.0, scale: [0.85, 0.80, 0.65], kind: 'mass' },
     ],
     pass: {
       holderName: 'YOU',
@@ -377,6 +525,6 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
       photoTint: '#111111',
       anomalyNote: 'NO HEADLIGHTS - NO PLATE - PREPARE SHUTTER & REAR DEADBOLT!',
     },
-    debriefReason: 'The Final Visitor arrived blacked out with no plate, mimicking Dispatch. Survive its dual front-window and rear-door siege until 5:00 AM!',
+    debriefReason: 'VIOLATED ALL 5 RULES: The Final Visitor arrived blacked out with NO-PLATE and mimicked Dispatch. Deny it, bolt the rear door, and drop the steel shutter to survive until 05:00 AM!',
   },
 ];

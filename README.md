@@ -12,9 +12,9 @@
 | --- | --- |
 | ![Thermal stowaways](docs/thermal-stowaways.jpg) | ![Shutter slam](docs/shutter-breach.jpg) |
 
-| Live CAM-03 License Plate Inspection | Live CAM-02 Rear Alley Night Vision |
+| White Cargo Van Inspection (Doctor Visitor & Mirror Anomaly) | Live CAM-02 Rear Alley Night Vision |
 | --- | --- |
-| ![Plate cam](docs/plate-cam.jpg) | ![Rear CCTV prowler](docs/rear-cctv.jpg) |
+| ![White cargo van inspection](docs/plate-cam.jpg) | ![Rear CCTV prowler](docs/rear-cctv.jpg) |
 
 ## Premise
 
@@ -24,7 +24,9 @@ Most drivers are exhausted locals heading into Harbor Cove. Some are not.
 
 ## Core Systems & Rendering
 
-- **Blender 4.4 Cycles Metal GPU Baked GI:** Dual 2048x2048 HDR WebP multi-bounce lightmaps (`lm_booth_int.webp`, `lm_booth_ext.webp`), a 360-degree Cycles indoor reflection probe (`env_booth.hdr`), Poly Haven CC0 photogrammetry desk props, and a custom AgX filmic post-processing pipeline locked at **60 FPS** in WebGL2.
+- **Blender 4.4 Cycles Metal GPU Baked GI + Real-Time Bounce Light:** Dual 2048x2048 HDR WebP multi-bounce lightmaps (`lm_booth_int.webp`, `lm_booth_ext.webp`), a 360-degree Cycles reflection probe (`env_booth.hdr`), Poly Haven CC0 desk props, and **`@marginsystems/bounce-light`** (baked 2.5D paged irradiance and directional probe volume with 3D AABB occlusion and automatic floor/wall bounce patches lighting moving vehicles, clearcoat paint, wet asphalt, and characters at locked **60 FPS** in WebGL2).
+- **Interactive Guided Tutorial & 5 Structured Shift Rules:** First-time players get a live 7-step in-booth walkthrough on Vehicle #1 covering the structured 5-Rule Shift Protocol (`C`), Transit Pass (`Q`), Plate Cam (`3`), FLIR Thermal (`1`), Floodlight (`F`) & Side Mirror (`D`), Intercom (`E`), and Breach Defense (`Space` / `Tab -> L`), with a live per-car inspection checklist and 1-click Skip Guide option.
+- **High-Fidelity Rigged Characters & US Left-Hand Drive:** Every vehicle approaches on the US left driver side directly beside Booth 9's service window with roof-safe seated MakeHuman drivers (`Driving_Loop`, CC0 1.0), weathered trenchcoat visitors (`The Doctor/Torturer`, CC BY 4.0), and animated `The Hollow Walker` entities (CC BY 4.0) for backseat stowaways, mirror anomalies, rear alley prowlers, front-window breaches, and jumpscares.
 - **Custom GLSL Wet Coastal Storm:** Vertically streaked rain-on-glass shader catching approaching headlights, sodium-vapor canopy glow, and red/blue emergency strobes; wet rain-ripple asphalt reflections; volumetric falling rain streaks; and rolling coastal lightning.
 - **Real GPU Multi-Camera CRT & Convex Mirror:**
   - **`1` CAM-01 (FLIR Thermal):** Overhead canopy thermal camera rendering live Ironbow heat signatures - catching **3 white-hot stowaways** crammed behind headrests or **dead-cold impostors** with zero body heat.
@@ -45,7 +47,8 @@ Click directly on any physical 3D switch, CRT button, Transit Pass, clipboard, d
 | `F` | Toggle Exterior Overhead Floodlight |
 | `E` | Push-to-Talk Intercom (question driver) |
 | `Q` | Inspect Driver Transit Pass in Pass-Through Tray |
-| `C` | Read Night-Shift Rules & Live Dispatch BOLO Clipboard |
+| `C` | Read Structured 5-Rule Night-Shift Protocol & Live Dispatch BOLO Clipboard |
+| `H` | Open Operator Quick Reference & Breach Survival Guide |
 | `G` | Approve & Lift Hydraulic Gate |
 | `X` | Deny & Flash Stop Sign |
 | `Space` | Slam / Release Emergency Steel Shutter |

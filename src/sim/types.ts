@@ -20,8 +20,51 @@ export type AnomalyKind =
   | 'dead_ambulance'       // Expired 1989 pass + 5 ice-cold bodies + massive moving heat mass + breaches
   | 'final_mimic';         // Headlights off, no plate, mimics Booth 9 dispatch, multi-angle siege!
 
+export type DriverCastKind = 'woman' | 'man' | 'doctor';
+
+export interface DriverCastProfile {
+  cast: DriverCastKind;
+  hair: 'short01' | 'short02' | 'short03' | 'short04' | 'ponytail01' | 'braid01' | 'none';
+  shirtHex: number;
+  skinHex: number;
+  hairHex: number;
+  /** Pale/hollow corrupted facial eyes for uncanny mimics */
+  corruptedEyes?: boolean;
+  /** Mounts a visible sleeping human passenger in the rear right seat (e.g. Lou's taxi fare) */
+  hasSleepingPassenger?: boolean;
+}
+
+export interface ShiftRuleEntry {
+  id: string;
+  code: string;
+  title: string;
+  toolHint: string;
+  passRule: string;
+  denyRule: string;
+  isBolo?: boolean;
+}
+
+export type TutorialStepId =
+  | 'open_rules'
+  | 'check_pass'
+  | 'check_plate'
+  | 'check_thermal'
+  | 'check_flood_mirror'
+  | 'ask_intercom'
+  | 'make_decision'
+  | 'complete';
+
+export interface CarInspectionChecks {
+  pass: boolean;
+  plate: boolean;
+  thermal: boolean;
+  flood: boolean;
+  intercom: boolean;
+  mirror: boolean;
+}
+
 export interface ThermalTargetSpec {
-  /** Local car offset (x = right/left across car width, y = height, z = front/back along car length) */
+  /** Local car offset (+x = US LEFT DRIVER SIDE next to Booth 9, y = height, +z = front bumper) */
   x: number;
   y: number;
   z: number;
@@ -45,7 +88,7 @@ export interface TransitPassData {
 
 export interface EncounterSpec {
   id: string;
-  hourLabel: string;          // e.g. '12:12 AM'
+  hourLabel: string;          // e.g. '12:14 AM'
   vehicle: VehicleModelId;
   paintHex: number;
   actualPlate: string;        // Rendered physically on the car's front & rear plates
@@ -53,8 +96,12 @@ export interface EncounterSpec {
   hasEmergencyLights: boolean;
   driverName: string;
   driverType: 'normal' | 'mimic';
+  /** High-fidelity rigged character appearance inside the US left driver seat */
+  driverCast: DriverCastProfile;
   anomaly: AnomalyKind;
   isAnomaly: boolean;
+  /** Which numbered Booth 9 rules this vehicle violates (empty for safe commuters) */
+  violatedRules: string[];
   /** Whether the exterior convex mirror shows something impossible (empty seat / twisted neck / staring figure) */
   mirrorAnomaly: 'none' | 'empty_seat' | 'neck_tilt' | 'looming_shadow';
   /** Whether floodlight causes a visible backseat/cab horror reveal & shock sting */
@@ -68,6 +115,7 @@ export interface EncounterSpec {
     audio: string;
     subtitle: string;
     ruleAdd?: string;
+    boloEntry?: ShiftRuleEntry;
   };
   /** Spoken intercom greeting when car stops at window */
   greetAudio: string;
