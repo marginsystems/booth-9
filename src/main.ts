@@ -145,6 +145,7 @@ async function boot(): Promise<void> {
 
   let curYaw = STATION_ANGLES.center.yaw;
   let curPitch = STATION_ANGLES.center.pitch;
+  let curEyeZ = eyeZ;
   let pointerNdcX = 0;
   let pointerNdcY = 0;
   let clientMouseX = window.innerWidth * 0.5;
@@ -558,18 +559,22 @@ async function boot(): Promise<void> {
       loadedEncounterId = sim.currentEncounter.id;
     }
 
-    // Smooth shortest-angle yaw interpolation + gentle mouse parallax (ZERO dizzy roll!)
+    // Smooth shortest-angle yaw interpolation + desk-steady cursor parallax + Rear panoramic step-forward!
     if (!stagedCameraOverride) {
       const st = STATION_ANGLES[sim.station];
       let targetYaw = st.yaw;
       let targetPitch = st.pitch;
+      const targetEyeZ = sim.station === 'rear' ? -0.18 : eyeZ;
+      curEyeZ += (targetEyeZ - curEyeZ) * Math.min(1, dt * 7.5);
+
       if (sim.mode === 'title') {
         targetYaw = Math.sin(sim.elapsed * 0.22) * 0.14;
         targetPitch = -0.14 + Math.sin(sim.elapsed * 0.35) * 0.025;
       } else if (sim.mode === 'playing') {
-        // Subtle head follow so the desk & window feel alive without shifting buttons out from under cursor!
-        targetYaw -= pointerNdcX * 0.14;
-        targetPitch += pointerNdcY * 0.08;
+        // Gently damp camera parallax when cursor is hovering over lower physical desk switches!
+        const deskSteady = pointerNdcY < -0.15 ? 0.30 : 1.0;
+        targetYaw -= pointerNdcX * 0.08 * deskSteady;
+        targetPitch += pointerNdcY * 0.045 * deskSteady;
       }
 
       let dy = targetYaw - curYaw;
@@ -582,7 +587,7 @@ async function boot(): Promise<void> {
       const shakeY = sim.cameraShake > 0.01 ? (Math.random() - 0.5) * 0.045 * sim.cameraShake : 0;
       const breathY = Math.sin(sim.elapsed * (1.7 + sim.dread * 2.5)) * 0.004;
 
-      camera.position.set(eyeX + shakeX, eyeY + breathY + shakeY, eyeZ);
+      camera.position.set(eyeX + shakeX, eyeY + breathY + shakeY, curEyeZ);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(curPitch + shakeY * 0.8, curYaw + shakeX * 0.8, 0.0);
     }
@@ -618,6 +623,7 @@ async function boot(): Promise<void> {
     const vehState = vehicles.update({
       time: sim.elapsed,
       carX: sim.carX,
+      carPhase: sim.carPhase,
       carVisible,
       carLightsOn: sim.carLightsOn,
       floodlightOn: sim.floodlightOn && !sim.breakerTripped,
@@ -676,6 +682,8 @@ async function boot(): Promise<void> {
       passInTray: sim.passInTray,
       rearDeadboltLocked: sim.rearDeadboltLocked,
       breakerTripped: sim.breakerTripped,
+      breachActive: sim.breachPhase !== 'none' && sim.breachPhase !== 'retreating',
+      boloCount: Math.max(0, sim.activeRules.length - 5),
       fluorFlicker: sim.fluorFlicker,
       dispatchActive: dispatchVoiceActiveTimer > 0,
       hoveredAction,
@@ -690,6 +698,8 @@ async function boot(): Promise<void> {
       carVisible,
       clockLabel: sim.getClockDisplay(),
       mirrorAnomalyActive: (sim.currentEncounter?.mirrorAnomaly ?? 'none') !== 'none' && carVisible,
+      cabinFocusY: vehicles.getCabinFocusY(),
+      driverWindowLocalZ: vehicles.getDriverWindowLocalZ(),
     });
 
     // Update WebAudio atmosphere & HUD

@@ -356,39 +356,44 @@
       /* Bottom Compact Action Dock */
       .hud-dock {
         position: absolute;
-        bottom: 14px;
+        bottom: 12px;
         left: 50%;
         transform: translateX(-50%);
         display: flex;
         flex-wrap: nowrap;
         align-items: center;
-        gap: 6px;
-        padding: 7px 10px;
-        background: rgba(7, 10, 12, 0.84);
+        gap: 4px;
+        padding: 6px 8px;
+        background: rgba(7, 10, 12, 0.86);
         border: 1px solid var(--border);
         backdrop-filter: blur(6px);
         pointer-events: auto;
-        max-width: 96vw;
+        max-width: 98vw;
         overflow-x: auto;
       }
       .dock-sep {
         width: 1px;
-        height: 22px;
+        height: 20px;
         background: rgba(255, 255, 255, 0.14);
         margin: 0 2px;
       }
       .dock-btn {
         cursor: pointer;
-        padding: 6px 10px;
+        padding: 5px 8px;
         background: rgba(20, 26, 30, 0.85);
         border: 1px solid rgba(214, 224, 220, 0.18);
         color: #d6e0dc;
         font-family: inherit;
-        font-size: 10.5px;
+        font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.06em;
         white-space: nowrap;
         transition: background 0.12s ease, border-color 0.12s ease;
+      }
+      .dock-btn.pulse-amber {
+        border-color: var(--amber);
+        color: var(--amber);
+        box-shadow: 0 0 10px rgba(245, 166, 66, 0.35);
       }
       .dock-btn:hover {
         border-color: var(--amber);
@@ -686,6 +691,7 @@
       <div class="hud-top">
         <div class="status-strip">
           <div class="clock-readout" id="hud-clock">12:00 AM</div>
+          <div class="meter-pill" id="hud-veh">VEH 0/9</div>
           <div class="meter-pill">
             <span>BAT</span>
             <div class="mini-bar"><div id="bar-bat"></div></div>
@@ -721,14 +727,14 @@
         <div class="dock-sep"></div>
         <button class="dock-btn" data-action="floodlight"><kbd>F</kbd>FLOOD</button>
         <button class="dock-btn" data-action="intercom"><kbd>E</kbd>TALK</button>
-        <button class="dock-btn" data-action="pass"><kbd>Q</kbd>PASS</button>
-        <button class="dock-btn" data-action="clipboard"><kbd>C</kbd>RULES</button>
+        <button class="dock-btn" data-action="pass" id="dock-pass"><kbd>Q</kbd>PASS</button>
+        <button class="dock-btn" data-action="clipboard" id="dock-rules"><kbd>C</kbd>RULES</button>
         <div class="dock-sep"></div>
-        <button class="dock-btn green" data-action="approve"><kbd>G</kbd>OPEN GATE</button>
+        <button class="dock-btn green" data-action="approve"><kbd>G</kbd>GATE</button>
         <button class="dock-btn red" data-action="deny"><kbd>X</kbd>DENY</button>
-        <button class="dock-btn red" data-action="shutter"><kbd>SPACE</kbd>SHUTTER</button>
+        <button class="dock-btn red" data-action="shutter"><kbd>SPC</kbd>SHUTTER</button>
         <button class="dock-btn" data-action="deadbolt"><kbd>L</kbd>BOLT</button>
-        <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>B</kbd>RESET POWER</button>
+        <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>B</kbd>BREAKER</button>
       </div>
     </div>
 

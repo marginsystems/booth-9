@@ -218,7 +218,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     id: 'c6_bolo_van',
     hourLabel: '03:09 AM',
     vehicle: 'van',
-    paintHex: 0xc8c7be,
+    paintHex: 0x9b998e,
     actualPlate: '4KX-809',
     hasHeadlights: true,
     hasEmergencyLights: false,

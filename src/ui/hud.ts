@@ -19,6 +19,7 @@ export class BoothHud {
 
   private readonly hudEl = document.getElementById('hud')!;
   private readonly clockEl = document.getElementById('hud-clock')!;
+  private readonly vehEl = document.getElementById('hud-veh')!;
   private readonly barBat = document.getElementById('bar-bat')!;
   private readonly txtBat = document.getElementById('txt-bat')!;
   private readonly barHeat = document.getElementById('bar-heat')!;
@@ -28,6 +29,8 @@ export class BoothHud {
   private readonly toastEl = document.getElementById('toast-bar')!;
   private readonly subEl = document.getElementById('subtitle-box')!;
   private readonly hoverTip = document.getElementById('hover-tip')!;
+  private readonly dockPass = document.getElementById('dock-pass')!;
+  private readonly dockRules = document.getElementById('dock-rules')!;
   private readonly dockBreaker = document.getElementById('dock-breaker')!;
 
   private readonly passModal = document.getElementById('pass-modal')!;
@@ -110,8 +113,12 @@ export class BoothHud {
       return;
     }
     this.hoverTip.innerHTML = `<b>[${hotkey}]</b> ${label}`;
-    this.hoverTip.style.left = `${x}px`;
-    this.hoverTip.style.top = `${y}px`;
+    const tipW = this.hoverTip.offsetWidth || 220;
+    const tipH = this.hoverTip.offsetHeight || 28;
+    const clampedX = Math.max(12, Math.min(x, window.innerWidth - tipW - 26));
+    const clampedY = Math.max(36, Math.min(y, window.innerHeight - tipH - 54));
+    this.hoverTip.style.left = `${clampedX}px`;
+    this.hoverTip.style.top = `${clampedY}px`;
     this.hoverTip.classList.add('visible');
   }
 
@@ -165,6 +172,8 @@ export class BoothHud {
 
     // Status meters
     this.clockEl.textContent = sim.getClockDisplay();
+    const curNum = Math.max(0, sim.encounterIndex + 1);
+    this.vehEl.textContent = sim.endless ? `VEH #${curNum}` : `VEH ${Math.min(9, curNum)}/9`;
     const bat = Math.round(sim.backupBattery);
     this.txtBat.textContent = `${bat}%`;
     this.barBat.style.width = `${bat}%`;
@@ -187,6 +196,8 @@ export class BoothHud {
 
     this.dockBreaker.style.display = sim.breakerTripped ? '' : 'none';
     this.dockBreaker.classList.toggle('danger-pulse', sim.breakerTripped);
+    this.dockPass.classList.toggle('pulse-amber', sim.passInTray && !sim.passInspected);
+    this.dockRules.classList.toggle('pulse-amber', sim.activeRules.length > 5 && !sim.clipboardOpen);
 
     // Subtitle display
     if (sim.subtitleText) {

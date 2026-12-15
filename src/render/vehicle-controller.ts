@@ -185,9 +185,12 @@ export interface VehicleSystem {
   jumpscareGroup: THREE.Group;
   loadEncounter: (enc: EncounterSpec) => void;
   clearEncounter: () => void;
+  getCabinFocusY: () => number;
+  getDriverWindowLocalZ: () => number;
   update: (params: {
     time: number;
     carX: number;
+    carPhase: 'idle' | 'approaching' | 'stopped' | 'departing_forward' | 'reversing_out';
     carVisible: boolean;
     carLightsOn: boolean;
     floodlightOn: boolean;
@@ -304,11 +307,14 @@ export async function createVehicleSystem(
   const headGlowGeo = new THREE.PlaneGeometry(0.38, 0.21);
   const headGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 3.2, 2.3), side: THREE.DoubleSide });
   const tailGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.16, 0.10), side: THREE.DoubleSide });
+  const revGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 2.9, 2.5), side: THREE.DoubleSide });
   const headGlowL = new THREE.Mesh(headGlowGeo, headGlowMat);
   const headGlowR = new THREE.Mesh(headGlowGeo, headGlowMat);
   const tailGlowL = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), tailGlowMat);
   const tailGlowR = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), tailGlowMat);
-  carRoot.add(beamConeL, beamConeR, headGlowL, headGlowR, tailGlowL, tailGlowR);
+  const revGlowL = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.10), revGlowMat);
+  const revGlowR = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.10), revGlowMat);
+  carRoot.add(beamConeL, beamConeR, headGlowL, headGlowR, tailGlowL, tailGlowR, revGlowL, revGlowR);
 
   // Emergency Lightbar Flashing PointLights (Police / Ambulance)
   const emergRedLight = new THREE.PointLight(0xff1814, 0, 12, 1.6);
@@ -411,6 +417,8 @@ export async function createVehicleSystem(
     headGlowR.position.set(hx, hy, hz + 0.04);
     tailGlowL.position.set(-tx, ty, tz - 0.04);
     tailGlowR.position.set(tx, ty, tz - 0.04);
+    revGlowL.position.set(-tx * 0.72, ty - 0.02, tz - 0.045);
+    revGlowR.position.set(tx * 0.72, ty - 0.02, tz - 0.045);
 
     if (spec.hasLightbar && spec.lightbarY && spec.lightbarZ !== undefined) {
       emergRedLight.position.set(-0.34, spec.lightbarY + 0.14, spec.lightbarZ);
@@ -551,9 +559,18 @@ export async function createVehicleSystem(
     jumpscareGroup,
     loadEncounter,
     clearEncounter,
+    getCabinFocusY() {
+      const spec = activeEncounter ? VEHICLE_SPECS[activeEncounter.vehicle] : VEHICLE_SPECS.sedan;
+      return spec.seatY + 0.62;
+    },
+    getDriverWindowLocalZ() {
+      const spec = activeEncounter ? VEHICLE_SPECS[activeEncounter.vehicle] : VEHICLE_SPECS.sedan;
+      return spec.seatZ;
+    },
     update({
       time,
       carX,
+      carPhase,
       carVisible,
       carLightsOn,
       floodlightOn,
@@ -579,6 +596,12 @@ export async function createVehicleSystem(
       headGlowR.visible = showHead;
       tailGlowL.visible = carVisible;
       tailGlowR.visible = carVisible;
+      // Brake lights flare bright when braking into Booth 9 or holding stopped; backup lamps glow when reversing!
+      const braking = carPhase === 'stopped' || (carPhase === 'approaching' && carX < 7.5);
+      tailGlowMat.color.setRGB(braking ? 4.2 : 2.1, braking ? 0.22 : 0.12, braking ? 0.14 : 0.08);
+      const reversing = carPhase === 'reversing_out';
+      revGlowL.visible = carVisible && reversing;
+      revGlowR.visible = carVisible && reversing;
 
       // Emergency strobe alternation (Police cruiser)
       let emergencyRed = 0;
@@ -652,21 +675,25 @@ export async function createVehicleSystem(
         }
       }
 
-      // Front-Window Breach Entity scratching & lunging against OUTSIDE of service glass (Z = -0.95)!
+      // Front-Window Breach Entity rises right out of the dark rain alley BETWEEN vehicle & service glass!
+      // Stays strictly between Z = -1.35 and -1.24 (outside wide vans AND cleanly outside Z = -0.87 Steel Shutter!)
       const frontAttack = breachPhase === 'scratching_front' || breachPhase === 'front_lunge' || (breachPhase === 'retreating' && frontLungeProgress > 0.02);
       frontBreachGroup.visible = frontAttack;
       if (frontAttack) {
-        const fz = THREE.MathUtils.lerp(-2.15, -1.52, frontLungeProgress);
-        frontBreachGroup.position.set(0.02, -0.44 + Math.sin(time * 16) * 0.03, fz);
+        const riseT = Math.min(1.0, frontLungeProgress * 1.45);
+        const fy = THREE.MathUtils.lerp(-1.18, -0.38, riseT) + Math.sin(time * 16) * 0.025;
+        const fz = THREE.MathUtils.lerp(-1.35, -1.26, frontLungeProgress);
+        frontBreachGroup.position.set(0.02, fy, fz);
         frontBreachGroup.rotation.y = 0; // Facing straight into booth (+Z)!
         const fh = frontRig.getObjectByName('HeadPivot');
         const fj = frontRig.getObjectByName('JawPivot');
         const faL = frontRig.getObjectByName('ArmLPivot');
         const faR = frontRig.getObjectByName('ArmRPivot');
-        if (fh) fh.rotation.z = -0.20 + Math.sin(time * 24) * 0.12;
-        if (fj) fj.rotation.x = 0.78;
-        if (faL) faL.rotation.x = -0.92 + Math.sin(time * 14) * 0.22;
-        if (faR) faR.rotation.x = -0.92 - Math.sin(time * 14) * 0.22;
+        if (fh) fh.rotation.z = -0.18 + Math.sin(time * 24) * 0.10;
+        if (fj) fj.rotation.x = 0.82;
+        // Raised claws scraping outside rain glass without ever piercing Z = -0.87 shutter plane!
+        if (faL) faL.rotation.x = -0.68 + Math.sin(time * 14) * 0.16;
+        if (faR) faR.rotation.x = -0.68 - Math.sin(time * 14) * 0.16;
       }
 
       // Visceral Jumpscare Face-Lunge locked directly in front of camera lens!

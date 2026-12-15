@@ -47,6 +47,8 @@ export interface BoothHardwareSystem {
       carVisible: boolean;
       clockLabel: string;
       mirrorAnomalyActive: boolean;
+      cabinFocusY: number;
+      driverWindowLocalZ: number;
     },
   ) => void;
   update: (params: {
@@ -61,6 +63,8 @@ export interface BoothHardwareSystem {
     passInTray: boolean;
     rearDeadboltLocked: boolean;
     breakerTripped: boolean;
+    breachActive: boolean;
+    boloCount: number;
     fluorFlicker: number;
     dispatchActive: boolean;
     hoveredAction: InteractAction | null;
@@ -136,6 +140,15 @@ export function createBoothHardware(
   crtBounceLight.position.set(0.56, 1.12, -0.24);
   group.add(crtBounceLight);
 
+  // Overhead Crimson Breach / Blackout Emergency Strobe inside Booth 9!
+  const emergencyBoothLight = new THREE.PointLight(0xff2218, 0.0, 5.5, 1.7);
+  emergencyBoothLight.position.set(0.0, 2.34, 0.15);
+  group.add(emergencyBoothLight);
+  const emergencyDomeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.04, 0.03) });
+  const emergencyDome = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), emergencyDomeMat);
+  emergencyDome.position.set(0.76, 2.24, -0.76);
+  group.add(emergencyDome);
+
   // High-Wattage Exterior Overhead Floodlight cutting directly into car cab & backseat!
   const [flx, fly, flz] = manifest.anchors.floodlightPos;
   const floodSpot = new THREE.SpotLight(0xf6faff, 0, 22, Math.PI / 3.9, 0.42, 1.25);
@@ -191,10 +204,97 @@ export function createBoothHardware(
   approachCam.layers.enable(LAYER_MAIN);
   approachCam.layers.enable(LAYER_HIDE_IN_MIRROR);
 
-  // Custom CRT Phosphor Display Shader (Scanlines + Curvature + Mode Grading + Blackout Snow!)
+  // Dynamic Diegetic CRT On-Screen HUD Canvas (REC dot, CAM title, clock, FLIR temperature scale, NO SIGNAL!)
+  const crtHudCanvas = document.createElement('canvas');
+  crtHudCanvas.width = 320;
+  crtHudCanvas.height = 240;
+  const crtHudCtx = crtHudCanvas.getContext('2d')!;
+  const crtHudTex = new THREE.CanvasTexture(crtHudCanvas);
+  crtHudTex.colorSpace = THREE.SRGBColorSpace;
+  let lastCrtHudKey = '';
+
+  const redrawCrtHud = (channel: CrtChannel, clockLabel: string, breakerTripped: boolean, recOn: boolean) => {
+    const key = `${channel}|${clockLabel}|${breakerTripped ? 1 : 0}|${recOn ? 1 : 0}`;
+    if (key === lastCrtHudKey) return;
+    lastCrtHudKey = key;
+    const ctx = crtHudCtx;
+    ctx.clearRect(0, 0, 320, 240);
+
+    if (breakerTripped) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillRect(52, 92, 216, 56);
+      ctx.strokeStyle = 'rgba(255, 68, 56, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(52, 92, 216, 56);
+      ctx.fillStyle = '#ff5448';
+      ctx.font = '800 22px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO SIGNAL', 160, 118);
+      ctx.font = '700 12px "Courier New", monospace';
+      ctx.fillStyle = '#f5d0cc';
+      ctx.fillText('RESET BREAKER [TAB]', 160, 138);
+      crtHudTex.needsUpdate = true;
+      return;
+    }
+
+    // Top-left REC indicator & camera label
+    if (recOn) {
+      ctx.fillStyle = '#ff3329';
+      ctx.beginPath();
+      ctx.arc(22, 22, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = channel === 'rear' ? '#8cffb0' : '#f2f7f4';
+    ctx.font = '800 13px "Courier New", monospace';
+    ctx.textAlign = 'left';
+    const tag = channel === 'thermal' ? 'CAM-01 FLIR' : channel === 'rear' ? 'CAM-02 REAR IR' : 'CAM-03 PLATE';
+    ctx.fillText(tag, 34, 26);
+
+    // Top-right timestamp
+    ctx.textAlign = 'right';
+    ctx.fillText(clockLabel, 304, 26);
+
+    // Corner framing ticks
+    ctx.strokeStyle = 'rgba(235, 245, 240, 0.55)';
+    ctx.lineWidth = 2;
+    const m = 12;
+    const l = 14;
+    ctx.beginPath();
+    ctx.moveTo(m, m + l); ctx.lineTo(m, m); ctx.lineTo(m + l, m);
+    ctx.moveTo(320 - m - l, m); ctx.lineTo(320 - m, m); ctx.lineTo(320 - m, m + l);
+    ctx.moveTo(m, 240 - m - l); ctx.lineTo(m, 240 - m); ctx.lineTo(m + l, 240 - m);
+    ctx.moveTo(320 - m - l, 240 - m); ctx.lineTo(320 - m, 240 - m); ctx.lineTo(320 - m, 240 - m - l);
+    ctx.stroke();
+
+    // Authentic Ironbow temperature scale bar on FLIR Thermal mode!
+    if (channel === 'thermal') {
+      const gx = 294;
+      const grad = ctx.createLinearGradient(0, 52, 0, 194);
+      grad.addColorStop(0.0, '#ffffff');
+      grad.addColorStop(0.22, '#fff09c');
+      grad.addColorStop(0.50, '#fa8610');
+      grad.addColorStop(0.75, '#a81845');
+      grad.addColorStop(1.0, '#0c0e3a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(gx, 52, 10, 142);
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(gx, 52, 10, 142);
+      ctx.fillStyle = '#fff5cc';
+      ctx.font = '700 10px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('42C', 290, 60);
+      ctx.fillText('12C', 290, 193);
+    }
+
+    crtHudTex.needsUpdate = true;
+  };
+
+  // Custom CRT Phosphor Display Shader (Scanlines + Curvature + Mode Grading + Diegetic HUD + Blackout Snow!)
   const crtScreenMat = new THREE.ShaderMaterial({
     uniforms: {
       tFeed: { value: crtRT.texture },
+      tHud: { value: crtHudTex },
       uTime: { value: 0 },
       uMode: { value: 0 }, // 0=thermal, 1=rear IR, 2=approach cam
       uStatic: { value: 0 }, // 0..1 snow static when breaker tripped or glitching
@@ -208,6 +308,7 @@ export function createBoothHardware(
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D tFeed;
+      uniform sampler2D tHud;
       uniform float uTime;
       uniform float uMode;
       uniform float uStatic;
@@ -234,8 +335,8 @@ export function createBoothHardware(
         if (uMode > 0.5 && uMode < 1.5) {
           // CAM-02 Rear Alley Monochrome Green-IR Night Vision!
           float l = dot(col, vec3(0.299, 0.587, 0.114));
-          l = pow(clamp(l * 2.6 + 0.05, 0.0, 1.0), 0.78);
-          col = vec3(l * 0.42, l * 1.15, l * 0.58);
+          l = pow(clamp(l * 2.7 + 0.05, 0.0, 1.0), 0.78);
+          col = vec3(l * 0.42, l * 1.18, l * 0.58);
         } else if (uMode >= 1.5) {
           // CAM-03 Approach & License Plate High-Contrast Security Cam!
           float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -243,7 +344,6 @@ export function createBoothHardware(
         } else {
           // CAM-01 FLIR Thermal boost + crisp reticle!
           col = pow(max(col, vec3(0.0)), vec3(0.92)) * 1.18;
-          // Fine white FLIR center crosshair
           vec2 d = abs(uv - 0.5);
           float crossH = step(d.y, 0.005) * step(0.02, d.x) * step(d.x, 0.09);
           float crossV = step(d.x, 0.005) * step(0.02, d.y) * step(d.y, 0.11);
@@ -251,16 +351,20 @@ export function createBoothHardware(
         }
 
         // Authentic CRT scanlines + horizontal rolling hum bar
-        float scan = 0.84 + 0.16 * sin(uv.y * 240.0 * 3.14159);
+        float scan = 0.85 + 0.15 * sin(uv.y * 240.0 * 3.14159);
         float hum = 0.94 + 0.06 * sin(uv.y * 6.0 - uTime * 3.2);
         col *= scan * hum;
 
         // Analog snow & static interference during breaker trips or anomalies
         float snow = hash12(floor(uv * vec2(160.0, 120.0)) + floor(uTime * 30.0) * 17.3);
-        col = mix(col, vec3(snow * 0.85, snow * 0.92, snow * 0.88), clamp(uStatic + 0.055, 0.0, 0.96));
+        col = mix(col, vec3(snow * 0.85, snow * 0.92, snow * 0.88), clamp(uStatic + 0.05, 0.0, 0.92));
+
+        // Composite diegetic phosphor CRT HUD graphics on top!
+        vec4 hud = texture2D(tHud, uv);
+        col = mix(col, hud.rgb * 1.15, hud.a * 0.92);
 
         // Corner CRT bezel vignette
-        float vig = smoothstep(1.38, 0.45, length(cUv));
+        float vig = smoothstep(1.40, 0.45, length(cUv));
         col *= vig;
         gl_FragColor = vec4(col, 1.0);
       }
@@ -482,9 +586,52 @@ export function createBoothHardware(
   group.add(passCardMesh);
   register(passCardMesh, 'pass', 'INSPECT TRANSIT PASS', 'Q');
 
+  // Printed physical Rules/BOLO Sheet lying flush on top of Poly Haven clipboard!
+  const clipPaperCanvas = document.createElement('canvas');
+  clipPaperCanvas.width = 256;
+  clipPaperCanvas.height = 320;
+  const clipPaperCtx = clipPaperCanvas.getContext('2d')!;
+  const clipPaperTex = new THREE.CanvasTexture(clipPaperCanvas);
+  clipPaperTex.colorSpace = THREE.SRGBColorSpace;
+  let lastBoloDrawn = -1;
+  const redrawClipPaper = (boloCount: number) => {
+    if (boloCount === lastBoloDrawn) return;
+    lastBoloDrawn = boloCount;
+    const ctx = clipPaperCtx;
+    ctx.fillStyle = '#ddd4bc';
+    ctx.fillRect(0, 0, 256, 320);
+    ctx.fillStyle = '#202624';
+    ctx.font = '800 18px monospace';
+    ctx.fillText('BOOTH 9 LOG', 22, 42);
+    ctx.fillRect(22, 50, 212, 3);
+    ctx.fillStyle = '#3b4240';
+    for (let i = 0; i < 8; i++) {
+      ctx.fillRect(22, 72 + i * 20, 185 - (i % 3) * 28, 5);
+    }
+    if (boloCount > 0) {
+      ctx.strokeStyle = '#a81b15';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(24, 240, 208, 52);
+      ctx.fillStyle = '#a81b15';
+      ctx.font = '900 22px monospace';
+      ctx.fillText(`BOLO ALERT (${boloCount})`, 36, 273);
+    }
+    clipPaperTex.needsUpdate = true;
+  };
+  redrawClipPaper(0);
+
+  const clipPaperMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.185, 0.255),
+    new THREE.MeshStandardMaterial({ map: clipPaperTex, roughness: 0.85, metalness: 0.02 }),
+  );
+  clipPaperMesh.rotation.x = -Math.PI / 2;
+  clipPaperMesh.rotation.z = THREE.MathUtils.degToRad(18);
+  clipPaperMesh.position.set(-0.58, 0.922, -0.46);
+  group.add(clipPaperMesh);
+
   // Clipboard clickable hitbox (clean invisible pad hugging the Poly Haven clipboard!)
   const clipHit = new THREE.Mesh(
-    new THREE.BoxGeometry(0.26, 0.06, 0.36),
+    new THREE.BoxGeometry(0.28, 0.08, 0.38),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   if (clipboardProp) {
@@ -499,47 +646,53 @@ export function createBoothHardware(
   // ===========================================================================
   // 6. REAR STEEL DOOR SLIDING DEADBOLT & SPARKING FUSE BREAKER LEVER!
   // ===========================================================================
+  // Positioned cleanly at Y = 1.28 so it sits prominently beside the peephole when looking Rear!
   const deadboltGroup = new THREE.Group();
-  deadboltGroup.position.set(-0.34, 1.12, 0.985);
+  deadboltGroup.position.set(-0.34, 1.28, 0.985);
   group.add(deadboltGroup);
 
   const boltPlate = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 0.10, 0.022),
+    new THREE.BoxGeometry(0.24, 0.11, 0.022),
     new THREE.MeshStandardMaterial({ color: 0x24292c, roughness: 0.45, metalness: 0.8 }),
   );
   const boltSlide = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.036, 0.045),
-    new THREE.MeshStandardMaterial({ color: 0xb88628, roughness: 0.32, metalness: 0.85, emissive: new THREE.Color(0x281804) }),
+    new THREE.BoxGeometry(0.17, 0.040, 0.048),
+    new THREE.MeshStandardMaterial({ color: 0xc2902e, roughness: 0.32, metalness: 0.85, emissive: new THREE.Color(0x281804) }),
   );
-  boltSlide.position.set(0.03, 0, -0.022);
+  boltSlide.position.set(0.03, 0, -0.024);
   const boltLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.22, 0.14) });
-  const boltLed = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), boltLedMat);
-  boltLed.position.set(0.0, 0.075, -0.015);
+  const boltLed = new THREE.Mesh(new THREE.SphereGeometry(0.020, 10, 10), boltLedMat);
+  boltLed.position.set(0.0, 0.082, -0.015);
   deadboltGroup.add(boltPlate, boltSlide, boltLed);
   register(boltPlate, 'deadbolt', 'SLIDE REAR STEEL DEADBOLT', 'L');
   register(boltSlide, 'deadbolt', 'SLIDE REAR STEEL DEADBOLT', 'L');
 
-  // Fuse Breaker Box Reset Lever & Red Fault Strobe on right-rear wall!
+  // Fuse Breaker Box Reset Lever & Red Fault Strobe clearly framed on rear-left wall when facing Rear!
   const breakerGroup = new THREE.Group();
   const [bx, by, bz] = manifest.anchors.fuseBoxPos;
-  breakerGroup.position.set(bx - 0.12, by, bz);
+  breakerGroup.position.set(bx - 0.14, by + 0.04, bz + 0.14);
   if (fuseBoxProp) {
     const fb = new THREE.Box3().setFromObject(fuseBoxProp);
     const fc = new THREE.Vector3();
     fb.getCenter(fc);
-    breakerGroup.position.set(fc.x - 0.16, fc.y, fc.z);
+    breakerGroup.position.set(fc.x - 0.16, fc.y + 0.06, fc.z + 0.12);
   }
-  const breakerHandle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.16, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0xcc2218, roughness: 0.38, metalness: 0.5, emissive: new THREE.Color(0x550806) }),
+  const breakerBackplate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.03, 0.26, 0.20),
+    new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.5, metalness: 0.7 }),
   );
-  const breakerFaultLight = new THREE.PointLight(0xff2218, 0, 3.2);
-  breakerFaultLight.position.set(-0.08, 0.12, 0);
+  const breakerHandle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.10, 0.16, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0xd62418, roughness: 0.38, metalness: 0.5, emissive: new THREE.Color(0x660a06) }),
+  );
+  const breakerFaultLight = new THREE.PointLight(0xff2218, 0, 3.8);
+  breakerFaultLight.position.set(-0.14, 0.12, 0);
   const breakerLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.8, 0.4) });
-  const breakerLed = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 10), breakerLedMat);
-  breakerLed.position.set(-0.02, 0.16, 0);
-  breakerGroup.add(breakerHandle, breakerLed, breakerFaultLight);
+  const breakerLed = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), breakerLedMat);
+  breakerLed.position.set(-0.04, 0.16, 0);
+  breakerGroup.add(breakerBackplate, breakerHandle, breakerLed, breakerFaultLight);
   group.add(breakerGroup);
+  register(breakerBackplate, 'breaker', 'RESET FUSE BREAKER', 'B');
   register(breakerHandle, 'breaker', 'RESET FUSE BREAKER', 'B');
 
   let frameTicker = 0;
@@ -552,15 +705,25 @@ export function createBoothHardware(
     interiorFluorLight,
     deskLampLight,
     crtBounceLight,
-    renderLiveFeeds(renderer, mainScene, { channel, breakerTripped, time, carX, carVisible, mirrorAnomalyActive }) {
+    renderLiveFeeds(
+      renderer,
+      mainScene,
+      { channel, breakerTripped, time, carX, carVisible, clockLabel, mirrorAnomalyActive, cabinFocusY, driverWindowLocalZ },
+    ) {
       frameTicker++;
       crtScreenMat.uniforms.uTime.value = time;
       crtScreenMat.uniforms.uMode.value = channel === 'thermal' ? 0 : channel === 'rear' ? 1 : 2;
-      crtScreenMat.uniforms.uStatic.value = breakerTripped ? 0.94 : 0.0;
+      crtScreenMat.uniforms.uStatic.value = breakerTripped ? 0.90 : 0.0;
       mirrorShaderMat.uniforms.uTime.value = time;
+      redrawCrtHud(channel, clockLabel, breakerTripped, Math.floor(time * 2) % 2 === 0);
 
-      // Throttle auxiliary offscreen RenderTargets cleanly to 30 Hz (alternate CRT / Mirror every frame)
-      // for rock-solid locked 60 FPS even on modest laptops!
+      // Aim Floodlight & Mirror dynamically at the stopped vehicle's actual driver cabin window!
+      // Remember car rotates -PI/2 around Y -> local +Z points along -X!
+      const driverWorldX = carX - driverWindowLocalZ;
+      floodTarget.position.set(THREE.MathUtils.clamp(driverWorldX, -1.2, 0.8), cabinFocusY, manifest.anchors.laneZ);
+      floodCone.lookAt(floodTarget.position);
+      floodCone.rotateX(Math.PI / 2);
+
       const prevBg = mainScene.background;
       const prevFog = mainScene.fog;
       const prevTarget = renderer.getRenderTarget();
@@ -568,10 +731,8 @@ export function createBoothHardware(
       if (!breakerTripped && frameTicker % 2 === 0) {
         renderer.setRenderTarget(crtRT);
         if (channel === 'thermal') {
-          // Pure deep icy midnight thermal void background so hot signatures POP vividly!
           mainScene.background = new THREE.Color(0x030414);
           mainScene.fog = null;
-          // Frame car cleanly from overhead canopy
           const lookX = carVisible ? THREE.MathUtils.clamp(carX, -6, 8) : 0.35;
           thermalCam.position.set(lookX + 0.25, 4.15, manifest.anchors.laneZ + 0.95);
           thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.10);
@@ -579,7 +740,6 @@ export function createBoothHardware(
         } else if (channel === 'rear') {
           renderer.render(mainScene, rearCam);
         } else {
-          // Track approaching/stopped front bumper & plate smoothly
           const plateLookX = carVisible ? THREE.MathUtils.clamp(carX - 2.1, -3.0, 14.0) : 4.0;
           approachCam.lookAt(plateLookX, 0.56, manifest.anchors.laneZ);
           renderer.render(mainScene, approachCam);
@@ -589,8 +749,13 @@ export function createBoothHardware(
       }
 
       if (frameTicker % 2 === 1) {
-        // Exterior Convex Mirror renders Layer 0 + Layer 2 (Mirror-only horrors)
-        // and HIDES Layer 1 (normal driver replaced/erased during mirrorAnomaly!)
+        // Position mirrorCam just outside driver window angle so tall vans never block their own cab view!
+        mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.28), mz);
+        mirrorCam.lookAt(
+          carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.6, 1.4) : 0.25,
+          cabinFocusY - 0.05,
+          manifest.anchors.laneZ + 0.08,
+        );
         mirrorCam.layers.disableAll();
         mirrorCam.layers.enable(LAYER_MAIN);
         if (mirrorAnomalyActive) {
@@ -618,21 +783,38 @@ export function createBoothHardware(
       passInTray,
       rearDeadboltLocked,
       breakerTripped,
+      breachActive,
+      boloCount,
       fluorFlicker,
       dispatchActive,
       hoveredAction,
     }) {
-      // Interior lights react to fluorescent flicker & breaker trip!
+      redrawClipPaper(boloCount);
+
+      // Interior lights react to fluorescent flicker, blackout emergency crimson & breach strobe!
       interiorFluorLight.intensity = breakerTripped ? 0.0 : 1.45 * fluorFlicker;
-      deskLampLight.intensity = breakerTripped ? 0.18 : 2.35;
+      deskLampLight.intensity = breakerTripped ? 0.14 : 2.35;
       crtBounceLight.intensity = breakerTripped
-        ? 0.15 + Math.random() * 0.25
+        ? 0.18 + Math.random() * 0.22
         : crtChannel === 'thermal'
           ? 0.85
           : 0.65;
       crtBounceLight.color.setHex(
         crtChannel === 'thermal' ? 0xff7c2e : crtChannel === 'rear' ? 0x45e082 : 0x56a8e8,
       );
+
+      if (breachActive) {
+        const strobe = Math.sin(time * 16) > 0 ? 1.0 : 0.12;
+        emergencyBoothLight.intensity = 2.6 * strobe;
+        emergencyDomeMat.color.setRGB(3.5 * strobe, 0.18 * strobe, 0.12 * strobe);
+      } else if (breakerTripped) {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 4.5);
+        emergencyBoothLight.intensity = 1.25 * pulse;
+        emergencyDomeMat.color.setRGB(2.4 * pulse, 0.12 * pulse, 0.08 * pulse);
+      } else {
+        emergencyBoothLight.intensity = 0.0;
+        emergencyDomeMat.color.setRGB(0.22, 0.04, 0.03);
+      }
 
       // Exterior Floodlight intensity & volumetric beam cone (dramatic without blowing out white cars!)
       floodSpot.intensity = floodlightOn && !breakerTripped ? 14.5 : 0.0;
