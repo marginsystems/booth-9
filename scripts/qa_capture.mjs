@@ -80,6 +80,7 @@ const SHOTS = [
   'floodlight_reveal', // Wave 7: stowaways visibly peek up under floodlight with zero limb clipping
   'cold_cop_mirror',
   'cam2_rear_cctv',
+  'rear_clean', // Wave 10: Lit TAB rear booth view (clock, medical box, fire alarm, extinguisher, shelf, armored door, Mag-Lock & Breaker)
   'rear_prowler',
   'shutter_breach',
   'shutter_3sided_left', // Wave 7: 3-sided armored blast shutter sealing left + front glass

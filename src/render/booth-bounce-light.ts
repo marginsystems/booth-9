@@ -272,13 +272,13 @@ export function buildBoothInteriorBounceScene(manifest: BoothManifest): BounceSc
       samplesV: 2,
       facing: { normal: [-0.52, 0.0, 0.85], frontBias: 0.62, backCutoff: -0.10 },
     },
-    // 4. Rear industrial caged bulkhead sconce (warm amber-crimson rim lighting rear steel door & Mag-Lock!)
+    // 4. Rear industrial caged bulkhead sconce (warm sodium-amber grazing light down rear steel door, clock, shelf & fire gear!)
     {
       kind: 'point',
-      position: [0.0, 2.12, 0.84],
-      color: [1.0, 0.30, 0.08],
-      power: 1.90,
-      reach: 2.6,
+      position: [0.0, 2.04, 0.82],
+      color: [1.0, 0.44, 0.14],
+      power: 2.05,
+      reach: 2.8,
     },
     // 5. Subtle warm backlit console switch & analog dial glow
     {
@@ -302,6 +302,19 @@ export function buildBoothInteriorBounceScene(manifest: BoothManifest): BounceSc
       samplesU: 2,
       samplesV: 2,
       facing: { normal: [0, 0, 1], frontBias: 0.56, backCutoff: -0.05 },
+    },
+    // 7. Cold coastal midnight storm-blue spill inward through the barred rear peephole window!
+    {
+      kind: 'rect',
+      center: [0.0, 1.61, 0.96],
+      axisU: [0.42, 0, 0],
+      axisV: [0, 0.42, 0],
+      color: [0.26, 0.52, 1.0],
+      power: 0.68,
+      reach: 2.2,
+      samplesU: 2,
+      samplesV: 2,
+      facing: { normal: [0, 0, -1], frontBias: 0.62, backCutoff: -0.08 },
     },
   ];
 

@@ -84,9 +84,16 @@ test('Booth 9 precomputed bounce-light bakes once off-thread/sliced, samples war
   const rightCrt = sampleBounceVolume(intVolume, 0.42, 1.06, -0.18);
   assert.ok(rightCrt.irradiance[1] > rightCrt.irradiance[0] * 0.9, 'expected emerald-cyan CRT tint on right desk');
 
-  // Rear door zone samples warm amber-crimson bulkhead sconce irradiance
+  // Rear door zone samples warm amber-sodium bulkhead sconce irradiance & non-zero directional vector
   const rearDoor = sampleBounceVolume(intVolume, 0.0, 1.54, 0.72);
   assert.ok(rearDoor.irradiance[0] > 0.12, 'expected rear bulkhead irradiance near rear door');
+  assert.ok(rearDoor.irradiance[0] > rearDoor.irradiance[2], 'expected warm sconce dominance near rear door');
+  const rearDirLen = Math.hypot(rearDoor.direction[0], rearDoor.direction[1], rearDoor.direction[2]);
+  assert.ok(rearDirLen > 0.1, 'expected non-zero precomputed light vector near rear door');
+
+  // Rear peephole window frame also receives cool midnight storm-blue bounce spill
+  const rearPeep = sampleBounceVolume(intVolume, 0.0, 1.61, 0.90);
+  assert.ok(rearPeep.irradiance[2] > 0.15, 'expected cool storm-blue backlight near rear peephole');
 
   // Verify dual-volume async precompute system installs both exterior & interior, eases, and suspends both cleanly
   const sys = createBoothBounceLightSystem(TEST_MANIFEST, { useWorker: false });

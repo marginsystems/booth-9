@@ -235,6 +235,45 @@ def make_box_t(name, center_t, size_t, mat, bevel=0.006, uv_density=0.8, col=Non
     return obj
 
 
+def make_glass_pane_t(name, center_t, size_t, mat, col=None):
+    """Create thin glass pane box with exact normalized [0,1] UVs on its primary faces."""
+    mesh = bpy.data.meshes.new(name)
+    obj = bpy.data.objects.new(name, mesh)
+    (col or bpy.context.scene.collection).objects.link(obj)
+
+    size_bl = Vector((float(size_t[0]), float(size_t[2]), float(size_t[1])))
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=size_bl, verts=bm.verts)
+
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    sx = max(1e-4, size_bl.x)
+    sy = max(1e-4, size_bl.y)
+    sz = max(1e-4, size_bl.z)
+    for face in bm.faces:
+        n = face.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in face.loops:
+            co = loop.vert.co
+            if ay >= ax and ay >= az:
+                u = co.x / sx + 0.5
+                v = co.z / sz + 0.5
+            elif ax >= ay and ax >= az:
+                u = co.y / sy + 0.5
+                v = co.z / sz + 0.5
+            else:
+                u = co.x / sx + 0.5
+                v = co.y / sy + 0.5
+            loop[uv_layer].uv = (u, v)
+
+    bm.to_mesh(mesh)
+    bm.free()
+    obj.location = t2b(*center_t)
+    if mat:
+        obj.data.materials.append(mat)
+    return obj
+
+
 def make_cyl_t(name, center_t, radius, height, mat, segs=24, axis='Y', col=None):
     mesh = bpy.data.meshes.new(name)
     obj = bpy.data.objects.new(name, mesh)
@@ -275,11 +314,22 @@ class PolyHavenCache:
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(gltfs[0]))
         added = [o for o in bpy.data.objects if o not in before]
+        extra_names = [o.name for o in added if o.type != 'MESH']
         meshes = [o for o in added if o.type == 'MESH']
         if not meshes:
             return None
 
-        extra_names = [o.name for o in added if o.type != 'MESH']
+        # Isolate single hero bulkhead fixture from the multi-part modular sconce kit
+        if asset_id == "industrial_caged_sconce":
+            keep = [m for m in meshes if m.name.startswith("industrial_caged_sconce_a")]
+            if keep:
+                drop_meshes = [m for m in meshes if m not in keep]
+                for dm in drop_meshes:
+                    md = dm.data
+                    bpy.data.objects.remove(dm, do_unlink=True)
+                    if md and md.users == 0:
+                        bpy.data.meshes.remove(md)
+                meshes = keep
         bpy.ops.object.select_all(action='DESELECT')
         for m in meshes:
             m.select_set(True)
@@ -297,7 +347,6 @@ class PolyHavenCache:
                 bpy.data.objects.remove(eo, do_unlink=True)
 
         # Remove opaque glass-cover polygons on clocks (so crisp dial faces & hands bake cleanly)
-        # and make the industrial bulkhead wall lamp's glass dome glow warm amber-crimson!
         if asset_id in ("wall_clock", "alarm_clock_01"):
             glass_slots = {
                 idx for idx, m in enumerate(joined.data.materials)
@@ -311,17 +360,6 @@ class PolyHavenCache:
                     bmesh.ops.delete(bm, geom=dead_faces, context='FACES')
                     bm.to_mesh(joined.data)
                 bm.free()
-        elif asset_id == "industrial_wall_lamp":
-            for idx, m in enumerate(joined.data.materials):
-                if m and "glass" in m.name.lower():
-                    joined.data.materials[idx] = make_solid_mat(
-                        "Mat_RearBulkheadGlass",
-                        (1.0, 0.54, 0.24, 1.0),
-                        rough=0.18,
-                        metal=0.0,
-                        emis=(1.0, 0.42, 0.16),
-                        emis_str=8.5,
-                    )
 
         # Normalize pivot: center X/Y, bottom Z = 0 in Blender space!
         bpy.context.view_layer.update()
@@ -351,6 +389,7 @@ class PolyHavenCache:
         offset = Vector((-(min_x + max_x) * 0.5, -(min_y + max_y) * 0.5, -min_z))
         joined.data.transform(Matrix.Translation(offset))
         joined.location = (0, 0, 0)
+        joined.rotation_mode = 'XYZ'
         joined.rotation_euler = (0, 0, 0)
         joined.scale = (1, 1, 1)
         joined.name = f"Tpl_{asset_id}"
@@ -375,6 +414,7 @@ class PolyHavenCache:
             obj.scale = (scale, scale, scale)
         else:
             obj.scale = (scale[0], scale[2], scale[1])
+        obj.rotation_mode = 'XYZ'
         obj.rotation_euler = Euler((math.radians(pitch_deg), math.radians(roll_deg), math.radians(yaw_deg)), 'XYZ')
         obj.location = t2b(*pos_t)
         bpy.ops.object.select_all(action='DESELECT')
@@ -390,17 +430,19 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
 
     # PBR Materials (all 100% CC0 Poly Haven)
     m_lino = make_pbr_mat("Mat_LinoleumFloor", RAW / "textures" / "old_linoleum_flooring_01", uv_scale=(2.2, 2.2), rough_mult=0.88, tint=(0.68, 0.70, 0.66))
-    m_booth_wall = make_pbr_mat("Mat_BoothGreenSteel", RAW / "textures" / "green_metal_rust", uv_scale=(1.4, 1.4), rough_mult=0.92, metal_add=0.12, tint=(0.56, 0.68, 0.62))
-    m_booth_upper = make_pbr_mat("Mat_BoothPlaster", RAW / "textures" / "painted_plaster_wall", uv_scale=(1.6, 1.6), rough_mult=0.95, tint=(0.62, 0.66, 0.63))
+    m_booth_wall = make_pbr_mat("Mat_BoothGreenSteel", RAW / "textures" / "green_metal_rust", uv_scale=(1.4, 1.4), rough_mult=0.84, metal_add=0.22, tint=(0.58, 0.70, 0.63))
+    m_booth_upper = make_pbr_mat("Mat_BoothPlaster", RAW / "textures" / "painted_plaster_wall", uv_scale=(1.6, 1.6), rough_mult=0.88, tint=(0.60, 0.64, 0.59))
+    m_door_steel = make_pbr_mat("Mat_RearDoorSteel", RAW / "textures" / "green_metal_rust", uv_scale=(1.15, 1.15), rough_mult=0.62, metal_add=0.44, tint=(0.40, 0.45, 0.49))
     m_counter = make_pbr_mat("Mat_CounterMetal", RAW / "textures" / "rusty_painted_metal", uv_scale=(1.6, 1.6), rough_mult=0.72, metal_add=0.35, tint=(0.42, 0.46, 0.45))
     m_concrete = make_pbr_mat("Mat_CoastalConcrete", RAW / "textures" / "concrete_wall_008", uv_scale=(1.2, 1.2), rough_mult=0.82, tint=(0.52, 0.54, 0.56))
     m_canopy = make_pbr_mat("Mat_CanopyMetal", RAW / "textures" / "painted_metal_shutter", uv_scale=(1.8, 1.8), rough_mult=0.75, metal_add=0.30, tint=(0.36, 0.40, 0.44))
-    m_rust = make_pbr_mat("Mat_RustedSteel", RAW / "textures" / "rust_coarse_01", uv_scale=(1.5, 1.5), rough_mult=0.82, metal_add=0.45, tint=(0.48, 0.42, 0.38))
+    m_rust = make_pbr_mat("Mat_RustedSteel", RAW / "textures" / "rust_coarse_01", uv_scale=(1.5, 1.5), rough_mult=0.80, metal_add=0.48, tint=(0.48, 0.42, 0.38))
 
-    m_trim_dark = make_solid_mat("Mat_WindowMullion", (0.11, 0.13, 0.14, 1.0), rough=0.38, metal=0.78)
+    m_trim_dark = make_solid_mat("Mat_WindowMullion", (0.11, 0.13, 0.14, 1.0), rough=0.36, metal=0.80)
+    m_gunmetal = make_solid_mat("Mat_GunmetalSteel", (0.20, 0.23, 0.25, 1.0), rough=0.34, metal=0.84)
     m_stainless = make_solid_mat("Mat_StainlessTray", (0.64, 0.67, 0.69, 1.0), rough=0.22, metal=0.92)
     m_yellow_stripe = make_solid_mat("Mat_HazardYellow", (0.72, 0.50, 0.08, 1.0), rough=0.52, metal=0.05)
-    m_red_metal = make_solid_mat("Mat_IndustrialRed", (0.58, 0.09, 0.07, 1.0), rough=0.40, metal=0.25)
+    m_red_metal = make_solid_mat("Mat_IndustrialRed", (0.58, 0.09, 0.07, 1.0), rough=0.38, metal=0.28)
     m_cork = make_solid_mat("Mat_Corkboard", (0.36, 0.25, 0.15, 1.0), rough=0.92, metal=0.0)
     m_paper = make_solid_mat("Mat_NotePaper", (0.76, 0.73, 0.64, 1.0), rough=0.88, metal=0.0)
 
@@ -449,55 +491,128 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     int_objs.append(make_box_t("Window_SillRight", (1.20, 0.965, -0.34), (0.20, 0.035, 1.12), m_trim_dark, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Window_MullionRight", (1.20, 1.54, 0.20), (0.08, 1.16, 0.04), m_trim_dark, bevel=0.002, col=col_int))
 
-    # Back wall (Z = +1.05) framing the Heavy Rusted Steel Rear Door (opening X: -0.44..+0.44, Y: 0..2.06)
-    int_objs.append(make_box_t("Booth_BackWallL", (-0.82, 1.28, 1.05), (0.76, 2.56, 0.14), m_booth_wall, bevel=0.005, col=col_int))
-    int_objs.append(make_box_t("Booth_BackWallR", (0.82, 1.28, 1.05), (0.76, 2.56, 0.14), m_booth_wall, bevel=0.005, col=col_int))
-    int_objs.append(make_box_t("Booth_BackHeader", (0.0, 2.32, 1.05), (0.94, 0.48, 0.14), m_booth_wall, bevel=0.005, col=col_int))
-    # Rear steel door (solid lower + framed peephole glass opening X: -0.22..+0.22, Y: 1.38..1.84)
-    int_objs.append(make_box_t("RearDoor_Lower", (0.0, 0.69, 1.04), (0.86, 1.38, 0.07), m_rust, bevel=0.005, col=col_int))
-    int_objs.append(make_box_t("RearDoor_Top", (0.0, 1.96, 1.04), (0.86, 0.24, 0.07), m_rust, bevel=0.005, col=col_int))
-    int_objs.append(make_box_t("RearDoor_StileL", (-0.33, 1.61, 1.04), (0.20, 0.48, 0.07), m_rust, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("RearDoor_StileR", (0.33, 1.61, 1.04), (0.20, 0.48, 0.07), m_rust, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("RearDoor_FrameL", (-0.45, 1.04, 1.03), (0.05, 2.10, 0.16), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("RearDoor_FrameR", (0.45, 1.04, 1.03), (0.05, 2.10, 0.16), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("RearDoor_PeepTop", (0.0, 1.84, 1.01), (0.48, 0.03, 0.08), m_trim_dark, bevel=0.002, col=col_int))
-    int_objs.append(make_box_t("RearDoor_PeepBot", (0.0, 1.38, 1.01), (0.48, 0.03, 0.08), m_trim_dark, bevel=0.002, col=col_int))
-    int_objs.append(make_box_t("RearDoor_BarL", (-0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
-    int_objs.append(make_box_t("RearDoor_BarR", (0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
+    # Back wall (Z = +1.05) split into two-tone lower steel wainscoting (Y<0.96) + upper weathered plaster/steel panels!
+    int_objs.append(make_box_t("Booth_BackWallL_Lower", (-0.82, 0.48, 1.05), (0.76, 0.96, 0.14), m_booth_wall, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_BackWallL_Upper", (-0.82, 1.76, 1.05), (0.76, 1.60, 0.14), m_booth_upper, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_BackWallR_Lower", (0.82, 0.48, 1.05), (0.76, 0.96, 0.14), m_booth_wall, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_BackWallR_Upper", (0.82, 1.76, 1.05), (0.76, 1.60, 0.14), m_booth_upper, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_BackHeader", (0.0, 2.31, 1.05), (0.94, 0.50, 0.14), m_booth_wall, bevel=0.005, col=col_int))
+    # Architectural vertical seam battens & header drip trim flanking rear wall panels
+    for bx, btag in [(-0.50, "L1"), (-1.08, "L2"), (0.50, "R1"), (1.08, "R2")]:
+        int_objs.append(make_box_t(f"Booth_BackBatten_{btag}", (bx, 1.74, 0.976), (0.022, 1.54, 0.014), m_trim_dark, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("Booth_BackCrownL", (-0.82, 2.51, 0.974), (0.74, 0.06, 0.026), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BackCrownR", (0.82, 2.51, 0.974), (0.74, 0.06, 0.026), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BackCrownC", (0.0, 2.51, 0.974), (0.92, 0.06, 0.026), m_trim_dark, bevel=0.003, col=col_int))
 
-    # Heavy Steel Door Hinges, Kickplate, Panic Push-Bar, Door Closer & Vision Bolts on Rear Steel Door
-    int_objs.append(make_box_t("RearDoor_Kickplate", (0.0, 0.14, 1.002), (0.82, 0.24, 0.012), m_stainless, bevel=0.002, col=col_int))
-    int_objs.append(make_box_t("RearDoor_LowerPanelFrame", (0.0, 0.66, 0.998), (0.64, 0.56, 0.016), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("RearDoor_PanicRail", (0.0, 0.98, 0.968), (0.68, 0.052, 0.028), m_stainless, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("RearDoor_PanicBracketL", (-0.33, 0.98, 0.992), (0.06, 0.085, 0.036), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("RearDoor_PanicBracketR", (0.33, 0.98, 0.992), (0.06, 0.085, 0.036), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("RearDoor_CloserBody", (0.24, 1.98, 0.985), (0.24, 0.062, 0.052), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("RearDoor_CloserArm", (0.08, 2.02, 0.955), (0.26, 0.016, 0.016), m_stainless, bevel=0.002, col=col_int))
-    for pbx in (-0.21, 0.0, 0.21):
-        for pby in (1.39, 1.83):
-            int_objs.append(make_cyl_t(f"RearDoor_PeepBolt_{int(pbx*100)}_{int(pby*100)}", (pbx, pby, 0.966), 0.007, 0.012, m_stainless, segs=8, axis='Z', col=col_int))
+    # Deep Structural Steel Channel Jamb & Rubber Weatherstrip Stop framing recessed Armored Rear Door!
+    int_objs.append(make_box_t("RearDoor_FrameL", (-0.455, 1.04, 1.035), (0.056, 2.10, 0.175), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_FrameR", (0.455, 1.04, 1.035), (0.056, 2.10, 0.175), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_FrameTop", (0.0, 2.065, 1.035), (0.96, 0.056, 0.175), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_Threshold", (0.0, 0.014, 1.03), (0.92, 0.028, 0.16), m_stainless, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_GasketL", (-0.425, 1.03, 1.002), (0.012, 2.04, 0.018), m_rubber_mat, bevel=0.001, col=col_int))
+    int_objs.append(make_box_t("RearDoor_GasketR", (0.425, 1.03, 1.002), (0.012, 2.04, 0.018), m_rubber_mat, bevel=0.001, col=col_int))
+
+    # Recessed Multi-Piece Armored Steel Rear Door (recessed at Z = +1.06 for crisp jamb contact shadows!)
+    int_objs.append(make_box_t("RearDoor_StileL_Full", (-0.345, 1.025, 1.058), (0.165, 2.03, 0.068), m_door_steel, bevel=0.005, col=col_int))
+    int_objs.append(make_box_t("RearDoor_StileR_Full", (0.345, 1.025, 1.058), (0.165, 2.03, 0.068), m_door_steel, bevel=0.005, col=col_int))
+    int_objs.append(make_box_t("RearDoor_TopRail", (0.0, 1.945, 1.058), (0.56, 0.19, 0.068), m_door_steel, bevel=0.005, col=col_int))
+    int_objs.append(make_box_t("RearDoor_MidRail", (0.0, 1.155, 1.058), (0.56, 0.44, 0.068), m_door_steel, bevel=0.005, col=col_int))
+    int_objs.append(make_box_t("RearDoor_BotRail", (0.0, 0.16, 1.058), (0.56, 0.30, 0.068), m_door_steel, bevel=0.005, col=col_int))
+    # Stamped Recessed Lower Armored Door Panel + Beveled Molding Frame + Horizontal Stiffener Ribs
+    int_objs.append(make_box_t("RearDoor_LowerRecess", (0.0, 0.62, 1.072), (0.56, 0.64, 0.044), m_canopy, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanelTrimT", (0.0, 0.925, 1.032), (0.56, 0.024, 0.024), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanelTrimB", (0.0, 0.315, 1.032), (0.56, 0.024, 0.024), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanelTrimL", (-0.272, 0.62, 1.032), (0.024, 0.62, 0.024), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanelTrimR", (0.272, 0.62, 1.032), (0.024, 0.62, 0.024), m_gunmetal, bevel=0.003, col=col_int))
+    for ryi, ry in enumerate((0.46, 0.62, 0.78)):
+        int_objs.append(make_box_t(f"RearDoor_ArmorRib_{ryi}", (0.0, ry, 1.046), (0.50, 0.026, 0.014), m_gunmetal, bevel=0.003, col=col_int))
+
+    # Heavy Riveted Steel Vision-Lite Window Frame + Welded Round Burglar Grille (X: -0.22..+0.22, Y: 1.38..1.84)
+    int_objs.append(make_box_t("RearDoor_PeepTop", (0.0, 1.852, 1.036), (0.52, 0.044, 0.092), m_gunmetal, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PeepBot", (0.0, 1.368, 1.036), (0.52, 0.044, 0.092), m_gunmetal, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PeepSideL", (-0.242, 1.61, 1.036), (0.044, 0.45, 0.092), m_gunmetal, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PeepSideR", (0.242, 1.61, 1.036), (0.044, 0.45, 0.092), m_gunmetal, bevel=0.004, col=col_int))
+    # Welded round steel burglar grille bars (3 vertical + 1 horizontal cross-brace)
+    for gxi, gx in enumerate((-0.11, 0.0, 0.11)):
+        int_objs.append(make_cyl_t(f"RearDoor_GrilleV_{gxi}", (gx, 1.61, 1.036), 0.0075, 0.45, m_trim_dark, segs=10, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("RearDoor_GrilleH", (0.0, 1.61, 1.036), 0.0075, 0.45, m_trim_dark, segs=10, axis='X', col=col_int))
+    # 12 stainless countersunk hex carriage bolts around the vision-lite perimeter frame
+    for pbx in (-0.24, -0.08, 0.08, 0.24):
+        for pby in (1.368, 1.852):
+            int_objs.append(make_cyl_t(f"RearDoor_PeepBolt_{int(pbx*100)}_{int(pby*100)}", (pbx, pby, 0.986), 0.007, 0.012, m_stainless, segs=6, axis='Z', col=col_int))
+    for pbx in (-0.242, 0.242):
+        for pby in (1.51, 1.71):
+            int_objs.append(make_cyl_t(f"RearDoor_PeepSideBolt_{int(pbx*100)}_{int(pby*100)}", (pbx, pby, 0.986), 0.007, 0.012, m_stainless, segs=6, axis='Z', col=col_int))
+
+    # Brushed Stainless Kickplate, Commercial Tapered Panic Crash Bar, Hydraulic Closer & 3-Knuckle Barrel Hinges
+    int_objs.append(make_box_t("RearDoor_Kickplate", (0.0, 0.14, 1.020), (0.80, 0.23, 0.010), m_stainless, bevel=0.002, col=col_int))
+    # Commercial Panic Push-Bar Assembly (slim bolted chassis + tapered stainless push-pad + crimson end accent!)
+    int_objs.append(make_box_t("RearDoor_PanicBase", (0.0, 1.01, 1.016), (0.68, 0.068, 0.018), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicCapL", (-0.31, 1.01, 0.994), (0.095, 0.074, 0.044), m_gunmetal, bevel=0.006, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicCapR", (0.31, 1.01, 0.994), (0.095, 0.074, 0.044), m_gunmetal, bevel=0.006, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicRail", (0.0, 1.01, 0.978), (0.52, 0.042, 0.024), m_stainless, bevel=0.005, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicRedStripe", (0.0, 1.01, 0.964), (0.44, 0.016, 0.006), m_red_metal, bevel=0.001, col=col_int))
+    # Sculpted Cast-Aluminum Overhead Hydraulic Door Closer + Two-Link Scissor Arm
+    int_objs.append(make_box_t("RearDoor_CloserPlate", (0.20, 1.955, 1.020), (0.26, 0.068, 0.014), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_CloserBody", (0.21, 1.955, 0.994), (0.21, 0.052, 0.046), m_gunmetal, bevel=0.006, col=col_int))
+    int_objs.append(make_cyl_t("RearDoor_CloserSpindle", (0.14, 1.988, 0.994), 0.011, 0.026, m_stainless, segs=10, axis='Y', col=col_int))
+    int_objs.append(make_box_t("RearDoor_CloserArm1", (0.04, 2.005, 0.974), (0.22, 0.014, 0.014), m_stainless, bevel=0.002, col=col_int, rot_y=0.18))
+    int_objs.append(make_box_t("RearDoor_CloserShoe", (-0.08, 2.045, 0.966), (0.072, 0.026, 0.026), m_trim_dark, bevel=0.002, col=col_int))
+    # Heavy 3-Knuckle Barrel Hinges with mounting leaves on hinge jamb (X = +0.425)
     for hy, tag in [(0.34, "Bot"), (1.04, "Mid"), (1.76, "Top")]:
-        int_objs.append(make_cyl_t(f"RearDoor_Hinge_{tag}", (0.435, hy, 1.00), 0.016, 0.11, m_trim_dark, segs=12, axis='Y', col=col_int))
+        int_objs.append(make_cyl_t(f"RearDoor_Hinge_{tag}", (0.426, hy, 1.016), 0.015, 0.115, m_gunmetal, segs=12, axis='Y', col=col_int))
+        int_objs.append(make_box_t(f"RearDoor_HingeLeaf_{tag}", (0.395, hy, 1.022), (0.045, 0.095, 0.008), m_trim_dark, bevel=0.001, col=col_int))
+
+    # Bolted Steel Utility Shelf on Booth_BackWallR (x=+0.76, y=1.15) directly below Prop_WallClock (holds Prop_MetalToolbox!)
+    int_objs.append(make_box_t("RearShelf_Deck", (0.76, 1.15, 0.85), (0.48, 0.022, 0.27), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearShelf_BackLip", (0.76, 1.172, 0.974), (0.48, 0.048, 0.014), m_trim_dark, bevel=0.002, col=col_int))
+    for sbx, stag in [(0.58, "L"), (0.94, "R")]:
+        int_objs.append(make_box_t(f"RearShelf_BracketV_{stag}", (sbx, 1.07, 0.968), (0.022, 0.16, 0.018), m_trim_dark, bevel=0.002, col=col_int))
+        int_objs.append(make_box_t(f"RearShelf_BracketH_{stag}", (sbx, 1.132, 0.87), (0.022, 0.020, 0.21), m_trim_dark, bevel=0.002, col=col_int))
+        int_objs.append(make_box_t(f"RearShelf_Gusset_{stag}", (sbx, 1.075, 0.915), (0.014, 0.13, 0.016), m_gunmetal, bevel=0.001, col=col_int))
+
+    # Bolted Steel Wall Cradle on Booth_BackWallL (x=-0.78, y=0.72..1.16) directly below Prop_FireAlarm (holds Prop_FireExtinguisher!)
+    int_objs.append(make_box_t("ExtingCradle_Spine", (-0.78, 0.94, 0.968), (0.068, 0.48, 0.018), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("ExtingCradle_Cup", (-0.78, 0.72, 0.855), (0.24, 0.022, 0.24), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("ExtingCradle_Lip", (-0.78, 0.70, 0.92), (0.024, 0.08, 0.14), m_trim_dark, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("ExtingCradle_StrapL", (-0.865, 1.03, 0.875), (0.014, 0.032, 0.18), m_gunmetal, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("ExtingCradle_StrapR", (-0.695, 1.03, 0.875), (0.014, 0.032, 0.18), m_gunmetal, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("ExtingCradle_StrapFront", (-0.78, 1.03, 0.790), (0.18, 0.032, 0.014), m_gunmetal, bevel=0.002, col=col_int))
+    # Wall cleat rails behind Prop_MedicalBox on Booth_BackWallL (x=-0.78, y=1.78)
+    int_objs.append(make_box_t("MedBox_CleatT", (-0.78, 1.86, 0.972), (0.32, 0.024, 0.016), m_trim_dark, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("MedBox_CleatB", (-0.78, 1.69, 0.972), (0.32, 0.024, 0.016), m_trim_dark, bevel=0.002, col=col_int))
+    # Fire Alarm recessed conduit backbox on Booth_BackWallL (x=-0.78, y=1.44)
+    int_objs.append(make_box_t("FireAlarm_Backbox", (-0.78, 1.44, 0.970), (0.125, 0.178, 0.020), m_trim_dark, bevel=0.003, col=col_int))
 
     # Interior Structural Steel Corner Pilasters, Baseboard Skirting, Wainscoting Trim & Anti-Fatigue Floor Mat
     for cx, cz, ctag in [(-1.12, -0.87, "FL"), (1.12, -0.87, "FR"), (-1.12, 0.97, "BL"), (1.12, 0.97, "BR")]:
         int_objs.append(make_box_t(f"Booth_CornerTrim_{ctag}", (cx, 1.28, cz), (0.065, 2.52, 0.065), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("Booth_BackChairRailL", (-0.82, 0.96, 0.972), (0.70, 0.045, 0.024), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("Booth_BackChairRailR", (0.82, 0.96, 0.972), (0.70, 0.045, 0.024), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BackChairRailL", (-0.82, 0.96, 0.970), (0.70, 0.048, 0.028), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BackChairRailR", (0.82, 0.96, 0.970), (0.70, 0.048, 0.028), m_gunmetal, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Booth_BaseboardBackL", (-0.82, 0.06, 0.972), (0.72, 0.12, 0.024), m_trim_dark, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Booth_BaseboardBackR", (0.82, 0.06, 0.972), (0.72, 0.12, 0.024), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("Booth_LeftChairRail", (-1.12, 0.96, 0.64), (0.024, 0.045, 0.72), m_trim_dark, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("Booth_RightChairRail", (1.12, 0.96, 0.62), (0.024, 0.045, 0.74), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_LeftChairRail", (-1.12, 0.96, 0.64), (0.024, 0.045, 0.72), m_gunmetal, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_RightChairRail", (1.12, 0.96, 0.62), (0.024, 0.045, 0.74), m_gunmetal, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Booth_FloorMat", (0.0, 0.008, 0.36), (1.18, 0.016, 0.92), m_rubber_mat, bevel=0.004, col=col_int))
 
-    # Ceiling Electrical Conduit Pipes, Junction Boxes, Rear Power Drop & Wall Ventilation Louver
+    # Ceiling & Rear Wall Steel Electrical Conduit Network with Pipe-Strap Clamps & Cast Junction Boxes
     int_objs.append(make_cyl_t("Ceiling_Conduit_Main", (0.0, 2.51, 0.34), 0.015, 2.18, m_rust, segs=12, axis='X', col=col_int))
     int_objs.append(make_cyl_t("Ceiling_Conduit_Drop", (0.98, 2.51, 0.22), 0.014, 1.18, m_rust, segs=12, axis='Z', col=col_int))
-    int_objs.append(make_cyl_t("Rear_Conduit_FuseDrop", (1.11, 2.02, 0.62), 0.014, 0.96, m_rust, segs=12, axis='Y', col=col_int))
-    int_objs.append(make_cyl_t("Rear_Conduit_BulkheadFeed", (0.48, 2.24, 0.965), 0.013, 0.98, m_rust, segs=12, axis='X', col=col_int))
-    int_objs.append(make_cyl_t("Rear_Conduit_AlarmDrop", (-0.74, 2.02, 0.965), 0.012, 0.98, m_rust, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_FuseDrop", (1.11, 2.02, 0.62), 0.015, 0.96, m_gunmetal, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_HeaderBus", (0.08, 2.18, 0.962), 0.014, 1.84, m_gunmetal, segs=12, axis='X', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_AlarmDrop", (-0.78, 1.85, 0.964), 0.012, 0.68, m_gunmetal, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_MagLockDrop", (-0.50, 1.72, 0.964), 0.011, 0.94, m_gunmetal, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_RightCornerDrop", (0.98, 1.72, 0.964), 0.013, 0.94, m_gunmetal, segs=12, axis='Y', col=col_int))
+    # Conduit wall mounting strap clamps casting crisp grazing shadows
+    for cx_s in (-0.64, -0.34, 0.34, 0.68):
+        int_objs.append(make_box_t(f"Rear_ConduitClampH_{int(cx_s*100)}", (cx_s, 2.18, 0.965), (0.022, 0.044, 0.028), m_trim_dark, bevel=0.002, col=col_int))
+    for cy_s in (1.62, 1.98):
+        int_objs.append(make_box_t(f"Rear_ConduitClampL_{int(cy_s*100)}", (-0.50, cy_s, 0.965), (0.042, 0.022, 0.026), m_trim_dark, bevel=0.002, col=col_int))
+        int_objs.append(make_box_t(f"Rear_ConduitClampR_{int(cy_s*100)}", (0.98, cy_s, 0.965), (0.042, 0.022, 0.026), m_trim_dark, bevel=0.002, col=col_int))
     int_objs.append(make_box_t("Ceiling_JunctionBox", (0.98, 2.48, 0.34), (0.14, 0.07, 0.14), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("Rear_JunctionBox", (0.98, 2.24, 0.96), (0.10, 0.10, 0.06), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Rear_JunctionBox_R", (0.98, 2.18, 0.956), (0.10, 0.10, 0.056), m_gunmetal, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Rear_JunctionBox_L", (-0.78, 2.18, 0.956), (0.095, 0.095, 0.054), m_gunmetal, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Rear_JunctionBox_Mag", (-0.50, 1.28, 0.958), (0.082, 0.088, 0.048), m_gunmetal, bevel=0.004, col=col_int))
     int_objs.append(make_box_t("Booth_VentFrame", (-1.12, 2.18, 0.66), (0.03, 0.24, 0.36), m_trim_dark, bevel=0.003, col=col_int))
     for vi in range(5):
         int_objs.append(make_box_t(f"Booth_VentSlat_{vi}", (-1.105, 2.10 + vi * 0.04, 0.66), (0.016, 0.012, 0.31), m_rust, bevel=0.001, col=col_int))
@@ -560,59 +675,65 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     # =========================================================================
     # 3. POLY HAVEN CC0 PHOTOGRAMMETRY INTERIOR PROPS
     # =========================================================================
-    # Vintage CRT Monitor angled cleanly toward the player at eye=(0, 1.48, 0.50) on Right Desk Wing!
+    # Vintage CRT Monitor aligned squarely with crtGroup.rotation.y=0 on Right Desk Wing!
     crt_pos = (0.74, 0.908, -0.42)
-    crt_yaw = -30.0
+    crt_yaw = 0.0
     crt_obj = cache.place("television_02", "Prop_CRTMonitor", crt_pos, scale=0.86, yaw_deg=crt_yaw, col=col_int)
     if crt_obj:
         int_objs.append(crt_obj)
 
-    # Dispatch Police Radio Transceiver on Left Desk Wing angled dials-forward toward player!
-    radio_obj = cache.place("vintage_radio_transceiver", "Prop_DispatchRadio", (-0.82, 0.908, -0.24), scale=0.58, yaw_deg=-42.0, col=col_int)
+    # Dispatch Police Radio Transceiver on Left Desk Wing facing dials-forward toward player!
+    radio_obj = cache.place("vintage_radio_transceiver", "Prop_DispatchRadio", (-0.82, 0.908, -0.24), scale=0.58, yaw_deg=14.0, col=col_int)
     if radio_obj:
         int_objs.append(radio_obj)
 
     # Desk Lamp on Front-Left Corner casting rich warm amber pool across clipboard & console!
-    lamp_obj = cache.place("desk_lamp_arm_01", "Prop_DeskLamp", (-0.96, 0.908, -0.68), scale=0.66, yaw_deg=-38.0, col=col_int)
+    lamp_obj = cache.place("desk_lamp_arm_01", "Prop_DeskLamp", (-0.96, 0.908, -0.68), scale=0.66, yaw_deg=0.0, col=col_int)
     if lamp_obj:
         int_objs.append(lamp_obj)
     # Tuck warm bulb cleanly inside the lamp shade cone!
     make_cyl_t("DeskLampBulb_Glow", (-0.85, 1.47, -0.60), 0.014, 0.022, m_desk_bulb, segs=12, axis='Y', col=col_int)
 
-    # Rules / BOLO Clipboard flat on Left-Center Desk
+    # Rules / BOLO Clipboard flat on Left-Center Desk (18 deg matches clipPaperMesh in booth-hardware.ts!)
     clip_obj = cache.place("clipboard", "Prop_Clipboard", (-0.58, 0.908, -0.46), scale=1.0, yaw_deg=18.0, col=col_int)
     if clip_obj:
         int_objs.append(clip_obj)
 
-    # Night-Shift Desk & Rear Booth CC0 Photogrammetry Props (Poly Haven front faces +Y in Blender = -Z in Three.js at yaw=0!)
-    for aid, nm, pt, sc, yw in [
-        ("plastic_thermos", "Prop_Thermos", (-0.82, 0.908, -0.54), 0.85, 25.0),
-        ("alarm_clock_01", "Prop_AlarmClock", (-0.60, 0.908, -0.70), 0.68, -158.0),
-        ("binder_notebook", "Prop_LogBinder", (-0.78, 0.908, 0.08), 0.52, 74.0),
-        ("cigarette_pack", "Prop_Cigarettes", (-0.42, 0.908, -0.62), 1.0, -32.0),
-        ("vintage_lighter", "Prop_Lighter", (-0.36, 0.908, -0.58), 1.0, 48.0),
-        ("vintage_flashlight", "Prop_Flashlight", (0.50, 0.908, -0.66), 0.82, 118.0),
-        ("metal_trash_can", "Prop_TrashCan", (-0.88, 0.0, 0.44), 0.56, 15.0),
-        ("korean_fire_extinguisher_01", "Prop_FireExtinguisher", (-0.76, 0.0, 0.78), 0.86, 152.0),
-        ("metal_toolbox", "Prop_MetalToolbox", (0.84, 0.0, 0.64), 0.78, -108.0),
-        ("wall_clock", "Prop_WallClock", (0.74, 1.72, 0.965), 0.84, 0.0),
-        ("fire_alarm", "Prop_FireAlarm", (-0.74, 1.46, 0.97), 1.15, 0.0),
-        ("industrial_wall_lamp", "Prop_RearBulkheadLamp", (0.0, 2.04, 0.935), 0.64, 180.0),
-        ("utility_box_01", "Prop_FuseBreakerBox", (1.02, 1.02, 0.62), 0.56, 90.0),
+    # Night-Shift Desk & Rear Booth CC0 Photogrammetry Props
+    # (Poly Haven native front is -Y in Blender = +Z in Three.js, so rear-wall props use yaw_deg=180.0 to face -Z into the booth!)
+    for aid, nm, pt, sc, yw, pi, ro in [
+        ("plastic_thermos", "Prop_Thermos", (-0.82, 0.908, -0.54), 0.85, 0.0, 0.0, 0.0),
+        ("alarm_clock_01", "Prop_AlarmClock", (-0.60, 0.908, -0.70), 0.68, 18.0, 0.0, 0.0),
+        ("binder_notebook", "Prop_LogBinder", (-0.78, 0.908, 0.08), 0.52, 0.0, 0.0, 0.0),
+        ("cigarette_pack", "Prop_Cigarettes", (-0.42, 0.908, -0.62), 1.0, -18.0, 0.0, 0.0),
+        ("vintage_lighter", "Prop_Lighter", (-0.36, 0.908, -0.58), 1.0, 22.0, 0.0, 0.0),
+        ("vintage_flashlight", "Prop_Flashlight", (0.50, 0.908, -0.66), 0.82, 0.0, 0.0, 0.0),
+        ("metal_trash_can", "Prop_TrashCan", (-0.88, 0.0, 0.44), 0.56, 15.0, 0.0, 0.0),
+        # World left rear wall (Booth_BackWallL, x~=-0.78, screen-right in TAB): First Aid box -> red Fire Alarm -> wall-cradled Fire Extinguisher!
+        ("medical_box", "Prop_MedicalBox", (-0.78, 1.78, 0.968), 0.68, 0.0, -90.0, 0.0),
+        ("fire_alarm", "Prop_FireAlarm", (-0.78, 1.36, 0.955), 1.35, 180.0, 0.0, 0.0),
+        ("korean_fire_extinguisher_01", "Prop_FireExtinguisher", (-0.78, 0.732, 0.865), 0.82, -16.0, 0.0, 0.0),
+        # World right rear wall (Booth_BackWallR, x~=+0.76, screen-left in TAB): front-facing Wall Clock -> steel shelf holding Metal Toolbox!
+        ("wall_clock", "Prop_WallClock", (0.76, 1.58, 0.962), 0.92, 180.0, 0.0, 0.0),
+        ("metal_toolbox", "Prop_MetalToolbox", (0.75, 1.162, 0.855), 0.78, -10.0, 0.0, 0.0),
+        # Overhead center caged industrial bulkhead sconce mounted cleanly in-frame above the rear door header (inverted cage hanging down!)
+        ("industrial_caged_sconce", "Prop_RearBulkheadLamp", (0.0, 2.24, 0.926), 0.50, 180.0, 0.0, 180.0),
+        # +X side wall industrial utility breaker cabinet facing -X cleanly into the booth (yaw_deg=-90.0)!
+        ("utility_box_01", "Prop_FuseBreakerBox", (1.03, 0.94, 0.62), 0.56, -90.0, 0.0, 0.0),
     ]:
-        o = cache.place(aid, nm, pt, scale=sc, yaw_deg=yw, col=col_int)
+        o = cache.place(aid, nm, pt, scale=sc, yaw_deg=yw, pitch_deg=pi, roll_deg=ro, col=col_int)
         if o:
             int_objs.append(o)
-    # Emissive warm amber-crimson bulkhead diffuser tucked cleanly inside Prop_RearBulkheadLamp cage!
-    make_cyl_t("RearBulkhead_Glow", (0.0, 2.15, 0.91), 0.032, 0.075, m_rear_bulkhead_glow, segs=14, axis='Y', col=col_int)
+    # Emissive warm amber-sodium incandescent bulb tucked cleanly inside Prop_RearBulkheadLamp wire cage!
+    make_cyl_t("RearBulkhead_Glow", (0.0, 2.11, 0.916), 0.022, 0.056, m_rear_bulkhead_glow, segs=14, axis='Y', col=col_int)
 
     # =========================================================================
-    # 4. GLASS PANES (excluded from bake, styled in Three.js with custom Rain-On-Glass shader!)
+    # 4. GLASS PANES (normalized [0,1] UVs; excluded from bake, styled in Three.js Rain-On-Glass shader!)
     # =========================================================================
-    make_box_t("Glass_FrontService", (0.0, 1.54, -0.95), (2.02, 1.14, 0.012), m_glass, bevel=0.0, col=col_glass)
-    make_box_t("Glass_LeftSide", (-1.20, 1.54, -0.32), (0.012, 1.14, 1.12), m_glass, bevel=0.0, col=col_glass)
-    make_box_t("Glass_RightSide", (1.20, 1.54, -0.34), (0.012, 1.14, 1.08), m_glass, bevel=0.0, col=col_glass)
-    make_box_t("Glass_RearPeephole", (0.0, 1.61, 1.04), (0.44, 0.44, 0.010), m_glass, bevel=0.0, col=col_glass)
+    make_glass_pane_t("Glass_FrontService", (0.0, 1.54, -0.95), (2.02, 1.14, 0.012), m_glass, col=col_glass)
+    make_glass_pane_t("Glass_LeftSide", (-1.20, 1.54, -0.32), (0.012, 1.14, 1.12), m_glass, col=col_glass)
+    make_glass_pane_t("Glass_RightSide", (1.20, 1.54, -0.34), (0.012, 1.14, 1.08), m_glass, col=col_glass)
+    make_glass_pane_t("Glass_RearPeephole", (0.0, 1.61, 1.056), (0.44, 0.44, 0.010), m_glass, col=col_glass)
 
     # =========================================================================
     # 5. EXTERIOR TOLL ISLAND, OVERHEAD CANOPY, BOLLARDS & COASTAL HIGHWAY PROPS
@@ -674,9 +795,9 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
 
     # Exterior Poly Haven Photogrammetry Props (barriers, streetlamps, overhead thermal cam, floodlight housing!)
     ext_placements = [
-        ("security_camera_01", "Ext_OverheadThermalCam", (0.55, 3.62, -1.25), 0.85, 180.0, -36.0, 0.0),
-        ("security_camera_01", "Ext_RearCCTVCam", (1.55, 2.75, 1.38), 0.78, -32.0, -28.0, 0.0),
-        ("security_light", "Ext_CanopyFloodHousing", (-0.15, 2.38, -1.10), 0.72, 180.0, -22.0, 0.0),
+        ("security_camera_01", "Ext_OverheadThermalCam", (0.55, 3.62, -1.25), 0.85, 0.0, 0.0, 0.0),
+        ("security_camera_01", "Ext_RearCCTVCam", (1.55, 2.75, 1.38), 0.78, 0.0, 0.0, 0.0),
+        ("security_light", "Ext_CanopyFloodHousing", (-0.15, 2.38, -1.10), 0.72, 0.0, 0.0, 0.0),
         ("concrete_road_barrier_02", "Ext_Barrier_FL1", (-5.4, -0.18, -4.45), 1.0, 0.0, 0.0, 0.0),
         ("concrete_road_barrier_02", "Ext_Barrier_FL2", (-7.1, -0.18, -4.45), 1.0, 0.0, 0.0, 0.0),
         ("concrete_road_barrier_02", "Ext_Barrier_FR1", (5.4, -0.18, -4.45), 1.0, 0.0, 0.0, 0.0),
@@ -758,8 +879,11 @@ def setup_night_storm_lighting():
     # 3. Saturated emerald-cyan CRT screen glow placed cleanly in front of screen glass (zero bezel clip!)
     add_area("L_CRTBounce", (0.54, 1.11, -0.18), (-0.20, 0.96, 0.42), 5.6, (0.24, 0.96, 0.72), 0.28, 0.22)
 
-    # 4. Rear Industrial Caged Bulkhead Sconce casting warm amber-crimson rim down rear steel door, Mag-Lock & fuse box!
-    add_point("L_RearBulkhead", (0.0, 2.12, 0.80), 21.0, (1.0, 0.42, 0.16), radius=0.07)
+    # 4. Rear Industrial Caged Bulkhead Sconce casting warm sodium-amber grazing cone & crisp shadows across rear door & wall props!
+    add_point("L_RearBulkhead", (0.0, 2.00, 0.84), 28.0, (1.0, 0.54, 0.21), radius=0.045)
+
+    # 4b. Cold midnight coastal storm-blue backlight pouring inward through the barred rear peephole window!
+    add_area("L_RearWindowSpill", (0.0, 1.62, 1.14), (0.0, 1.32, 0.05), 5.2, (0.34, 0.56, 1.0), 0.42, 0.42)
 
     # 5. Subtle warm backlit console instrument binnacle glow lifting switches & desk bullnose
     add_point("L_ConsoleGlow", (0.0, 1.07, -0.46), 1.5, (1.0, 0.72, 0.36), radius=0.06)
@@ -1034,6 +1158,7 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-previews", action="store_true")
+    parser.add_argument("--preview-only", action="store_true")
     parser.add_argument("--atlas-size", type=int, default=2048)
     args = parser.parse_args(argv)
 
@@ -1068,7 +1193,11 @@ def main():
     if not args.skip_previews:
         print("[3/4] Rendering 2 Cycles beauty previews...")
         render_preview("booth_pov_window", (0.0, 1.46, 0.50), (0.0, 1.18, -1.65), fov=92)
-        render_preview("booth_rear_door", (0.0, 1.46, -0.25), (0.12, 1.38, 1.10), fov=92)
+        render_preview("booth_rear_door", (0.0, 1.46, -0.36), (0.0, 1.43, 1.05), fov=92)
+
+    if args.preview_only:
+        print("[Done] --preview-only complete.")
+        return
 
     print("[4/4] Baking 360 HDR probe, 2x 2048px HDR lightmaps & exporting booth_world.glb...")
     render_indoor_probe(PUBLIC / "hdr" / "env_booth.hdr")
@@ -1084,7 +1213,7 @@ def main():
         ensure_lightmap_uvs(objs, uv_name="UVMap_LM", margin=0.003)
         for o in objs:
             manifest["meshAtlasMap"][o.name] = gname
-        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=224 if gname == "booth_int" else 192)
+        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=240 if gname == "booth_int" else 192)
         out_p = PUBLIC / "textures" / f"lm_{gname}.webp"
         save_lightmap_webp(baked, out_p)
         manifest["lightmaps"][gname] = f"./textures/lm_{gname}.webp"

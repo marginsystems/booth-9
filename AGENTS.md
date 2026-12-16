@@ -51,7 +51,7 @@ tests/
   architecture.test.ts         Guardrails: pure `src/sim/`, zero `/Users/` paths, muted browser scripts
   stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
-  qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (28 shots + tutorial E2E + breach bench)
+  qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (29 shots + tutorial E2E + breach bench)
   playtest_e2e.mjs             Muted Chrome Metal WebGL2 interactive playtest script
 blender/                       Headless Blender 4.4 Cycles lightmap & entity optimization pipelines
 ```

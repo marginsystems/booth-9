@@ -301,7 +301,7 @@ async function boot(): Promise<void> {
     camera.rotation.order = 'YXZ';
     for (const st of ['center', 'right', 'rear'] as const) {
       const ang = STATION_ANGLES[st];
-      camera.position.set(eyeX, eyeY, st === 'rear' ? -0.18 : eyeZ);
+      camera.position.set(eyeX, eyeY, st === 'rear' ? -0.36 : eyeZ);
       camera.rotation.set(ang.pitch, ang.yaw, 0);
       post.render({
         time: 0.1,
@@ -372,7 +372,7 @@ async function boot(): Promise<void> {
       const st = STATION_ANGLES[sim.station];
       let targetYaw = st.yaw;
       let targetPitch = st.pitch;
-      const targetEyeZ = sim.station === 'rear' ? -0.18 : eyeZ;
+      const targetEyeZ = sim.station === 'rear' ? -0.36 : eyeZ;
       curEyeZ += (targetEyeZ - curEyeZ) * Math.min(1, dt * 7.5);
 
       if (sim.mode === 'title') {

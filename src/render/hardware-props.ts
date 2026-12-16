@@ -290,40 +290,49 @@ export interface MachinedMagLockSystem {
 
 /**
  * Heavy-duty industrial electromagnetic rear door deadbolt assembly:
- * bolted cast-iron chassis, 4 hex lag bolts, stenciled 240V placard, ribbed copper-wound
- * solenoid coil housing (glows orange-red when hot!), machined brass sliding bolt & keeper,
- * armored conduit riser, and caged dual-color status jewel lamp.
+ * bolted hammered-steel chassis, 4 hex lag bolts, stenciled 240V placard, ribbed copper-wound
+ * solenoid coil housing (glows orange-red when hot!), machined brass sliding bolt & pocket keeper,
+ * armored conduit feeding into Rear_JunctionBox_Mag, and caged Fresnel pilot jewel lamp.
  */
 export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
   const group = new THREE.Group();
-  group.position.set(-0.32, 1.28, 0.992);
+  // Flush with the recessed armored rear steel door (interior face at z = 1.024)
+  group.position.set(-0.26, 1.24, 1.016);
 
-  const castIronMat = new THREE.MeshStandardMaterial({ color: 0x1d2226, roughness: 0.48, metalness: 0.82 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x565e65, roughness: 0.30, metalness: 0.90 });
+  const castIronMat = new THREE.MeshStandardMaterial({ color: 0x262c32, roughness: 0.44, metalness: 0.80 });
+  const darkRecessMat = new THREE.MeshStandardMaterial({ color: 0x0b0e11, roughness: 0.78, metalness: 0.35 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x6c757d, roughness: 0.28, metalness: 0.90 });
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xc99a38,
-    roughness: 0.28,
+    roughness: 0.26,
     metalness: 0.88,
     emissive: new THREE.Color(0x221404),
-    emissiveIntensity: 0.15,
+    emissiveIntensity: 0.16,
   });
   const coilCopperMat = new THREE.MeshStandardMaterial({
-    color: 0x8f4522,
-    roughness: 0.36,
+    color: 0x9b4b24,
+    roughness: 0.34,
     metalness: 0.82,
     emissive: new THREE.Color(0xff420a),
     emissiveIntensity: 0.0,
   });
 
-  // Main bolted chassis plate + keeper strike collar on left door jamb
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.145, 0.026), castIronMat);
-  const keeper = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.056), castIronMat);
-  keeper.position.set(-0.145, -0.01, -0.018);
+  // Main bolted chassis plate + brushed perimeter flange + steel jamb strike pocket on door frame
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.150, 0.026), castIronMat);
+  const flange = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.162, 0.010), steelMat);
+  flange.position.z = 0.008;
+
+  const keeper = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.104, 0.056), castIronMat);
+  keeper.position.set(-0.162, -0.012, -0.018);
+  const keeperPocket = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.044, 0.036), darkRecessMat);
+  keeperPocket.position.set(-0.128, -0.012, -0.026);
+  const keeperTrim = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.110, 0.010), steelMat);
+  keeperTrim.position.set(-0.162, -0.012, 0.006);
 
   // 4 stainless corner hex lag bolts
-  const boltGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.014, 6);
-  for (const bx of [-0.115, 0.115]) {
-    for (const by of [-0.052, 0.052]) {
+  const boltGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.014, 6);
+  for (const bx of [-0.118, 0.118]) {
+    for (const by of [-0.056, 0.056]) {
       const bolt = new THREE.Mesh(boltGeo, steelMat);
       bolt.rotation.x = Math.PI / 2;
       bolt.position.set(bx, by, -0.017);
@@ -334,26 +343,26 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
   // Stenciled 240V MAG-LOCK warning placard
   const placardTex = makeWarningPlacardTexture('240V MAG-LOCK', 'THERMAL HOLD [L]', '#e69b28');
   const placard = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.18, 0.052),
+    new THREE.PlaneGeometry(0.184, 0.054),
     new THREE.MeshStandardMaterial({
       map: placardTex,
       emissiveMap: placardTex,
       emissive: new THREE.Color(0xffd28a),
-      emissiveIntensity: 0.22,
-      roughness: 0.5,
-      metalness: 0.2,
+      emissiveIntensity: 0.24,
+      roughness: 0.48,
+      metalness: 0.18,
     }),
   );
-  placard.position.set(0.015, 0.038, -0.0145);
+  placard.position.set(0.012, 0.038, -0.0145);
   placard.rotation.y = Math.PI;
 
-  // Ribbed copper solenoid coil cylinder + cooling fins
+  // Ribbed copper solenoid coil cylinder + steel cooling fins
   const solenoidGroup = new THREE.Group();
-  solenoidGroup.position.set(0.068, -0.02, -0.032);
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.105, 16), coilCopperMat);
+  solenoidGroup.position.set(0.068, -0.022, -0.030);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.102, 16), coilCopperMat);
   core.rotation.z = Math.PI / 2;
   solenoidGroup.add(core);
-  const finGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.006, 16);
+  const finGeo = new THREE.CylinderGeometry(0.033, 0.033, 0.006, 16);
   for (let i = -2; i <= 2; i++) {
     const fin = new THREE.Mesh(finGeo, castIronMat);
     fin.rotation.z = Math.PI / 2;
@@ -361,32 +370,67 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
     solenoidGroup.add(fin);
   }
 
-  // Sliding machined brass deadbolt bar + knurled grip handle
+  // Brushed-steel sliding deadbolt guide rails + machined brass bolt bar & knurled grip
+  const guideT = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.008, 0.032), steelMat);
+  guideT.position.set(-0.04, 0.002, -0.024);
+  const guideB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.008, 0.032), steelMat);
+  guideB.position.set(-0.04, -0.046, -0.024);
+
   const slideGroup = new THREE.Group();
-  slideGroup.position.set(0.02, -0.02, -0.032);
-  const slideBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.034, 0.030), brassMat);
-  const knobStem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.028, 10), steelMat);
+  slideGroup.position.set(0.02, -0.022, -0.030);
+  const slideBar = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.032, 0.028), brassMat);
+  const knobStem = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.026, 10), steelMat);
   knobStem.rotation.x = Math.PI / 2;
-  knobStem.position.set(0.025, 0.0, -0.022);
-  const knobHead = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.044, 12), brassMat);
-  knobHead.position.set(0.025, 0.0, -0.036);
+  knobStem.position.set(0.024, 0.0, -0.020);
+  const knobHead = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.042, 12), brassMat);
+  knobHead.position.set(0.024, 0.0, -0.034);
   slideGroup.add(slideBar, knobStem, knobHead);
 
-  // Armored conduit pipe feeding power down from header
-  const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.56, 10), steelMat);
-  conduit.position.set(0.105, 0.34, -0.010);
+  // Armored horizontal flex-conduit coupling into Rear_JunctionBox_Mag (world x=-0.50, y=1.28)
+  const conduitCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.14, 0.048, -0.012),
+    new THREE.Vector3(-0.20, 0.068, -0.034),
+    new THREE.Vector3(-0.24, 0.040, -0.040),
+  );
+  const conduit = new THREE.Mesh(new THREE.TubeGeometry(conduitCurve, 12, 0.0075, 8, false), steelMat);
 
-  // Caged industrial status jewel lamp mounted atop chassis
-  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.020, 14), castIronMat);
-  lampBase.position.set(-0.072, 0.088, -0.020);
-  lampBase.rotation.x = Math.PI / 2;
-  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.22, 0.14) });
-  const ledLens = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), ledMat);
-  ledLens.position.set(-0.072, 0.088, -0.032);
-  const cageRing = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0025, 8, 16), steelMat);
-  cageRing.position.set(-0.072, 0.088, -0.032);
+  // Recessed dark-steel caged industrial Fresnel pilot jewel lamp (no flat unshaded circle!)
+  const lampGroup = new THREE.Group();
+  lampGroup.position.set(-0.095, 0.044, -0.018);
+  const lampCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.020, 14), castIronMat);
+  lampCollar.rotation.x = Math.PI / 2;
+  const lampBezel = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0038, 8, 16), steelMat);
+  lampBezel.position.z = -0.011;
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1210,
+    emissive: new THREE.Color(0xff2a1a),
+    emissiveIntensity: 1.5,
+    roughness: 0.22,
+    metalness: 0.12,
+  });
+  const ledLens = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), ledMat);
+  ledLens.scale.set(1, 1, 0.72);
+  ledLens.position.z = -0.010;
+  const cageBarH = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.003, 0.003), steelMat);
+  cageBarH.position.z = -0.020;
+  const cageBarV = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.038, 0.003), steelMat);
+  cageBarV.position.z = -0.020;
+  lampGroup.add(lampCollar, lampBezel, ledLens, cageBarH, cageBarV);
 
-  group.add(chassis, keeper, placard, solenoidGroup, slideGroup, conduit, lampBase, ledLens, cageRing);
+  group.add(
+    chassis,
+    flange,
+    keeper,
+    keeperPocket,
+    keeperTrim,
+    placard,
+    solenoidGroup,
+    guideT,
+    guideB,
+    slideGroup,
+    conduit,
+    lampGroup,
+  );
 
   return {
     group,
@@ -397,18 +441,23 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
       coilCopperMat.emissiveIntensity = glowHeat * glowHeat * 1.9 + (overheated ? 0.55 : 0);
 
       if (breakerTripped) {
-        ledMat.color.setRGB(0.16, 0.12, 0.12);
+        ledMat.emissive.setRGB(0.18, 0.08, 0.06);
+        ledMat.emissiveIntensity = 0.25;
       } else if (overheated) {
         const flash = Math.sin(time * 18) > 0 ? 1 : 0.2;
-        ledMat.color.setRGB(3.0 * flash, 0.65 * flash, 0.10);
+        ledMat.emissive.setRGB(1.0, 0.36, 0.06);
+        ledMat.emissiveIntensity = 2.6 * flash;
       } else if (locked) {
         if (heat > 0.65) {
-          ledMat.color.setRGB(2.6, 1.35, 0.18);
+          ledMat.emissive.setRGB(1.0, 0.52, 0.08);
+          ledMat.emissiveIntensity = 2.1;
         } else {
-          ledMat.color.setRGB(0.22, 2.4, 0.52);
+          ledMat.emissive.setRGB(0.14, 1.0, 0.34);
+          ledMat.emissiveIntensity = 1.85;
         }
       } else {
-        ledMat.color.setRGB(2.4, 0.22, 0.14);
+        ledMat.emissive.setRGB(1.0, 0.16, 0.10);
+        ledMat.emissiveIntensity = 1.65;
       }
     },
   };
@@ -424,9 +473,51 @@ export interface MachinedBreakerSystem {
   }) => void;
 }
 
+function makeBreakerTrackScaleTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = getCanvas2d(c);
+  ctx.fillStyle = '#1f252a';
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.strokeStyle = '#525b63';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 120, 248);
+
+  // Etched ON (green) top & TRIPPED (red) bottom status bands flanking central lever channel
+  ctx.fillStyle = '#14532d';
+  ctx.fillRect(10, 12, 108, 36);
+  ctx.fillStyle = '#86efac';
+  ctx.font = '900 22px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ON', 64, 38);
+
+  ctx.fillStyle = '#7f1d1d';
+  ctx.fillRect(10, 208, 108, 36);
+  ctx.fillStyle = '#fca5a5';
+  ctx.font = '900 18px monospace';
+  ctx.fillText('TRIPPED', 64, 232);
+
+  // Fine industrial graduation ticks along side edges
+  ctx.strokeStyle = 'rgba(216, 224, 228, 0.45)';
+  ctx.lineWidth = 2;
+  for (let y = 64; y <= 192; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(12, y);
+    ctx.lineTo(28, y);
+    ctx.moveTo(100, y);
+    ctx.lineTo(116, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * Heavy-duty industrial 240V fuse breaker throw-lever switch & caged fault beacon mounted
- * directly on the rear-right utility box (`Prop_FuseBreakerBox`).
+ * Heavy-duty industrial 240V fuse breaker throw-lever switch & caged Fresnel fault beacon
+ * mounted cleanly on the front face of `Prop_FuseBreakerBox` (`utility_box_01`).
  */
 export function createMachinedBreakerAssembly(
   basePos: THREE.Vector3,
@@ -435,66 +526,138 @@ export function createMachinedBreakerAssembly(
   const group = new THREE.Group();
   group.position.copy(basePos);
 
-  const castMat = new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.46, metalness: 0.80 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x626b72, roughness: 0.28, metalness: 0.90 });
+  const castMat = new THREE.MeshStandardMaterial({ color: 0x2b3238, roughness: 0.42, metalness: 0.78 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x5c666f, roughness: 0.30, metalness: 0.88 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x7b858e, roughness: 0.26, metalness: 0.92 });
+  const darkSlotMat = new THREE.MeshStandardMaterial({ color: 0x090b0d, roughness: 0.82, metalness: 0.30 });
   const rubberRedMat = new THREE.MeshStandardMaterial({
-    color: 0xcc2218,
-    roughness: 0.42,
-    metalness: 0.15,
-    emissive: new THREE.Color(0x550805),
-    emissiveIntensity: 0.35,
+    color: 0xb82218,
+    roughness: 0.44,
+    metalness: 0.14,
+    emissive: new THREE.Color(0x3a0704),
+    emissiveIntensity: 0.25,
   });
+  const rubberDarkMat = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.68, metalness: 0.15 });
 
-  // Heavy bolted backplate + recessed throw track channel
-  const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.32, 0.24), castMat);
-  const trackSlot = new THREE.Mesh(
-    new THREE.BoxGeometry(0.012, 0.19, 0.044),
-    new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 0.8, metalness: 0.3 }),
+  // Hammered gunmetal housing + beveled brushed-steel outer door flange + 4 hex corner lag bolts
+  const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.31, 0.22), castMat);
+  const frameFlange = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.326, 0.236), trimMat);
+  frameFlange.position.x = 0.014;
+
+  const boltGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.012, 6);
+  for (const by of [-0.132, 0.132]) {
+    for (const bz of [-0.088, 0.088]) {
+      const bolt = new THREE.Mesh(boltGeo, steelMat);
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(-0.020, by, bz);
+      group.add(bolt);
+    }
+  }
+
+  // Etched ON / TRIPPED steel indicator plate & recessed lever channel slot
+  const scaleTex = makeBreakerTrackScaleTexture();
+  const scalePlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.088, 0.168),
+    new THREE.MeshStandardMaterial({
+      map: scaleTex,
+      emissiveMap: scaleTex,
+      emissive: new THREE.Color(0xd8e2e6),
+      emissiveIntensity: 0.16,
+      roughness: 0.42,
+      metalness: 0.45,
+    }),
   );
-  trackSlot.position.set(-0.018, -0.02, 0);
+  scalePlate.position.set(-0.0195, -0.032, 0);
+  scalePlate.rotation.y = -Math.PI / 2;
 
-  // Stenciled 240V BREAKER placard on the -X face facing into the booth
+  const trackSlot = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.118, 0.036), darkSlotMat);
+  trackSlot.position.set(-0.020, -0.032, 0);
+
+  // Stamped lower ventilation louver bars
+  for (let i = 0; i < 3; i++) {
+    const louver = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.007, 0.13), trimMat);
+    louver.position.set(-0.020, -0.126 - i * 0.011, 0);
+    group.add(louver);
+  }
+
+  // Stenciled 240V BREAKER placard on the -X face facing cleanly into the booth
   const placardTex = makeWarningPlacardTexture('240V BREAKER', 'HOLD [B] 1.6s', '#dc2626');
   const placard = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.20, 0.068),
+    new THREE.PlaneGeometry(0.186, 0.062),
     new THREE.MeshStandardMaterial({
       map: placardTex,
       emissiveMap: placardTex,
       emissive: new THREE.Color(0xffb4a2),
-      emissiveIntensity: 0.26,
-      roughness: 0.5,
-      metalness: 0.15,
+      emissiveIntensity: 0.24,
+      roughness: 0.48,
+      metalness: 0.16,
     }),
   );
-  placard.position.set(-0.020, 0.108, 0);
+  placard.position.set(-0.020, 0.102, 0);
   placard.rotation.y = -Math.PI / 2;
 
-  // Articulated pivot yoke + dual steel throw arms + crimson insulated cylindrical crossbar handle!
+  // Articulated pivot yoke + dual steel throw arms + insulated crimson crossbar grip with dark rubber collars!
   const leverPivot = new THREE.Group();
-  leverPivot.position.set(-0.016, -0.015, 0);
-  const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.095, 12), castMat);
+  leverPivot.position.set(-0.018, -0.032, 0);
+  const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.092, 12), castMat);
   yoke.rotation.x = Math.PI / 2;
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.016, 0.014), steelMat);
-  armL.position.set(-0.055, 0, -0.042);
-  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.016, 0.014), steelMat);
-  armR.position.set(-0.055, 0, 0.042);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.135, 16), rubberRedMat);
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.014, 0.012), steelMat);
+  armL.position.set(-0.049, 0, -0.040);
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.014, 0.012), steelMat);
+  armR.position.set(-0.049, 0, 0.040);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.118, 16), rubberRedMat);
   grip.rotation.x = Math.PI / 2;
-  grip.position.set(-0.112, 0, 0);
+  grip.position.set(-0.098, 0, 0);
+  for (const gz of [-0.056, 0.056]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0185, 0.0185, 0.012, 14), rubberDarkMat);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.set(-0.098, 0, gz);
+    leverPivot.add(cap);
+  }
   leverPivot.add(yoke, armL, armR, grip);
 
-  // Caged industrial fault beacon dome mounted on top of the breaker plate
-  const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.026, 14), castMat);
-  beaconBase.position.set(-0.024, 0.172, 0);
-  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.8, 0.4) });
-  const beaconDome = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.046, 14), ledMat);
-  beaconDome.position.set(-0.024, 0.205, 0);
-  const guardRing = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.003, 8, 16), steelMat);
-  guardRing.rotation.x = Math.PI / 2;
-  guardRing.position.set(-0.024, 0.212, 0);
+  // Ribbed Caged Industrial Fresnel Fault Beacon mounted atop the breaker panel!
+  const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.035, 0.022, 14), castMat);
+  beaconBase.position.set(-0.020, 0.168, 0);
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0x10381e,
+    emissive: new THREE.Color(0x22e564),
+    emissiveIntensity: 1.4,
+    roughness: 0.24,
+    metalness: 0.08,
+  });
+  const beaconDome = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.023, 0.046, 14), ledMat);
+  beaconDome.position.set(-0.020, 0.200, 0);
+  const beaconCap = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.024, 0.010, 14), castMat);
+  beaconCap.position.set(-0.020, 0.226, 0);
+  const guardRingBot = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0026, 8, 16), steelMat);
+  guardRingBot.rotation.x = Math.PI / 2;
+  guardRingBot.position.set(-0.020, 0.192, 0);
+  const guardRingTop = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0026, 8, 16), steelMat);
+  guardRingTop.rotation.x = Math.PI / 2;
+  guardRingTop.position.set(-0.020, 0.214, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.052, 6), steelMat);
+    strut.position.set(-0.020 + Math.cos(a) * 0.027, 0.202, Math.sin(a) * 0.027);
+    group.add(strut);
+  }
 
   faultLight.position.set(-0.14, 0.18, 0);
-  group.add(backplate, trackSlot, placard, leverPivot, beaconBase, beaconDome, guardRing, faultLight);
+  group.add(
+    backplate,
+    frameFlange,
+    scalePlate,
+    trackSlot,
+    placard,
+    leverPivot,
+    beaconBase,
+    beaconDome,
+    beaconCap,
+    guardRingBot,
+    guardRingTop,
+    faultLight,
+  );
 
   return {
     group,
@@ -507,16 +670,158 @@ export function createMachinedBreakerAssembly(
 
       if (breakerTripped) {
         const pulse = Math.sin(time * (breakerResetProgress > 0.01 ? 22 : 12)) > 0 ? 1 : 0.15;
-        ledMat.color.setRGB(
-          THREE.MathUtils.lerp(3.2 * pulse, 2.6, breakerResetProgress),
-          THREE.MathUtils.lerp(0.12, 1.8, breakerResetProgress),
-          0.08,
+        ledMat.emissive.setRGB(
+          THREE.MathUtils.lerp(1.0, 1.0, breakerResetProgress),
+          THREE.MathUtils.lerp(0.08, 0.65, breakerResetProgress),
+          0.05,
         );
+        ledMat.emissiveIntensity = 2.8 * pulse;
         faultLight.intensity = 3.2 * pulse;
       } else {
-        ledMat.color.setRGB(0.22, 1.85, 0.45);
+        ledMat.emissive.setRGB(0.14, 0.95, 0.34);
+        ledMat.emissiveIntensity = 1.45;
         faultLight.intensity = 0;
       }
     },
   };
+}
+
+function makeDoorSafetyPlateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = getCanvas2d(c);
+
+  // Weathered brushed aluminum plate with subtle dark oil vignette
+  const bg = ctx.createLinearGradient(0, 0, 512, 256);
+  bg.addColorStop(0, '#c8c4b4');
+  bg.addColorStop(0.5, '#b6b2a2');
+  bg.addColorStop(1, '#989486');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Double industrial border
+  ctx.strokeStyle = '#1b1f22';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 492, 236);
+
+  // Crimson WARNING / SECURITY header band
+  ctx.fillStyle = '#8f1b16';
+  ctx.fillRect(20, 20, 472, 62);
+  ctx.fillStyle = '#f3eee2';
+  ctx.font = '900 30px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('BOOTH 09 · REAR ACCESS', 256, 61);
+
+  // Crisp regulatory stencil copy
+  ctx.fillStyle = '#171b1e';
+  ctx.font = '900 26px monospace';
+  ctx.fillText('AUTHORIZED PERSONNEL ONLY', 256, 122);
+  ctx.font = '700 20px monospace';
+  ctx.fillText('ENGAGE 240V MAG-LOCK [L] AFTER 00:00', 256, 162);
+  ctx.fillStyle = '#5c1410';
+  ctx.font = '800 18px monospace';
+  ctx.fillText('DO NOT OPEN FOR UNIDENTIFIED KNOCKING', 256, 198);
+
+  // Subtle weathered corner scuffing
+  ctx.fillStyle = 'rgba(20, 22, 24, 0.14)';
+  ctx.fillRect(0, 226, 512, 30);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCorkFlyerTexture(title: string, lines: string[], accent: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 320;
+  const ctx = getCanvas2d(c);
+  ctx.fillStyle = '#dcd4bc';
+  ctx.fillRect(0, 0, 256, 320);
+  ctx.fillStyle = accent;
+  ctx.fillRect(14, 16, 228, 38);
+  ctx.fillStyle = '#f6f2e8';
+  ctx.font = '900 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(title, 128, 42);
+  ctx.fillStyle = '#1f2322';
+  ctx.font = '700 15px monospace';
+  ctx.textAlign = 'left';
+  lines.forEach((ln, idx) => {
+    ctx.fillText(ln, 18, 86 + idx * 28);
+  });
+  // Pushpin head at top center
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath();
+  ctx.arc(128, 12, 8, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Diegetic bolted aluminum rear-door safety placard & printed corkboard shift notices
+ * so the TAB rear booth view reads like a lived-in coastal highway security post.
+ */
+export function createRearDoorSignage(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'RearDoorSignage';
+
+  const screwMat = new THREE.MeshStandardMaterial({ color: 0x7b848c, roughness: 0.28, metalness: 0.90 });
+  const screwGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.006, 6);
+
+  // Bolted aluminum safety plate mounted cleanly on the right-center mid-rail of the armored rear door!
+  const plateGroup = new THREE.Group();
+  plateGroup.position.set(0.145, 1.24, 1.020);
+  plateGroup.rotation.y = Math.PI;
+  const plateTex = makeDoorSafetyPlateTexture();
+  const plateMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.16, 0.006),
+    new THREE.MeshStandardMaterial({
+      map: plateTex,
+      roughness: 0.44,
+      metalness: 0.46,
+    }),
+  );
+  plateGroup.add(plateMesh);
+  for (const sx of [-0.144, 0.144]) {
+    for (const sy of [-0.064, 0.064]) {
+      const sc = new THREE.Mesh(screwGeo, screwMat);
+      sc.rotation.x = Math.PI / 2;
+      sc.position.set(sx, sy, 0.004);
+      plateGroup.add(sc);
+    }
+  }
+  group.add(plateGroup);
+
+  // Printed coastal shift notices overlaying Booth_Corkboard flyers on the -X side wall!
+  const flyer1Tex = makeCorkFlyerTexture(
+    'ROUTE 1 NOTICE',
+    ['MILEPOST 52 CLOSED', 'COASTAL ROCKSLIDE', '----------------', 'HARBOR COVE LOCAL', 'PERMITS ONLY', '00:00 - 05:00'],
+    '#8f1b16',
+  );
+  const flyer1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.172, 0.222),
+    new THREE.MeshStandardMaterial({ map: flyer1Tex, roughness: 0.88, metalness: 0.02 }),
+  );
+  flyer1.position.set(-1.097, 1.63, 0.52);
+  flyer1.rotation.y = Math.PI / 2;
+  group.add(flyer1);
+
+  const flyer2Tex = makeCorkFlyerTexture(
+    '240V BREAKER',
+    ['IF LIGHTS DROP:', '1. CHECK REAR CAM', '2. LOCK DOOR [L]', '3. HOLD [B] 1.6s', '   ON WEST BOX', 'DO NOT EXIT BOOTH'],
+    '#b45309',
+  );
+  const flyer2 = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.182, 0.242),
+    new THREE.MeshStandardMaterial({ map: flyer2Tex, roughness: 0.88, metalness: 0.02 }),
+  );
+  flyer2.position.set(-1.097, 1.52, 0.74);
+  flyer2.rotation.y = Math.PI / 2;
+  group.add(flyer2);
+
+  return group;
 }

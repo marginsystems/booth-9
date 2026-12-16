@@ -9,7 +9,7 @@ export const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number 
   center: { yaw: 0.0, pitch: -0.15 },
   left: { yaw: 0.62, pitch: -0.22 },
   right: { yaw: -0.60, pitch: -0.18 },
-  rear: { yaw: Math.PI, pitch: -0.06 },
+  rear: { yaw: Math.PI, pitch: -0.02 },
 };
 
 export interface BoothInputController {

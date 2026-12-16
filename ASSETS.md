@@ -6,7 +6,7 @@ All shipped assets under `public/` are CC0 1.0 (Poly Haven), CC BY 4.0 (attribut
 
 Baked into `public/models/booth_world.glb`, `public/textures/lm_booth_int.webp`, `public/textures/lm_booth_ext.webp`, and `public/hdr/env_booth.hdr` via `blender/build_and_bake.py`:
 
-- **Models (CC0 1.0, Poly Haven):** `television_02`, `vintage_radio_transceiver`, `desk_lamp_arm_01`, `clipboard`, `plastic_thermos`, `cigarette_pack`, `vintage_lighter`, `vintage_flashlight`, `alarm_clock_01`, `binder_notebook`, `metal_toolbox`, `industrial_wall_lamp`, `korean_fire_extinguisher_01`, `metal_trash_can`, `wall_clock`, `fire_alarm`, `utility_box_01`, `security_camera_01`, `security_light`, `concrete_road_barrier_02`, `street_lamp_01`, `caged_hanging_light`.
+- **Models (CC0 1.0, Poly Haven):** `television_02`, `vintage_radio_transceiver`, `desk_lamp_arm_01`, `clipboard`, `plastic_thermos`, `cigarette_pack`, `vintage_lighter`, `vintage_flashlight`, `alarm_clock_01`, `binder_notebook`, `metal_toolbox`, `industrial_caged_sconce`, `medical_box`, `korean_fire_extinguisher_01`, `metal_trash_can`, `wall_clock`, `fire_alarm`, `utility_box_01`, `security_camera_01`, `security_light`, `concrete_road_barrier_02`, `street_lamp_01`, `caged_hanging_light`.
 - **Textures (CC0 1.0, Poly Haven):** `asphalt_04` (`public/textures/asphalt_*.jpg`), `forest_ground_04` (`public/textures/forest_*.webp` via `marginsystems/the-lost-storm@2ead84dc`), plus `old_linoleum_flooring_01`, `green_metal_rust`, `rusty_painted_metal`, `painted_metal_shutter`, `concrete_wall_008`, `painted_plaster_wall`, and `rust_coarse_01` baked into `booth_world.glb`.
 
 ## Vehicles & Coastal Highway Scenery (CC BY 4.0 & CC0 1.0)

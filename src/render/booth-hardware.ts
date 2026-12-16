@@ -11,6 +11,7 @@ import {
   createCoiledHandsetCord,
   createMachinedBreakerAssembly,
   createMachinedMagLockAssembly,
+  createRearDoorSignage,
 } from './hardware-props.ts';
 import { createSoftFogBeamMaterial } from './vehicle-headlights.ts';
 
@@ -425,8 +426,9 @@ export function createBoothHardware(
   register(clipHit, 'clipboard', 'READ SHIFT RULES & BOLO LOG', 'C');
 
   // ===========================================================================
-  // 6. MACHINED REAR ELECTROMAGNETIC MAG-LOCK & INDUSTRIAL 240V FUSE BREAKER!
+  // 6. MACHINED REAR ELECTROMAGNETIC MAG-LOCK, DOOR SIGNAGE & INDUSTRIAL 240V FUSE BREAKER!
   // ===========================================================================
+  group.add(createRearDoorSignage());
   const magLock = createMachinedMagLockAssembly();
   group.add(magLock.group);
   for (const m of magLock.hitMeshes) {
@@ -434,12 +436,13 @@ export function createBoothHardware(
   }
 
   const [bx, by, bz] = manifest.anchors.fuseBoxPos;
-  const breakerPos = new THREE.Vector3(bx - 0.14, by + 0.04, bz + 0.14);
+  const breakerPos = new THREE.Vector3(bx - 0.14, by + 0.02, bz + 0.04);
   if (fuseBoxProp) {
     const fb = new THREE.Box3().setFromObject(fuseBoxProp);
     const fc = new THREE.Vector3();
     fb.getCenter(fc);
-    breakerPos.set(fc.x - 0.16, fc.y + 0.06, fc.z + 0.12);
+    // Hug the front -X face of the flipped utility_box_01 cabinet cleanly inside the TAB view!
+    breakerPos.set(fb.min.x - 0.018, fc.y + 0.02, fc.z + 0.04);
   }
   const breakerFaultLight = new THREE.PointLight(0xff2218, 0, 3.8);
   const breakerAsm = createMachinedBreakerAssembly(breakerPos, breakerFaultLight);

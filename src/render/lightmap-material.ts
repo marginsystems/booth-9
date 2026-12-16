@@ -87,8 +87,9 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
       }
 
       void main() {
-        vec3 r1 = rainLayer(vUv, uTime * 1.05, 7.5);
-        vec3 r2 = rainLayer(vUv + vec2(0.41, 0.23), uTime * 0.78, 13.0);
+        vec2 rainUv = uFrosted > 0.5 ? vUv * vec2(0.85, 0.85) : vUv * vec2(1.65, 1.0);
+        vec3 r1 = rainLayer(rainUv, uTime * 1.05, 7.5);
+        vec3 r2 = rainLayer(rainUv + vec2(0.41, 0.23), uTime * 0.78, 13.0);
         float dropMask = clamp(r1.x + r2.x * 0.55, 0.0, 1.0);
         vec2 dropN = r1.yz + r2.yz * 0.45;
 
@@ -114,11 +115,15 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
         col += vec3(0.14, 0.38, 1.0) * uEmergencyBlue * (glint * 0.65 + dropMask * 0.22 + fresnel * 0.22);
 
         if (uFrosted > 0.5) {
-          vec2 grid = abs(fract(vUv * 8.0) - 0.5);
-          float wire = 1.0 - smoothstep(0.022, 0.042, min(grid.x, grid.y));
-          col = mix(col + vec3(0.02, 0.035, 0.04), vec3(0.02, 0.02, 0.025), wire * 0.88);
-          float alpha = clamp(0.07 + borderFog * 0.14 + dropMask * 0.06 + wire * 0.46, 0.07, 0.58);
-          gl_FragColor = vec4(col, alpha);
+          // Crisp 45-degree embedded industrial diamond safety-wire glass with dark transparent night view!
+          vec2 diagUv = vec2(vUv.x + vUv.y, vUv.x - vUv.y) * 9.5;
+          vec2 grid = abs(fract(diagUv) - 0.5);
+          float wire = 1.0 - smoothstep(0.016, 0.036, min(grid.x, grid.y));
+          vec3 wireCol = vec3(0.035, 0.04, 0.045) + sodiumCol * (0.06 + glint * 0.14);
+          vec3 rearCol = stormCol * (0.04 + uLightning * 0.22) + sodiumCol * (glint * 0.62 + fresnel * 0.16 + borderFog * 0.08);
+          rearCol = mix(rearCol, wireCol, wire * 0.92);
+          float alpha = clamp(0.035 + borderFog * 0.14 + dropMask * (0.08 + glint * 0.16) + wire * 0.42, 0.03, 0.56);
+          gl_FragColor = vec4(rearCol, alpha);
           return;
         }
 

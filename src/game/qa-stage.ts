@@ -164,6 +164,17 @@ export function createStageShot(
       return;
     }
 
+    if (preset === 'rear_clean') {
+      loadCar(0);
+      sim.station = 'rear';
+      sim.breachPhase = 'none';
+      sim.rearDeadboltLocked = true;
+      sim.breakerTripped = false;
+      sim.dread = 0.22;
+      cam.setAngles(Math.PI, -0.02);
+      return;
+    }
+
     if (preset === 'rear_prowler') {
       loadCar(4);
       sim.station = 'rear';
@@ -173,7 +184,7 @@ export function createStageShot(
       sim.rearDeadboltLocked = false;
       sim.breakerTripped = true;
       sim.dread = 0.72;
-      cam.setAngles(Math.PI, -0.04);
+      cam.setAngles(Math.PI, -0.02);
       return;
     }
 
