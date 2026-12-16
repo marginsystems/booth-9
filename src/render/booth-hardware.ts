@@ -6,6 +6,12 @@ import {
   type LiveFeedsRenderParams,
   makeButtonLabelTexture,
 } from './crt-feeds.ts';
+import {
+  createAnalogGaugeBinnacle,
+  createCoiledHandsetCord,
+  createMachinedBreakerAssembly,
+  createMachinedMagLockAssembly,
+} from './hardware-props.ts';
 import { createSoftFogBeamMaterial } from './vehicle-headlights.ts';
 
 export type InteractAction =
@@ -46,6 +52,7 @@ interface BoothHardwareSystem {
     time: number;
     gateOpen: boolean;
     denyFlash: number;
+    backupBattery: number;
     floodlightOn: boolean;
     floodHeat: number;
     floodOverheated: boolean;
@@ -133,13 +140,21 @@ export function createBoothHardware(
   const { crtButtonMeshes } = liveFeeds;
 
   // ===========================================================================
-  // 4. PHYSICAL TACTILE 3D DESK CONTROL CONSOLE (Directly Clickable + Glowing LEDs!)
+  // 4. MACHINED INDUSTRIAL 3D DESK CONTROL CONSOLE (Backlit Switches + Live Gauges + Coiled Cord!)
   // ===========================================================================
   const consoleGroup = new THREE.Group();
   consoleGroup.position.set(0.0, 0.995, -0.45);
   group.add(consoleGroup);
 
+  // Live 3-dial analog gauge binnacle (BATTERY 24V, FLOOD C, MAG COIL C) & helical coiled cord!
+  const gaugeBinnacle = createAnalogGaugeBinnacle();
+  consoleGroup.add(gaugeBinnacle.group);
+  group.add(createCoiledHandsetCord());
+
   const consoleBtns = new Map<InteractAction, { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; baseY: number }>();
+  const bezelCollarMat = new THREE.MeshStandardMaterial({ color: 0x0f1316, roughness: 0.44, metalness: 0.84 });
+  const screwMat = new THREE.MeshStandardMaterial({ color: 0x7a838a, roughness: 0.28, metalness: 0.92 });
+  const screwGeo = new THREE.CylinderGeometry(0.0038, 0.0038, 0.004, 6);
 
   const addConsoleButton = (
     action: InteractAction,
@@ -154,39 +169,69 @@ export function createBoothHardware(
     fullName: string,
     hotkey: string,
   ) => {
-    const tex = makeButtonLabelTexture(label, sub, accentHex, '#dce5e0');
+    const tex = makeButtonLabelTexture(label, sub, accentHex, '#e4ece8');
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
+      emissiveMap: tex,
       emissive: new THREE.Color(emissiveHex),
-      emissiveIntensity: 0.14,
-      roughness: 0.42,
-      metalness: 0.55,
+      emissiveIntensity: 0.26,
+      roughness: 0.28,
+      metalness: 0.24,
     });
-    // Beveled dark-steel switch housing bezel + recessed key cap
-    const housing = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.016, 0.018, d + 0.014),
-      new THREE.MeshStandardMaterial({ color: 0x0c0f11, roughness: 0.52, metalness: 0.78 }),
-    );
-    housing.position.set(x, 0.004, z);
-    housing.rotation.x = 0.14;
-    consoleGroup.add(housing);
+    const moduleGroup = new THREE.Group();
+    moduleGroup.position.set(x, 0.004, z);
+    moduleGroup.rotation.x = 0.14;
+    consoleGroup.add(moduleGroup);
 
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.022, d), mat);
-    mesh.position.set(x, 0.014, z);
-    mesh.rotation.x = 0.14;
-    consoleGroup.add(mesh);
-    consoleBtns.set(action, { mesh, mat, baseY: 0.014 });
+    // Cast-aluminum recessed switch collar bezel + 4 stainless corner hex screws
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.022, 0.016, d + 0.018), bezelCollarMat);
+    moduleGroup.add(housing);
+    for (const sx of [-(w * 0.5 + 0.005), w * 0.5 + 0.005]) {
+      for (const sz of [-(d * 0.5 + 0.004), d * 0.5 + 0.004]) {
+        const sc = new THREE.Mesh(screwGeo, screwMat);
+        sc.position.set(sx, 0.009, sz);
+        moduleGroup.add(sc);
+      }
+    }
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.018, d), mat);
+    mesh.position.set(0, 0.010, 0);
+    moduleGroup.add(mesh);
+    consoleBtns.set(action, { mesh, mat, baseY: 0.010 });
     register(mesh, action, fullName, hotkey);
   };
 
   // Row 1 (Back of console): FLOODLIGHT | INTERCOM | STEEL SHUTTER
-  addConsoleButton('floodlight', -0.235, -0.048, 0.185, 0.068, 'FLOOD', '[F]', '#e69b28', 0xffaa33, 'TOGGLE FLOODLIGHT', 'F');
-  addConsoleButton('intercom', 0.0, -0.048, 0.185, 0.068, 'INTERCOM', '[E]', '#38bdf8', 0x38bdf8, 'QUESTION DRIVER (INTERCOM)', 'E');
-  addConsoleButton('shutter', 0.235, -0.048, 0.185, 0.068, 'SHUTTER', '[SPACE]', '#e02d24', 0xff2b22, 'EMERGENCY STEEL SHUTTER', 'SPACE');
+  addConsoleButton('floodlight', -0.235, -0.046, 0.182, 0.064, 'FLOOD', '[F]', '#e69b28', 0xffaa33, 'TOGGLE FLOODLIGHT', 'F');
+  addConsoleButton('intercom', 0.0, -0.046, 0.182, 0.064, 'INTERCOM', '[E]', '#38bdf8', 0x38bdf8, 'QUESTION DRIVER (INTERCOM)', 'E');
+  addConsoleButton('shutter', 0.235, -0.046, 0.182, 0.064, 'SHUTTER', '[SPACE]', '#e02d24', 0xff2b22, 'EMERGENCY STEEL SHUTTER', 'SPACE');
+
+  // Hinged translucent crimson acrylic safety flip-cover guarding the [SPACE] SHUTTER switch!
+  const shutterGuardPivot = new THREE.Group();
+  shutterGuardPivot.position.set(0.235, 0.020, -0.082);
+  consoleGroup.add(shutterGuardPivot);
+  const guardLidMat = new THREE.MeshStandardMaterial({
+    color: 0xd92620,
+    emissive: new THREE.Color(0x550806),
+    emissiveIntensity: 0.25,
+    roughness: 0.16,
+    metalness: 0.10,
+    transparent: true,
+    opacity: 0.44,
+  });
+  const guardTop = new THREE.Mesh(new THREE.BoxGeometry(0.194, 0.004, 0.072), guardLidMat);
+  guardTop.position.set(0, 0.014, 0.036);
+  const guardSideL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.072), guardLidMat);
+  guardSideL.position.set(-0.095, 0.006, 0.036);
+  const guardSideR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.072), guardLidMat);
+  guardSideR.position.set(0.095, 0.006, 0.036);
+  const guardHinge = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.198, 10), screwMat);
+  guardHinge.rotation.z = Math.PI / 2;
+  shutterGuardPivot.add(guardTop, guardSideL, guardSideR, guardHinge);
 
   // Row 2 (Front of console): APPROVE / LIFT GATE (Green) | DENY / TURNBACK (Amber-Red)
-  addConsoleButton('approve', -0.145, 0.046, 0.255, 0.070, 'OPEN GATE', '[G]', '#22c55e', 0x22c55e, 'APPROVE & LIFT GATE', 'G');
-  addConsoleButton('deny', 0.145, 0.046, 0.255, 0.070, 'DENY LANE', '[X]', '#ea580c', 0xf97316, 'DENY & TURN BACK', 'X');
+  addConsoleButton('approve', -0.145, 0.048, 0.252, 0.066, 'OPEN GATE', '[G]', '#22c55e', 0x22c55e, 'APPROVE & LIFT GATE', 'G');
+  addConsoleButton('deny', 0.145, 0.048, 0.252, 0.066, 'DENY LANE', '[X]', '#ea580c', 0xf97316, 'DENY & TURN BACK', 'X');
 
   // Physical Floodlight Heat Bar LED strip along console top rim
   const heatBarMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.9, 0.35) });
@@ -194,15 +239,15 @@ export function createBoothHardware(
   heatBarMesh.position.set(-0.24, 0.032, -0.094);
   consoleGroup.add(heatBarMesh);
 
-  // Live 6-segment 3D Intercom Audio VU LED Bar above center Intercom button (0 Three.js lights!)
+  // Live 6-segment 3D Intercom Audio VU LED Bar cleanly framed in front of gauge binnacle above INTERCOM key!
   const vuSegments: Array<{ mat: THREE.MeshBasicMaterial; threshold: number; color: [number, number, number] }> = [];
-  const vuGeo = new THREE.BoxGeometry(0.022, 0.008, 0.012);
+  const vuGeo = new THREE.BoxGeometry(0.022, 0.008, 0.011);
   for (let i = 0; i < 6; i++) {
     const color: [number, number, number] =
       i < 3 ? [0.22, 2.2, 1.05] : i < 5 ? [2.6, 1.55, 0.2] : [3.1, 0.25, 0.16];
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.06, 0.09, 0.08) });
     const seg = new THREE.Mesh(vuGeo, mat);
-    seg.position.set(-0.0675 + i * 0.027, 0.032, -0.094);
+    seg.position.set(-0.0675 + i * 0.027, 0.025, -0.083);
     consoleGroup.add(seg);
     vuSegments.push({ mat, threshold: 0.06 + i * 0.15, color });
   }
@@ -214,7 +259,7 @@ export function createBoothHardware(
   const stickyCtx = getCanvas2d(stickyCanvas);
   const stickyTex = new THREE.CanvasTexture(stickyCanvas);
   stickyTex.colorSpace = THREE.SRGBColorSpace;
-  let lastStickyKey = '';
+  let lastStickyKey = '__init__';
   const redrawStickyNote = (notes: string[]) => {
     const key = notes.join('|');
     if (key === lastStickyKey) return;
@@ -275,10 +320,11 @@ export function createBoothHardware(
     new THREE.PlaneGeometry(0.21, 0.21),
     new THREE.MeshStandardMaterial({
       map: stickyTex,
-      roughness: 0.88,
+      emissiveMap: stickyTex,
+      roughness: 0.86,
       metalness: 0.02,
-      emissive: new THREE.Color(0x282008),
-      emissiveIntensity: 0.18,
+      emissive: new THREE.Color(0xffeeb5),
+      emissiveIntensity: 0.36,
     }),
   );
   const tapeMesh = new THREE.Mesh(
@@ -379,56 +425,28 @@ export function createBoothHardware(
   register(clipHit, 'clipboard', 'READ SHIFT RULES & BOLO LOG', 'C');
 
   // ===========================================================================
-  // 6. REAR STEEL DOOR SLIDING DEADBOLT & SPARKING FUSE BREAKER LEVER!
+  // 6. MACHINED REAR ELECTROMAGNETIC MAG-LOCK & INDUSTRIAL 240V FUSE BREAKER!
   // ===========================================================================
-  // Positioned cleanly at Y = 1.28 so it sits prominently beside the peephole when looking Rear!
-  const deadboltGroup = new THREE.Group();
-  deadboltGroup.position.set(-0.34, 1.28, 0.985);
-  group.add(deadboltGroup);
+  const magLock = createMachinedMagLockAssembly();
+  group.add(magLock.group);
+  for (const m of magLock.hitMeshes) {
+    register(m, 'deadbolt', 'ENGAGE REAR MAG-LOCK (TIMED)', 'L');
+  }
 
-  const boltPlate = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.11, 0.022),
-    new THREE.MeshStandardMaterial({ color: 0x24292c, roughness: 0.45, metalness: 0.8 }),
-  );
-  const boltSlide = new THREE.Mesh(
-    new THREE.BoxGeometry(0.17, 0.040, 0.048),
-    new THREE.MeshStandardMaterial({ color: 0xc2902e, roughness: 0.32, metalness: 0.85, emissive: new THREE.Color(0x281804) }),
-  );
-  boltSlide.position.set(0.03, 0, -0.024);
-  const boltLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.22, 0.14) });
-  const boltLed = new THREE.Mesh(new THREE.SphereGeometry(0.020, 10, 10), boltLedMat);
-  boltLed.position.set(0.0, 0.082, -0.015);
-  deadboltGroup.add(boltPlate, boltSlide, boltLed);
-  register(boltPlate, 'deadbolt', 'ENGAGE REAR MAG-LOCK (TIMED)', 'L');
-  register(boltSlide, 'deadbolt', 'ENGAGE REAR MAG-LOCK (TIMED)', 'L');
-
-  // Fuse Breaker Box Reset Lever & Red Fault Strobe clearly framed on rear-left wall when facing Rear!
-  const breakerGroup = new THREE.Group();
   const [bx, by, bz] = manifest.anchors.fuseBoxPos;
-  breakerGroup.position.set(bx - 0.14, by + 0.04, bz + 0.14);
+  const breakerPos = new THREE.Vector3(bx - 0.14, by + 0.04, bz + 0.14);
   if (fuseBoxProp) {
     const fb = new THREE.Box3().setFromObject(fuseBoxProp);
     const fc = new THREE.Vector3();
     fb.getCenter(fc);
-    breakerGroup.position.set(fc.x - 0.16, fc.y + 0.06, fc.z + 0.12);
+    breakerPos.set(fc.x - 0.16, fc.y + 0.06, fc.z + 0.12);
   }
-  const breakerBackplate = new THREE.Mesh(
-    new THREE.BoxGeometry(0.03, 0.26, 0.20),
-    new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.5, metalness: 0.7 }),
-  );
-  const breakerHandle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.10, 0.16, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0xd62418, roughness: 0.38, metalness: 0.5, emissive: new THREE.Color(0x660a06) }),
-  );
   const breakerFaultLight = new THREE.PointLight(0xff2218, 0, 3.8);
-  breakerFaultLight.position.set(-0.14, 0.12, 0);
-  const breakerLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.8, 0.4) });
-  const breakerLed = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), breakerLedMat);
-  breakerLed.position.set(-0.04, 0.16, 0);
-  breakerGroup.add(breakerBackplate, breakerHandle, breakerLed, breakerFaultLight);
-  group.add(breakerGroup);
-  register(breakerBackplate, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
-  register(breakerHandle, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
+  const breakerAsm = createMachinedBreakerAssembly(breakerPos, breakerFaultLight);
+  group.add(breakerAsm.group);
+  for (const m of breakerAsm.hitMeshes) {
+    register(m, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
+  }
 
   return {
     group,
@@ -454,6 +472,7 @@ export function createBoothHardware(
       time,
       gateOpen,
       denyFlash,
+      backupBattery,
       floodlightOn,
       floodHeat,
       floodOverheated,
@@ -516,7 +535,21 @@ export function createBoothHardware(
         heatBarMat.color.setRGB(0.25, 1.6, 0.55);
       }
 
-      // Console button tactile travel & active LED emissive glow
+      // Live 3-dial analog instrument gauges + backlit console switch travel + hinged shutter guard!
+      gaugeBinnacle.update({
+        battery01: backupBattery / 100,
+        floodHeat,
+        deadboltHeat,
+        breakerTripped,
+      });
+
+      const guardOpen = shutterClosed || hoveredAction === 'shutter' || breachActive;
+      shutterGuardPivot.rotation.x = THREE.MathUtils.lerp(
+        shutterGuardPivot.rotation.x,
+        guardOpen ? -1.18 : 0.14,
+        0.22,
+      );
+
       for (const [act, btn] of consoleBtns) {
         const isHovered = hoveredAction === act;
         const pressed =
@@ -524,8 +557,9 @@ export function createBoothHardware(
           (act === 'shutter' && shutterClosed) ||
           (act === 'approve' && gateOpen) ||
           (act === 'deny' && denyFlash > 0);
-        btn.mesh.position.y = THREE.MathUtils.lerp(btn.mesh.position.y, btn.baseY - (pressed ? 0.007 : 0), 0.25);
-        btn.mat.emissiveIntensity = (pressed ? 0.72 : 0.11) + (isHovered ? 0.35 : 0);
+        btn.mesh.position.y = THREE.MathUtils.lerp(btn.mesh.position.y, btn.baseY - (pressed ? 0.006 : 0), 0.25);
+        const baseGlow = breakerTripped ? 0.05 : pressed ? 0.92 : 0.28;
+        btn.mat.emissiveIntensity = baseGlow + (isHovered ? 0.36 : 0);
       }
 
       // CRT channel buttons subtle jewel indicator highlight
@@ -558,40 +592,19 @@ export function createBoothHardware(
         passMat.emissiveIntensity = hoveredAction === 'pass' ? 0.65 : 0.18 + Math.sin(time * 4) * 0.06;
       }
 
-      // Rear Electromagnetic Mag-Lock slide & thermal coil LED
-      boltSlide.position.x = THREE.MathUtils.lerp(boltSlide.position.x, rearDeadboltLocked ? -0.045 : 0.045, 0.24);
-      if (breakerTripped) {
-        boltLedMat.color.setRGB(0.18, 0.14, 0.14);
-      } else if (deadboltOverheated) {
-        const flash = Math.sin(time * 18) > 0 ? 1 : 0.2;
-        boltLedMat.color.setRGB(3.0 * flash, 0.65 * flash, 0.10);
-      } else if (rearDeadboltLocked) {
-        if (deadboltHeat > 0.65) {
-          boltLedMat.color.setRGB(2.6, 1.35, 0.18);
-        } else {
-          boltLedMat.color.setRGB(0.22, 2.4, 0.52);
-        }
-      } else {
-        boltLedMat.color.setRGB(2.4, 0.22, 0.14);
-      }
-
-      // Fuse Breaker tripped strobe & physical hold-to-reset lever crank!
-      const targetHandleAngle = breakerTripped
-        ? THREE.MathUtils.lerp(-0.55, 0.35, breakerResetProgress)
-        : 0.35;
-      breakerHandle.rotation.z = THREE.MathUtils.lerp(breakerHandle.rotation.z, targetHandleAngle, 0.26);
-      if (breakerTripped) {
-        const pulse = Math.sin(time * (breakerResetProgress > 0.01 ? 22 : 12)) > 0 ? 1 : 0.15;
-        breakerLedMat.color.setRGB(
-          THREE.MathUtils.lerp(3.2 * pulse, 2.6, breakerResetProgress),
-          THREE.MathUtils.lerp(0.12, 1.8, breakerResetProgress),
-          0.08,
-        );
-        breakerFaultLight.intensity = 3.2 * pulse;
-      } else {
-        breakerLedMat.color.setRGB(0.22, 1.8, 0.42);
-        breakerFaultLight.intensity = 0;
-      }
+      // Machined Rear Electromagnetic Mag-Lock & Industrial 240V Fuse Breaker Throw Lever!
+      magLock.update({
+        time,
+        locked: rearDeadboltLocked,
+        heat: deadboltHeat,
+        overheated: deadboltOverheated,
+        breakerTripped,
+      });
+      breakerAsm.update({
+        time,
+        breakerTripped,
+        breakerResetProgress,
+      });
     },
     dispose() {
       liveFeeds.dispose();

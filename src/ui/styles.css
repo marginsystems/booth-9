@@ -961,10 +961,24 @@ html, body {
 }
 .hud-top-right {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+  flex-shrink: 0;
+}
+.hud-top-right .hud-chip-btn {
+  padding: 5px 8px;
+  white-space: nowrap;
+}
+.hud-top-right .cam-badge {
+  white-space: nowrap;
+}
+@media (max-width: 1120px) {
+  .hud-top-right {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+  }
 }
 .mode-badge {
   padding: 4px 8px;

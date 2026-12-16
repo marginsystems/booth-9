@@ -17,7 +17,8 @@ src/
     vehicle-layout.ts          Shared vehicle stopX table (parity tested with VEHICLE_SPECS)
   render/                      Three.js WebGL2 rendering & procedural rigs
     booth-bounce-light.ts      @marginsystems/bounce-light scene setup & dynamic probe strength
-    booth-hardware.ts          Booth lights, desk control console, pass/clipboard, rear Mag-Lock & fuse breaker
+    booth-hardware.ts          Booth lights, backlit desk control console, pass/clipboard & BOLO sticky note
+    hardware-props.ts          Machined 3D analog gauge binnacle, coiled cord, copper-coil Mag-Lock & knife breaker
     canvas-utils.ts            Typed `getCanvas2d()` helper (zero `!` assertions)
     character-rigs.ts          MakeHuman, Suit, Doctor, Hollow Walker, crouched stowaway & jumpscare rigs
     crt-feeds.ts               Live GPU Thermal FLIR (Layer 3), Rear IR, Plate Cam & Exterior Convex Mirror

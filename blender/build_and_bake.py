@@ -296,12 +296,48 @@ class PolyHavenCache:
             if eo is not None and eo != joined:
                 bpy.data.objects.remove(eo, do_unlink=True)
 
+        # Remove opaque glass-cover polygons on clocks (so crisp dial faces & hands bake cleanly)
+        # and make the industrial bulkhead wall lamp's glass dome glow warm amber-crimson!
+        if asset_id in ("wall_clock", "alarm_clock_01"):
+            glass_slots = {
+                idx for idx, m in enumerate(joined.data.materials)
+                if m and "glass" in m.name.lower()
+            }
+            if glass_slots:
+                bm = bmesh.new()
+                bm.from_mesh(joined.data)
+                dead_faces = [f for f in bm.faces if f.material_index in glass_slots]
+                if dead_faces:
+                    bmesh.ops.delete(bm, geom=dead_faces, context='FACES')
+                    bm.to_mesh(joined.data)
+                bm.free()
+        elif asset_id == "industrial_wall_lamp":
+            for idx, m in enumerate(joined.data.materials):
+                if m and "glass" in m.name.lower():
+                    joined.data.materials[idx] = make_solid_mat(
+                        "Mat_RearBulkheadGlass",
+                        (1.0, 0.54, 0.24, 1.0),
+                        rough=0.18,
+                        metal=0.0,
+                        emis=(1.0, 0.42, 0.16),
+                        emis_str=8.5,
+                    )
+
         # Normalize pivot: center X/Y, bottom Z = 0 in Blender space!
         bpy.context.view_layer.update()
         # Raised from 0.22 to 0.38 per issue #3 so booth_world.glb stays 19.1 MB (< 50 MB GitHub limit vs 52.9 MB at 0.55)
-        if asset_id in ("concrete_road_barrier_02", "street_lamp_01", "metal_trash_can", "caged_hanging_light"):
+        if asset_id in (
+            "concrete_road_barrier_02",
+            "street_lamp_01",
+            "metal_trash_can",
+            "caged_hanging_light",
+            "binder_notebook",
+            "metal_toolbox",
+            "korean_fire_extinguisher_01",
+            "alarm_clock_01",
+        ):
             dec = joined.modifiers.new("Decimate", type='DECIMATE')
-            dec.ratio = 0.38
+            dec.ratio = 0.42
             bpy.ops.object.select_all(action='DESELECT')
             joined.select_set(True)
             bpy.context.view_layer.objects.active = joined
@@ -369,9 +405,11 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     m_paper = make_solid_mat("Mat_NotePaper", (0.76, 0.73, 0.64, 1.0), rough=0.88, metal=0.0)
 
     # Emissive meshes (excluded from diffuse lightmap bake, kept bright in GLB & Three.js)
-    m_fluor_glow = make_solid_mat("Mat_FluorTubeGlow", (0.85, 0.96, 0.90, 1.0), rough=0.1, metal=0.0, emis=(0.78, 0.98, 0.88), emis_str=9.0)
+    m_fluor_glow = make_solid_mat("Mat_FluorTubeGlow", (0.85, 0.96, 0.90, 1.0), rough=0.1, metal=0.0, emis=(0.72, 0.98, 0.86), emis_str=9.5)
     m_sodium_glow = make_solid_mat("Mat_SodiumLampGlow", (1.0, 0.68, 0.32, 1.0), rough=0.1, metal=0.0, emis=(1.0, 0.62, 0.22), emis_str=11.0)
-    m_desk_bulb = make_solid_mat("Mat_DeskLampGlow", (1.0, 0.80, 0.48, 1.0), rough=0.1, metal=0.0, emis=(1.0, 0.72, 0.34), emis_str=10.0)
+    m_desk_bulb = make_solid_mat("Mat_DeskLampGlow", (1.0, 0.80, 0.48, 1.0), rough=0.1, metal=0.0, emis=(1.0, 0.68, 0.28), emis_str=11.0)
+    m_rear_bulkhead_glow = make_solid_mat("Mat_RearBulkheadGlow", (1.0, 0.56, 0.28, 1.0), rough=0.15, metal=0.0, emis=(1.0, 0.42, 0.16), emis_str=10.0)
+    m_rubber_mat = make_solid_mat("Mat_RubberMat", (0.06, 0.065, 0.07, 1.0), rough=0.88, metal=0.02)
     m_glass = make_solid_mat("Mat_BoothGlassPlaceholder", (0.15, 0.22, 0.28, 1.0), rough=0.08, metal=0.05)
 
     # =========================================================================
@@ -427,15 +465,39 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     int_objs.append(make_box_t("RearDoor_BarL", (-0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
     int_objs.append(make_box_t("RearDoor_BarR", (0.11, 1.61, 1.015), (0.012, 0.44, 0.012), m_trim_dark, bevel=0.001, col=col_int))
 
-    # Heavy Steel Door Hinges, Kickplate & Bolt Plates on Rear Steel Door
+    # Heavy Steel Door Hinges, Kickplate, Panic Push-Bar, Door Closer & Vision Bolts on Rear Steel Door
     int_objs.append(make_box_t("RearDoor_Kickplate", (0.0, 0.14, 1.002), (0.82, 0.24, 0.012), m_stainless, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("RearDoor_LowerPanelFrame", (0.0, 0.66, 0.998), (0.64, 0.56, 0.016), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicRail", (0.0, 0.98, 0.968), (0.68, 0.052, 0.028), m_stainless, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicBracketL", (-0.33, 0.98, 0.992), (0.06, 0.085, 0.036), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_PanicBracketR", (0.33, 0.98, 0.992), (0.06, 0.085, 0.036), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("RearDoor_CloserBody", (0.24, 1.98, 0.985), (0.24, 0.062, 0.052), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("RearDoor_CloserArm", (0.08, 2.02, 0.955), (0.26, 0.016, 0.016), m_stainless, bevel=0.002, col=col_int))
+    for pbx in (-0.21, 0.0, 0.21):
+        for pby in (1.39, 1.83):
+            int_objs.append(make_cyl_t(f"RearDoor_PeepBolt_{int(pbx*100)}_{int(pby*100)}", (pbx, pby, 0.966), 0.007, 0.012, m_stainless, segs=8, axis='Z', col=col_int))
     for hy, tag in [(0.34, "Bot"), (1.04, "Mid"), (1.76, "Top")]:
         int_objs.append(make_cyl_t(f"RearDoor_Hinge_{tag}", (0.435, hy, 1.00), 0.016, 0.11, m_trim_dark, segs=12, axis='Y', col=col_int))
 
-    # Ceiling Electrical Conduit Pipes, Junction Box & Wall Ventilation Louver
+    # Interior Structural Steel Corner Pilasters, Baseboard Skirting, Wainscoting Trim & Anti-Fatigue Floor Mat
+    for cx, cz, ctag in [(-1.12, -0.87, "FL"), (1.12, -0.87, "FR"), (-1.12, 0.97, "BL"), (1.12, 0.97, "BR")]:
+        int_objs.append(make_box_t(f"Booth_CornerTrim_{ctag}", (cx, 1.28, cz), (0.065, 2.52, 0.065), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Booth_BackChairRailL", (-0.82, 0.96, 0.972), (0.70, 0.045, 0.024), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BackChairRailR", (0.82, 0.96, 0.972), (0.70, 0.045, 0.024), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BaseboardBackL", (-0.82, 0.06, 0.972), (0.72, 0.12, 0.024), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_BaseboardBackR", (0.82, 0.06, 0.972), (0.72, 0.12, 0.024), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_LeftChairRail", (-1.12, 0.96, 0.64), (0.024, 0.045, 0.72), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_RightChairRail", (1.12, 0.96, 0.62), (0.024, 0.045, 0.74), m_trim_dark, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Booth_FloorMat", (0.0, 0.008, 0.36), (1.18, 0.016, 0.92), m_rubber_mat, bevel=0.004, col=col_int))
+
+    # Ceiling Electrical Conduit Pipes, Junction Boxes, Rear Power Drop & Wall Ventilation Louver
     int_objs.append(make_cyl_t("Ceiling_Conduit_Main", (0.0, 2.51, 0.34), 0.015, 2.18, m_rust, segs=12, axis='X', col=col_int))
     int_objs.append(make_cyl_t("Ceiling_Conduit_Drop", (0.98, 2.51, 0.22), 0.014, 1.18, m_rust, segs=12, axis='Z', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_FuseDrop", (1.11, 2.02, 0.62), 0.014, 0.96, m_rust, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_BulkheadFeed", (0.48, 2.24, 0.965), 0.013, 0.98, m_rust, segs=12, axis='X', col=col_int))
+    int_objs.append(make_cyl_t("Rear_Conduit_AlarmDrop", (-0.74, 2.02, 0.965), 0.012, 0.98, m_rust, segs=12, axis='Y', col=col_int))
     int_objs.append(make_box_t("Ceiling_JunctionBox", (0.98, 2.48, 0.34), (0.14, 0.07, 0.14), m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Rear_JunctionBox", (0.98, 2.24, 0.96), (0.10, 0.10, 0.06), m_trim_dark, bevel=0.003, col=col_int))
     int_objs.append(make_box_t("Booth_VentFrame", (-1.12, 2.18, 0.66), (0.03, 0.24, 0.36), m_trim_dark, bevel=0.003, col=col_int))
     for vi in range(5):
         int_objs.append(make_box_t(f"Booth_VentSlat_{vi}", (-1.105, 2.10 + vi * 0.04, 0.66), (0.016, 0.012, 0.31), m_rust, bevel=0.001, col=col_int))
@@ -487,8 +549,12 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     # Protective steel counter bullnose molding along front edge of desk
     int_objs.append(make_box_t("Desk_FrontEdgeTrim", (0.0, 0.885, -0.268), (2.26, 0.050, 0.022), m_trim_dark, bevel=0.004, col=col_int))
 
-    # Ceiling Fluorescent Fixture Housing & Glowing Tube
-    int_objs.append(make_box_t("Ceiling_FluorHousing", (0.0, 2.50, -0.10), (1.16, 0.06, 0.18), m_counter, bevel=0.004, col=col_int))
+    # Ceiling Louvered Fluorescent Fixture Housing, Baffle Blades & Glowing Tube
+    int_objs.append(make_box_t("Ceiling_FluorHousing", (0.0, 2.50, -0.10), (1.18, 0.06, 0.20), m_counter, bevel=0.004, col=col_int))
+    int_objs.append(make_box_t("Ceiling_FluorSideF", (0.0, 2.45, -0.20), (1.18, 0.075, 0.014), m_trim_dark, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("Ceiling_FluorSideB", (0.0, 2.45, 0.00), (1.18, 0.075, 0.014), m_trim_dark, bevel=0.002, col=col_int))
+    for bi, bx in enumerate((-0.44, -0.22, 0.0, 0.22, 0.44)):
+        int_objs.append(make_box_t(f"Ceiling_FluorBaffle_{bi}", (bx, 2.435, -0.10), (0.012, 0.055, 0.19), m_trim_dark, bevel=0.001, col=col_int))
     fluor_tube = make_cyl_t("FluorTube_Glow", (0.0, 2.45, -0.10), 0.022, 1.06, m_fluor_glow, segs=16, axis='X', col=col_int)
 
     # =========================================================================
@@ -518,20 +584,27 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     if clip_obj:
         int_objs.append(clip_obj)
 
-    # Night-Shift Coffee Thermos, Cigarette Pack, Lighter & Vintage Flashlight
+    # Night-Shift Desk & Rear Booth CC0 Photogrammetry Props (Poly Haven front faces +Y in Blender = -Z in Three.js at yaw=0!)
     for aid, nm, pt, sc, yw in [
         ("plastic_thermos", "Prop_Thermos", (-0.82, 0.908, -0.54), 0.85, 25.0),
+        ("alarm_clock_01", "Prop_AlarmClock", (-0.60, 0.908, -0.70), 0.68, -158.0),
+        ("binder_notebook", "Prop_LogBinder", (-0.78, 0.908, 0.08), 0.52, 74.0),
         ("cigarette_pack", "Prop_Cigarettes", (-0.42, 0.908, -0.62), 1.0, -32.0),
         ("vintage_lighter", "Prop_Lighter", (-0.36, 0.908, -0.58), 1.0, 48.0),
         ("vintage_flashlight", "Prop_Flashlight", (0.50, 0.908, -0.66), 0.82, 118.0),
-        ("metal_trash_can", "Prop_TrashCan", (-0.85, 0.0, 0.62), 0.56, 15.0),
-        ("wall_clock", "Prop_WallClock", (0.85, 1.98, 0.97), 0.88, 0.0),
-        ("fire_alarm", "Prop_FireAlarm", (-0.72, 1.48, 0.97), 1.05, 0.0),
+        ("metal_trash_can", "Prop_TrashCan", (-0.88, 0.0, 0.44), 0.56, 15.0),
+        ("korean_fire_extinguisher_01", "Prop_FireExtinguisher", (-0.76, 0.0, 0.78), 0.86, 152.0),
+        ("metal_toolbox", "Prop_MetalToolbox", (0.84, 0.0, 0.64), 0.78, -108.0),
+        ("wall_clock", "Prop_WallClock", (0.74, 1.72, 0.965), 0.84, 0.0),
+        ("fire_alarm", "Prop_FireAlarm", (-0.74, 1.46, 0.97), 1.15, 0.0),
+        ("industrial_wall_lamp", "Prop_RearBulkheadLamp", (0.0, 2.04, 0.935), 0.64, 180.0),
         ("utility_box_01", "Prop_FuseBreakerBox", (1.02, 1.02, 0.62), 0.56, 90.0),
     ]:
         o = cache.place(aid, nm, pt, scale=sc, yaw_deg=yw, col=col_int)
         if o:
             int_objs.append(o)
+    # Emissive warm amber-crimson bulkhead diffuser tucked cleanly inside Prop_RearBulkheadLamp cage!
+    make_cyl_t("RearBulkhead_Glow", (0.0, 2.15, 0.91), 0.032, 0.075, m_rear_bulkhead_glow, segs=14, axis='Y', col=col_int)
 
     # =========================================================================
     # 4. GLASS PANES (excluded from bake, styled in Three.js with custom Rain-On-Glass shader!)
@@ -676,14 +749,20 @@ def setup_night_storm_lighting():
         obj.location = t2b(*pos_t)
         return obj
 
-    # 1. Interior flickering sickly-cool overhead fluorescent tube (dim enough to keep shadows moody!)
-    add_area("L_InteriorFluor", (0.0, 2.41, -0.10), (0.0, 0.0, -0.10), 22.0, (0.78, 0.98, 0.88), 1.02, 0.14)
+    # 1. Interior flickering sickly-cool louvered overhead fluorescent tube (moody teal-mint ceiling bounce!)
+    add_area("L_InteriorFluor", (0.0, 2.39, -0.10), (0.0, 0.0, -0.10), 21.0, (0.68, 0.98, 0.86), 1.02, 0.14)
 
-    # 2. Warm 2600K Desk Lamp casting intimate golden hero pool across clipboard, radio & left counter!
-    add_point("L_DeskLamp", (-0.74, 1.24, -0.54), 16.0, (1.0, 0.68, 0.30), radius=0.05)
+    # 2. Warm 2350K Desk Lamp casting sumptuous amber hero pool across clipboard, alarm clock, thermos & radio!
+    add_point("L_DeskLamp", (-0.75, 1.24, -0.55), 24.0, (1.0, 0.62, 0.22), radius=0.05)
 
-    # 3. Subtle emerald-cyan CRT screen bounce on right desk wing!
-    add_point("L_CRTBounce", (0.58, 1.12, -0.26), 3.2, (0.35, 0.92, 0.65), radius=0.08)
+    # 3. Saturated emerald-cyan CRT screen glow placed cleanly in front of screen glass (zero bezel clip!)
+    add_area("L_CRTBounce", (0.54, 1.11, -0.18), (-0.20, 0.96, 0.42), 5.6, (0.24, 0.96, 0.72), 0.28, 0.22)
+
+    # 4. Rear Industrial Caged Bulkhead Sconce casting warm amber-crimson rim down rear steel door, Mag-Lock & fuse box!
+    add_point("L_RearBulkhead", (0.0, 2.12, 0.80), 21.0, (1.0, 0.42, 0.16), radius=0.07)
+
+    # 5. Subtle warm backlit console instrument binnacle glow lifting switches & desk bullnose
+    add_point("L_ConsoleGlow", (0.0, 1.07, -0.46), 1.5, (1.0, 0.72, 0.36), radius=0.06)
 
     # 4. Exterior Sodium-Vapor Canopy Soffit Floods (signature moody amber coastal toll glow!)
     add_area("L_CanopySodium_C", (0.0, 3.74, -2.55), (0.0, 0.0, -2.55), 320.0, (1.0, 0.58, 0.20), 0.65, 0.45)
@@ -1005,7 +1084,7 @@ def main():
         ensure_lightmap_uvs(objs, uv_name="UVMap_LM", margin=0.003)
         for o in objs:
             manifest["meshAtlasMap"][o.name] = gname
-        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=192)
+        baked = bake_atlas_combined(objs, f"LM_{gname}", args.atlas_size, samples=224 if gname == "booth_int" else 192)
         out_p = PUBLIC / "textures" / f"lm_{gname}.webp"
         save_lightmap_webp(baked, out_p)
         manifest["lightmaps"][gname] = f"./textures/lm_{gname}.webp"

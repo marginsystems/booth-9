@@ -224,6 +224,7 @@ export interface BoothWorldRefs {
   rainGlassMats: THREE.ShaderMaterial[];
   fluorTubeMat: THREE.MeshBasicMaterial | null;
   deskBulbMat: THREE.MeshBasicMaterial | null;
+  rearBulkheadMat: THREE.MeshBasicMaterial | null;
   sodiumBulbMats: THREE.MeshBasicMaterial[];
   interiorLightmappedMats: THREE.MeshStandardMaterial[];
   crtPropMesh: THREE.Object3D | null;
@@ -243,6 +244,7 @@ export function applyCyclesLightmapsToBooth(
     rainGlassMats: [],
     fluorTubeMat: null,
     deskBulbMat: null,
+    rearBulkheadMat: null,
     sodiumBulbMats: [],
     interiorLightmappedMats: [],
     crtPropMesh: null,
@@ -283,6 +285,13 @@ export function applyCyclesLightmapsToBooth(
       const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.72, 0.72) });
       obj.material = m;
       refs.deskBulbMat = m;
+      return;
+    }
+
+    if (nm.startsWith('RearBulkhead_Glow')) {
+      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.05, 0.36) });
+      obj.material = m;
+      refs.rearBulkheadMat = m;
       return;
     }
 

@@ -14,6 +14,7 @@ RAW = ROOT / "assets_raw"
 MODELS = [
     "vintage_radio_transceiver",
     "television_02",
+    "desk_lamp_arm_01",
     "clipboard",
     "plastic_thermos",
     "security_camera_01",
@@ -28,6 +29,11 @@ MODELS = [
     "cigarette_pack",
     "vintage_lighter",
     "vintage_flashlight",
+    "alarm_clock_01",
+    "industrial_wall_lamp",
+    "korean_fire_extinguisher_01",
+    "binder_notebook",
+    "metal_toolbox",
 ]
 
 TEXTURES = [

@@ -22,7 +22,7 @@ import {
 } from '../three-kit/bounce-light/worker-client.ts';
 import type { BoothManifest } from '../sim/types.ts';
 
-const BOOTH_BOUNCE_CONFIG = {
+const EXTERIOR_BOUNCE_CONFIG = {
   arrivalSeconds: 0.65,
   diffuseGain: 1.48,
   ambientFloor: 0.02,
@@ -33,11 +33,26 @@ const BOOTH_BOUNCE_CONFIG = {
   wetness: 0.96,
 } as const;
 
+const INTERIOR_BOUNCE_CONFIG = {
+  arrivalSeconds: 0.55,
+  // Balanced with the 2048px Cycles lightmap: crisp directional specular & colored bounce vectors without washing out AO!
+  diffuseGain: 0.56,
+  ambientFloor: 0.01,
+  specularGain: 1.62,
+  wetSpecularBoost: 1.15,
+  wetRoadSheen: 0.14,
+  clearcoatGain: 1.28,
+  wetness: 0.22,
+} as const;
+
 export interface BoothBounceLightSystem {
   readonly uniforms: BounceUniforms;
+  readonly interiorUniforms: BounceUniforms;
   readonly ready: Promise<BounceStats | null>;
   stats: () => BounceStats | null;
+  interiorStats: () => BounceStats | null;
   attach: (root: THREE.Object3D) => void;
+  attachInterior: (root: THREE.Object3D) => void;
   withSuspended: <T>(work: () => T) => T;
   update: (params: {
     dt: number;
@@ -45,12 +60,13 @@ export interface BoothBounceLightSystem {
     fluorFlicker: number;
     floodlightOn: boolean;
     lightning: number;
+    breachActive?: boolean;
   }) => void;
   dispose: () => void;
 }
 
 /**
- * Builds Booth 9's physical 3D AABB occlusion geometry and multi-bounce emitters
+ * Builds Booth 9's exterior highway 3D AABB occlusion geometry and multi-bounce emitters
  * for @marginsystems/bounce-light (0.1.0@cdb8c2f), matching the precompute-once,
  * GPU-sampled light-field architecture used in Coastline and The Lost Storm.
  */
@@ -59,8 +75,6 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
   const [fx, fy, fz] = manifest.anchors.fluorPos;
   const [dx, dy, dz] = manifest.anchors.deskLampPos;
 
-  // 3D AABB occluders representing Booth 9 walls (with window cutouts), roof,
-  // structural canopy trusses/columns, highway jersey barriers, and guardrails.
   const blockers: BounceBox[] = [
     // Booth front knee wall (below service glass) & header (above service glass)
     { minX: -1.16, maxX: 1.16, minY: 0.0, maxY: 0.95, minZ: -1.04, maxZ: -0.86 },
@@ -83,7 +97,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
     { minX: 2.18, maxX: 2.72, minY: 0.0, maxY: 3.92, minZ: -0.02, maxZ: 0.52 },
     // Far highway concrete jersey barriers & W-beam guardrail bank
     { minX: -22.0, maxX: 22.0, minY: 0.0, maxY: 0.88, minZ: -5.35, maxZ: -4.65 },
-    // Sculpted coastal hillside & cliff embankment behind Route 1 (occludes sodium light for deep horror forest shadows!)
+    // Sculpted coastal hillside & cliff embankment behind Route 1
     { minX: -24.0, maxX: 24.0, minY: 0.0, maxY: 3.85, minZ: -14.0, maxZ: -6.8 },
     // Rear alley road barriers & wooded rear embankment
     { minX: -5.0, maxX: -2.6, minY: 0.0, maxY: 0.85, minZ: 3.35, maxZ: 3.95 },
@@ -91,8 +105,6 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
     { minX: -18.0, maxX: 18.0, minY: 0.0, maxY: 3.20, minZ: 6.8, maxZ: 12.0 },
   ];
 
-  // Physical emitters + auto floor/wall bounce patches precomputed once into the 2.5D volume
-  // Replaces redundant raw PointLights (canopySodium, rearSconceLight, interiorFluorLight, hemi)!
   const lights: BounceLightSource[] = [
     // 1. Overhead canopy sodium-vapor soffit area light directly above toll lane
     {
@@ -122,7 +134,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       power: 20.0,
       reach: 21.0,
     },
-    // 3. Booth 9 interior overhead fluorescent tube (casts cool green-white bounce inside & spills out window)
+    // 3. Booth 9 interior overhead fluorescent tube spill
     {
       kind: 'line',
       start: [fx - 0.52, fy - 0.06, fz],
@@ -132,7 +144,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       reach: 8.2,
       samples: 3,
     },
-    // 4. Booth 9 front service window spill rect (carries warm-cool interior glow onto driver faces & wet paint)
+    // 4. Booth 9 front service window spill rect onto driver faces & wet paint
     {
       kind: 'rect',
       center: [0.0, 1.48, -1.16],
@@ -145,7 +157,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       samplesV: 2,
       facing: { normal: [0, 0, -1], frontBias: 0.58, backCutoff: -0.05 },
     },
-    // 5. Warm tungsten gooseneck desk lamp inside booth
+    // 5. Warm tungsten gooseneck desk lamp spill
     {
       kind: 'point',
       position: [dx + 0.06, dy - 0.12, dz + 0.06],
@@ -153,7 +165,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       power: 3.6,
       reach: 4.6,
     },
-    // 6. Rear alley sodium sconce & rear lot streetlamp (bounced rim lighting for CAM-02 & prowler)
+    // 6. Rear alley sodium sconce & rear lot streetlamp
     {
       kind: 'point',
       position: [0.0, 2.38, 1.42],
@@ -168,7 +180,7 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
       power: 14.5,
       reach: 17.5,
     },
-    // 7. Deep midnight-indigo overcast coastal storm sky fill (moody cold-blue clearcoat & puddle highlights)
+    // 7. Deep midnight-indigo overcast coastal storm sky fill
     {
       kind: 'rect',
       center: [0.0, 7.2, laneZ - 3.5],
@@ -206,83 +218,248 @@ export function buildBoothBounceScene(manifest: BoothManifest): BounceScene {
 }
 
 /**
- * Precomputes Booth 9's 2.5D paged irradiance + directional probe volume ONCE off the main thread
- * (Web Worker with transferable ArrayBuffers, sliced fallback if unavailable), installs it into
- * GPU memory once, and samples strictly from memory every frame with zero runtime rebakes.
+ * Builds Booth 9's dedicated HIGH-RESOLUTION interior precomputed irradiance + directional
+ * light-vector volume (`12.5 cm` irradiance cells, `20 cm` vector probes) matching the
+ * multi-zone Cycles interior rig: warm tungsten desk lamp, cool-mint overhead fluorescent,
+ * emerald-cyan CRT screen, amber-crimson rear bulkhead sconce, console dial glow, and storm spill.
+ */
+export function buildBoothInteriorBounceScene(manifest: BoothManifest): BounceScene {
+  const [fx, fy, fz] = manifest.anchors.fluorPos;
+  const [dx, dy, dz] = manifest.anchors.deskLampPos;
+  const [cx, cy, cz] = manifest.anchors.crtCenter;
+
+  // Perimeter structural walls & under-counter apron generate real interior multi-bounce wall/floor patches
+  const blockers: BounceBox[] = [
+    // Exterior wall shells framing the 2.4m x 2.0m booth cavity
+    { minX: -1.42, maxX: -1.24, minY: 0.0, maxY: 2.60, minZ: -1.16, maxZ: 1.24 },
+    { minX: 1.24, maxX: 1.42, minY: 0.0, maxY: 2.60, minZ: -1.16, maxZ: 1.24 },
+    { minX: -1.42, maxX: 1.42, minY: 0.0, maxY: 2.60, minZ: 1.10, maxZ: 1.28 },
+    { minX: -1.42, maxX: 1.42, minY: 0.0, maxY: 0.90, minZ: -1.18, maxZ: -1.00 },
+    { minX: -1.42, maxX: 1.42, minY: 2.54, maxY: 2.74, minZ: -1.18, maxZ: 1.26 },
+    // Solid steel counter base apron beneath the wrap-around desk
+    { minX: -1.12, maxX: 1.12, minY: 0.0, maxY: 0.86, minZ: -0.92, maxZ: -0.66 },
+  ];
+
+  const lights: BounceLightSource[] = [
+    // 1. Warm 2350K tungsten gooseneck desk lamp (left desk hero pool -> directional amber vector!)
+    {
+      kind: 'point',
+      position: [dx + 0.10, dy - 0.18, dz + 0.06],
+      color: [1.0, 0.48, 0.10],
+      power: 1.85,
+      reach: 2.2,
+    },
+    // 2. Sickly cool-mint louvered overhead fluorescent tube (top-down directional vector!)
+    {
+      kind: 'line',
+      start: [fx - 0.50, fy - 0.06, fz],
+      end: [fx + 0.50, fy - 0.06, fz],
+      color: [0.48, 0.96, 0.78],
+      power: 1.10,
+      reach: 3.0,
+      samples: 4,
+    },
+    // 3. Saturated emerald-cyan CRT screen glow directed toward the right desk & console!
+    {
+      kind: 'rect',
+      center: [cx - 0.11, cy + 0.04, cz + 0.10],
+      axisU: [0.26, 0, 0.15],
+      axisV: [0, 0.22, 0],
+      color: [0.10, 0.98, 0.68],
+      power: 1.65,
+      reach: 2.2,
+      samplesU: 2,
+      samplesV: 2,
+      facing: { normal: [-0.52, 0.0, 0.85], frontBias: 0.62, backCutoff: -0.10 },
+    },
+    // 4. Rear industrial caged bulkhead sconce (warm amber-crimson rim lighting rear steel door & Mag-Lock!)
+    {
+      kind: 'point',
+      position: [0.0, 2.12, 0.84],
+      color: [1.0, 0.30, 0.08],
+      power: 1.90,
+      reach: 2.6,
+    },
+    // 5. Subtle warm backlit console switch & analog dial glow
+    {
+      kind: 'line',
+      start: [-0.28, 1.06, -0.45],
+      end: [0.28, 1.06, -0.45],
+      color: [1.0, 0.62, 0.20],
+      power: 0.42,
+      reach: 1.2,
+      samples: 3,
+    },
+    // 6. Midnight storm-blue moonlight grazing inward through front service glass
+    {
+      kind: 'rect',
+      center: [0.0, 1.56, -0.94],
+      axisU: [1.35, 0, 0],
+      axisV: [0, 0.68, 0],
+      color: [0.32, 0.54, 1.0],
+      power: 0.62,
+      reach: 2.4,
+      samplesU: 2,
+      samplesV: 2,
+      facing: { normal: [0, 0, 1], frontBias: 0.56, backCutoff: -0.05 },
+    },
+  ];
+
+  return {
+    blockers,
+    lights,
+    settings: {
+      bounds: { minX: -2.0, maxX: 2.0, minZ: -2.0, maxZ: 2.0 },
+      pageMetres: 2.0,
+      innerCells: 16,
+      dirInnerCells: 10,
+      heights: [0.30, 0.96, 1.54, 2.32],
+      topFade: [3.2, 4.8],
+      maxIrradiance: 8.0,
+      softening: 0.55,
+      includeAutoBounce: true,
+      autoBounce: {
+        floorAlbedo: 0.22,
+        wallAlbedo: 0.22,
+        bounceReach: 3.2,
+      },
+    },
+  };
+}
+
+/**
+ * Precomputes Booth 9's dual 2.5D paged irradiance + directional light-vector volumes ONCE
+ * off the main thread (exterior highway field + high-resolution 12.5 cm / 20 cm booth interior
+ * vector field), installs both into GPU memory once, and samples strictly from memory every frame.
  */
 export function createBoothBounceLightSystem(
   manifest: BoothManifest,
   options?: Pick<BounceBakeAsyncOptions, 'useWorker' | 'createWorker'>,
 ): BoothBounceLightSystem {
   const uniforms = createBounceUniforms({
-    diffuseGain: BOOTH_BOUNCE_CONFIG.diffuseGain,
-    ambientFloor: BOOTH_BOUNCE_CONFIG.ambientFloor,
-    specularGain: BOOTH_BOUNCE_CONFIG.specularGain,
-    wetSpecularBoost: BOOTH_BOUNCE_CONFIG.wetSpecularBoost,
-    wetRoadSheen: BOOTH_BOUNCE_CONFIG.wetRoadSheen,
-    clearcoatGain: BOOTH_BOUNCE_CONFIG.clearcoatGain,
+    diffuseGain: EXTERIOR_BOUNCE_CONFIG.diffuseGain,
+    ambientFloor: EXTERIOR_BOUNCE_CONFIG.ambientFloor,
+    specularGain: EXTERIOR_BOUNCE_CONFIG.specularGain,
+    wetSpecularBoost: EXTERIOR_BOUNCE_CONFIG.wetSpecularBoost,
+    wetRoadSheen: EXTERIOR_BOUNCE_CONFIG.wetRoadSheen,
+    clearcoatGain: EXTERIOR_BOUNCE_CONFIG.clearcoatGain,
   });
 
-  const scene = buildBoothBounceScene(manifest);
-  const abort = new AbortController();
-  const arrival = createBounceArrival({ seconds: BOOTH_BOUNCE_CONFIG.arrivalSeconds });
-  const token = arrival.begin();
+  const interiorUniforms = createBounceUniforms({
+    diffuseGain: INTERIOR_BOUNCE_CONFIG.diffuseGain,
+    ambientFloor: INTERIOR_BOUNCE_CONFIG.ambientFloor,
+    specularGain: INTERIOR_BOUNCE_CONFIG.specularGain,
+    wetSpecularBoost: INTERIOR_BOUNCE_CONFIG.wetSpecularBoost,
+    wetRoadSheen: INTERIOR_BOUNCE_CONFIG.wetRoadSheen,
+    clearcoatGain: INTERIOR_BOUNCE_CONFIG.clearcoatGain,
+  });
 
-  let gpuVolume: BounceGpuVolume | null = null;
-  let installedStats: BounceStats | null = null;
+  const extScene = buildBoothBounceScene(manifest);
+  const intScene = buildBoothInteriorBounceScene(manifest);
+  const abort = new AbortController();
+  const extArrival = createBounceArrival({ seconds: EXTERIOR_BOUNCE_CONFIG.arrivalSeconds });
+  const intArrival = createBounceArrival({ seconds: INTERIOR_BOUNCE_CONFIG.arrivalSeconds });
+  const extToken = extArrival.begin();
+  const intToken = intArrival.begin();
+
+  let extGpuVolume: BounceGpuVolume | null = null;
+  let intGpuVolume: BounceGpuVolume | null = null;
+  let extStats: BounceStats | null = null;
+  let intStats: BounceStats | null = null;
   let disposed = false;
   let elapsedSec = 0;
 
-  const ready: Promise<BounceStats | null> = bakeBounceLightAsync(scene, {
+  const bakeOpts: BounceBakeAsyncOptions = {
     signal: abort.signal,
     ...(options?.useWorker === undefined ? {} : { useWorker: options.useWorker }),
     ...(options?.createWorker === undefined ? {} : { createWorker: options.createWorker }),
-  })
+  };
+
+  const extReady = bakeBounceLightAsync(extScene, bakeOpts)
     .then((volume): BounceStats | null => {
       if (disposed || volume === null) return null;
-      gpuVolume = installBounceVolume(uniforms, volume, gpuVolume);
-      setBounceWetness(uniforms, BOOTH_BOUNCE_CONFIG.wetness);
-      arrival.markReady(token);
-      installedStats = volume.stats;
+      extGpuVolume = installBounceVolume(uniforms, volume, extGpuVolume);
+      setBounceWetness(uniforms, EXTERIOR_BOUNCE_CONFIG.wetness);
+      extArrival.markReady(extToken);
+      extStats = volume.stats;
       return volume.stats;
     })
     .catch((): null => null);
 
+  const intReady = bakeBounceLightAsync(intScene, bakeOpts)
+    .then((volume): BounceStats | null => {
+      if (disposed || volume === null) return null;
+      intGpuVolume = installBounceVolume(interiorUniforms, volume, intGpuVolume);
+      setBounceWetness(interiorUniforms, INTERIOR_BOUNCE_CONFIG.wetness);
+      intArrival.markReady(intToken);
+      intStats = volume.stats;
+      return volume.stats;
+    })
+    .catch((): null => null);
+
+  const ready: Promise<BounceStats | null> = Promise.all([extReady, intReady]).then(([e]) => e);
+
   return {
     uniforms,
+    interiorUniforms,
     ready,
     stats() {
-      return installedStats;
+      return extStats;
+    },
+    interiorStats() {
+      return intStats;
     },
     attach(root: THREE.Object3D) {
       applyBounceLight(root, uniforms);
     },
+    attachInterior(root: THREE.Object3D) {
+      applyBounceLight(root, interiorUniforms);
+    },
     withSuspended<T>(work: () => T): T {
-      const saved = uniforms.uBounceStrength.value;
+      const savedExt = uniforms.uBounceStrength.value;
+      const savedInt = interiorUniforms.uBounceStrength.value;
       uniforms.uBounceStrength.value = 0;
+      interiorUniforms.uBounceStrength.value = 0;
       try {
         return work();
       } finally {
-        uniforms.uBounceStrength.value = saved;
+        uniforms.uBounceStrength.value = savedExt;
+        interiorUniforms.uBounceStrength.value = savedInt;
       }
     },
-    update({ dt, breakerTripped, fluorFlicker, floodlightOn, lightning }) {
+    update({ dt, breakerTripped, fluorFlicker, floodlightOn, lightning, breachActive = false }) {
       elapsedSec += dt;
-      if (disposed || !arrival.isReady()) return;
-      const powerMult = breakerTripped ? 0.36 : 0.78 + 0.16 * fluorFlicker;
-      const boost = (floodlightOn && !breakerTripped ? 0.14 : 0) + lightning * 0.24;
-      const targetLight = Math.min(1.0, powerMult + boost);
-      setBounceStrength(uniforms, arrival.update(targetLight, elapsedSec));
-      setBounceWetness(uniforms, BOOTH_BOUNCE_CONFIG.wetness);
+      if (disposed) return;
+
+      if (extArrival.isReady()) {
+        const powerMult = breakerTripped ? 0.36 : 0.78 + 0.16 * fluorFlicker;
+        const boost = (floodlightOn && !breakerTripped ? 0.14 : 0) + lightning * 0.24;
+        const targetExt = Math.min(1.0, powerMult + boost);
+        setBounceStrength(uniforms, extArrival.update(targetExt, elapsedSec));
+        setBounceWetness(uniforms, EXTERIOR_BOUNCE_CONFIG.wetness);
+      }
+
+      if (intArrival.isReady()) {
+        const intBase = breakerTripped
+          ? 0.16 + lightning * 0.34
+          : 0.76 + 0.18 * fluorFlicker + lightning * 0.18 + (breachActive ? 0.08 : 0);
+        const targetInt = Math.min(1.0, intBase);
+        setBounceStrength(interiorUniforms, intArrival.update(targetInt, elapsedSec));
+        setBounceWetness(interiorUniforms, INTERIOR_BOUNCE_CONFIG.wetness);
+      }
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       abort.abort();
-      arrival.reset();
-      clearBounceVolume(uniforms, gpuVolume);
-      gpuVolume = null;
-      installedStats = null;
+      extArrival.reset();
+      intArrival.reset();
+      clearBounceVolume(uniforms, extGpuVolume);
+      clearBounceVolume(interiorUniforms, intGpuVolume);
+      extGpuVolume = null;
+      intGpuVolume = null;
+      extStats = null;
+      intStats = null;
     },
   };
 }

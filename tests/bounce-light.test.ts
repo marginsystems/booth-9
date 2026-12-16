@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, ShaderChunk, ShaderLib } from 'three';
-import { buildBoothBounceScene, createBoothBounceLightSystem } from '../src/render/booth-bounce-light.ts';
+import {
+  buildBoothBounceScene,
+  buildBoothInteriorBounceScene,
+  createBoothBounceLightSystem,
+} from '../src/render/booth-bounce-light.ts';
 import { COLOR_GATED_DIRECT_CALL, DIRECT_LIGHT_CALL, skipDarkLights } from '../src/render/dark-light-skip.ts';
 import { embankmentHeight } from '../src/render/wet-highway.ts';
 import { VEHICLE_STOP_X } from '../src/sim/vehicle-layout.ts';
@@ -63,13 +67,35 @@ test('Booth 9 precomputed bounce-light bakes once off-thread/sliced, samples war
   assert.ok(sample.irradiance[0] > 0.1, 'expected warm red sodium irradiance in toll lane');
   assert.ok(sample.irradiance[0] > sample.irradiance[2], 'expected warm sodium tint over blue in toll lane');
 
-  // Verify async precompute system installs once, eases smoothly, and suspends/restores cleanly
+  // Verify high-resolution interior bounce-light directional vector field!
+  const intScene = buildBoothInteriorBounceScene(TEST_MANIFEST);
+  const intVolume = bakeBounceLight(intScene);
+  assert.ok(intVolume.stats.pageCount > 0, 'expected active interior probe pages');
+  assert.ok(intVolume.stats.patchCount > 0, 'expected interior auto-bounce patches');
+
+  // Left desk samples warm tungsten lamp irradiance (red > blue) with a non-zero directional vector
+  const leftDesk = sampleBounceVolume(intVolume, -0.58, 1.02, -0.46);
+  assert.ok(leftDesk.irradiance[0] > 0.15, 'expected warm desk lamp irradiance on left desk');
+  assert.ok(leftDesk.irradiance[0] > leftDesk.irradiance[2], 'expected warm amber tint on left desk');
+  const leftDirLen = Math.hypot(leftDesk.direction[0], leftDesk.direction[1], leftDesk.direction[2]);
+  assert.ok(leftDirLen > 0.1, 'expected non-zero precomputed light vector on left desk');
+
+  // Right desk near CRT samples distinct emerald-cyan tint (green > red)
+  const rightCrt = sampleBounceVolume(intVolume, 0.42, 1.06, -0.18);
+  assert.ok(rightCrt.irradiance[1] > rightCrt.irradiance[0] * 0.9, 'expected emerald-cyan CRT tint on right desk');
+
+  // Rear door zone samples warm amber-crimson bulkhead sconce irradiance
+  const rearDoor = sampleBounceVolume(intVolume, 0.0, 1.54, 0.72);
+  assert.ok(rearDoor.irradiance[0] > 0.12, 'expected rear bulkhead irradiance near rear door');
+
+  // Verify dual-volume async precompute system installs both exterior & interior, eases, and suspends both cleanly
   const sys = createBoothBounceLightSystem(TEST_MANIFEST, { useWorker: false });
   const stats = await sys.ready;
   assert.ok(stats !== null);
   assert.equal(sys.stats()?.pageCount, volume.stats.pageCount);
+  assert.equal(sys.interiorStats()?.pageCount, intVolume.stats.pageCount);
 
-  // Idempotent material patching keeps one stable |bounce-light cache key
+  // Idempotent material patching for both exterior and interior volumes
   const mat = new MeshStandardMaterial();
   const baseKey = mat.customProgramCacheKey();
   const mesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
@@ -79,21 +105,40 @@ test('Booth 9 precomputed bounce-light bakes once off-thread/sliced, samples war
   patchStandardMaterial(mat, sys.uniforms);
   assert.equal(mat.customProgramCacheKey(), `${baseKey}|bounce-light`);
 
+  const intMat = new MeshStandardMaterial();
+  const intBaseKey = intMat.customProgramCacheKey();
+  const intMesh = new Mesh(new BoxGeometry(1, 1, 1), intMat);
+  const intGrp = new Group();
+  intGrp.add(intMesh);
+  sys.attachInterior(intGrp);
+  patchStandardMaterial(intMat, sys.interiorUniforms);
+  assert.equal(intMat.customProgramCacheKey(), `${intBaseKey}|bounce-light`);
+
   // Arrival eases from 0 up to active strength across frames without rebaking
   sys.update({ dt: 0.016, breakerTripped: false, fluorFlicker: 1, floodlightOn: false, lightning: 0 });
   sys.update({ dt: 0.75, breakerTripped: false, fluorFlicker: 1, floodlightOn: false, lightning: 0 });
   const activeStrength = sys.uniforms.uBounceStrength.value;
-  assert.ok(activeStrength > 0.5, `expected positive bounce strength after arrival, got ${activeStrength}`);
+  const activeIntStrength = sys.interiorUniforms.uBounceStrength.value;
+  assert.ok(activeStrength > 0.5, `expected positive exterior bounce strength after arrival, got ${activeStrength}`);
+  assert.ok(activeIntStrength > 0.5, `expected positive interior bounce strength after arrival, got ${activeIntStrength}`);
 
-  // Suspension zeroes strength for FLIR render then restores verbatim
-  const inside = sys.withSuspended(() => sys.uniforms.uBounceStrength.value);
-  assert.equal(inside, 0);
+  // Suspension zeroes BOTH exterior and interior strengths for FLIR render then restores verbatim
+  const inside = sys.withSuspended(() => ({
+    ext: sys.uniforms.uBounceStrength.value,
+    int: sys.interiorUniforms.uBounceStrength.value,
+  }));
+  assert.equal(inside.ext, 0);
+  assert.equal(inside.int, 0);
   assert.equal(sys.uniforms.uBounceStrength.value, activeStrength);
+  assert.equal(sys.interiorUniforms.uBounceStrength.value, activeIntStrength);
 
   mesh.geometry.dispose();
   mat.dispose();
+  intMesh.geometry.dispose();
+  intMat.dispose();
   sys.dispose();
   assert.equal(sys.stats(), null);
+  assert.equal(sys.interiorStats(), null);
 });
 
 test('Color-gated dark-light skip guards every RE_Direct site idempotently for intensity-0 lights', () => {

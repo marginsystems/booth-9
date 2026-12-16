@@ -52,6 +52,13 @@ declare global {
         lightCount: number;
         patchCount: number;
       };
+      interiorBounceStats?: {
+        pageCount: number;
+        textureBytes: number;
+        bakeMs: number;
+        lightCount: number;
+        patchCount: number;
+      };
     };
   }
 }
@@ -170,8 +177,12 @@ async function boot(): Promise<void> {
   });
 
   boothRoot.traverse((o) => {
-    if (o instanceof THREE.Mesh && manifest.meshAtlasMap[o.name] === 'booth_ext') {
+    if (!(o instanceof THREE.Mesh)) return;
+    const atlas = manifest.meshAtlasMap[o.name] ?? (o.parent ? manifest.meshAtlasMap[o.parent.name] : undefined);
+    if (atlas === 'booth_ext') {
       bounceLight.attach(o);
+    } else if (atlas === 'booth_int') {
+      bounceLight.attachInterior(o);
     }
   });
 
@@ -195,9 +206,10 @@ async function boot(): Promise<void> {
     boothRefs.clipboardMesh,
     boothRefs.fuseBoxMesh,
   );
-  bounceLight.attach(hardware.group);
+  bounceLight.attachInterior(hardware.group);
 
   const bounceStats = await bounceLight.ready;
+  const interiorBounceStats = bounceLight.interiorStats();
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
   void audio.preload();
 
@@ -266,6 +278,15 @@ async function boot(): Promise<void> {
           bakeMs: bounceStats.bakeMs,
           lightCount: bounceStats.lightCount,
           patchCount: bounceStats.patchCount,
+        }
+      : undefined,
+    interiorBounceStats: interiorBounceStats
+      ? {
+          pageCount: interiorBounceStats.pageCount,
+          textureBytes: interiorBounceStats.textureBytes,
+          bakeMs: interiorBounceStats.bakeMs,
+          lightCount: interiorBounceStats.lightCount,
+          patchCount: interiorBounceStats.patchCount,
         }
       : undefined,
   };
@@ -381,12 +402,14 @@ async function boot(): Promise<void> {
 
     const hoveredAction = input.updateHoverRaycast(camera);
 
+    const breachActive = sim.breachPhase !== 'none' && sim.breachPhase !== 'retreating';
     bounceLight.update({
       dt,
       breakerTripped: sim.breakerTripped,
       fluorFlicker: sim.fluorFlicker,
       floodlightOn: sim.floodlightOn,
       lightning: sim.lightning,
+      breachActive,
     });
 
     const carVisible = sim.mode === 'title' || sim.carPhase !== 'idle';
@@ -451,6 +474,16 @@ async function boot(): Promise<void> {
       const f = sim.breakerTripped ? 0.05 : sim.fluorFlicker;
       boothRefs.fluorTubeMat.color.setRGB(1.9 * f, 2.35 * f, 2.05 * f);
     }
+    if (boothRefs.rearBulkheadMat) {
+      if (sim.breakerTripped) {
+        boothRefs.rearBulkheadMat.color.setRGB(0.10, 0.03, 0.02);
+      } else if (breachActive) {
+        const pulse = 0.45 + 0.55 * (Math.sin(sim.elapsed * 14) * 0.5 + 0.5);
+        boothRefs.rearBulkheadMat.color.setRGB(3.6 * pulse, 0.35 * pulse, 0.14 * pulse);
+      } else {
+        boothRefs.rearBulkheadMat.color.setRGB(2.8, 1.05, 0.36);
+      }
+    }
     const lmScaleTarget = sim.breakerTripped
       ? manifest.lightmapScale * Math.PI * 0.14
       : manifest.lightmapScale * Math.PI * (0.64 + 0.14 * sim.fluorFlicker);
@@ -469,6 +502,7 @@ async function boot(): Promise<void> {
       time: sim.elapsed,
       gateOpen: sim.gateOpen,
       denyFlash: sim.denyLampTimer,
+      backupBattery: sim.backupBattery,
       floodlightOn: sim.floodlightOn,
       floodHeat: sim.floodHeat,
       floodOverheated: sim.floodOverheated,
@@ -480,7 +514,7 @@ async function boot(): Promise<void> {
       deadboltOverheated: sim.deadboltOverheated,
       breakerTripped: sim.breakerTripped,
       breakerResetProgress: sim.breakerResetProgress,
-      breachActive: sim.breachPhase !== 'none' && sim.breachPhase !== 'retreating',
+      breachActive,
       boloCount: boloRules.length,
       boloNotes: boloRules.map((r) => r.title),
       voiceLevel: liveVoiceLevel > 0.01 ? liveVoiceLevel : fallbackVoiceLevel,
