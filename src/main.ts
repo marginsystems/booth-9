@@ -83,6 +83,8 @@ async function boot(): Promise<void> {
   const audio = new BoothAudioEngine();
 
   let activeStationAction: (a: InteractAction) => void = () => {};
+  let bKeyHeld = false;
+  let bPointerHeld = false;
 
   const hud = new BoothHud({
     onStart: (endless, guidedTutorial) => {
@@ -97,6 +99,15 @@ async function boot(): Promise<void> {
     onAction: (act) => {
       void audio.unlock();
       activeStationAction(act);
+    },
+    onBreakerHold: (holding) => {
+      void audio.unlock();
+      bPointerHeld = holding;
+      if (holding) {
+        sim.setBreakerResetHolding(true);
+      } else if (!bKeyHeld) {
+        sim.setBreakerResetHolding(false);
+      }
     },
     onToggleMute: () => {
       audio.setMuted(!audio.muted);
@@ -262,9 +273,26 @@ async function boot(): Promise<void> {
   canvas.addEventListener('pointerdown', (e) => {
     if (sim.mode !== 'playing' || e.button !== 0) return;
     void audio.unlock();
-    if (hoveredAction) {
+    if (hoveredAction === 'breaker') {
+      bPointerHeld = true;
+      sim.setBreakerResetHolding(true);
+    } else if (hoveredAction) {
       executeAction(hoveredAction);
     }
+  });
+  const releasePointerBreakerHold = () => {
+    if (!bPointerHeld) return;
+    bPointerHeld = false;
+    if (!bKeyHeld) {
+      sim.setBreakerResetHolding(false);
+    }
+  };
+  window.addEventListener('pointerup', releasePointerBreakerHold);
+  window.addEventListener('pointercancel', releasePointerBreakerHold);
+  window.addEventListener('blur', () => {
+    bKeyHeld = false;
+    bPointerHeld = false;
+    sim.setBreakerResetHolding(false);
   });
 
   window.addEventListener('keydown', (e) => {
@@ -342,13 +370,23 @@ async function boot(): Promise<void> {
         sim.toggleRearDeadbolt();
         break;
       case 'KeyB':
-        sim.resetFuseBreaker();
+        bKeyHeld = true;
+        sim.setBreakerResetHolding(true);
         break;
       case 'Escape':
         sim.togglePassInspect(false);
         sim.toggleClipboard(false);
         sim.toggleHelp(false);
         break;
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyB') {
+      bKeyHeld = false;
+      if (!bPointerHeld) {
+        sim.setBreakerResetHolding(false);
+      }
     }
   });
 
@@ -535,11 +573,66 @@ async function boot(): Promise<void> {
       sim.breachTimer = 99;
       sim.frontLungeProgress = 1.0;
       sim.shutterClosed = true;
-      sim.shutterPos = 0.22;
+      sim.shutterPos = 1.0;
       sim.floodlightOn = true;
       sim.dread = 0.72;
       curYaw = 0;
       curPitch = -0.08;
+      return;
+    }
+
+    if (preset === 'shutter_3sided_left') {
+      loadCar(2);
+      sim.station = 'left';
+      sim.shutterClosed = true;
+      sim.shutterPos = 1.0;
+      sim.dread = 0.55;
+      curYaw = 0.68;
+      curPitch = -0.10;
+      return;
+    }
+
+    if (preset === 'front_breach_open') {
+      loadCar(2);
+      sim.station = 'center';
+      sim.crtChannel = 'thermal';
+      sim.breachPhase = 'front_lunge';
+      sim.breachTimer = 99;
+      sim.frontLungeProgress = 1.0;
+      sim.shutterClosed = false;
+      sim.shutterPos = 0.0;
+      sim.floodlightOn = true;
+      sim.dread = 0.85;
+      curYaw = 0;
+      curPitch = -0.06;
+      return;
+    }
+
+    if (preset === 'side_knocker') {
+      loadCar(0);
+      sim.carPhase = 'idle';
+      sim.carX = 36;
+      sim.station = 'left';
+      sim.breachPhase = 'side_knocking';
+      sim.sideBreachSide = 'left';
+      sim.breachTimer = 99;
+      sim.sideLungeProgress = 1.0;
+      sim.shutterClosed = false;
+      sim.shutterPos = 0.0;
+      sim.dread = 0.82;
+      curYaw = 0.92;
+      curPitch = -0.04;
+      return;
+    }
+
+    if (preset === 'stowaways_dark') {
+      loadCar(2);
+      sim.station = 'center';
+      sim.crtChannel = 'thermal';
+      sim.floodlightOn = false;
+      sim.dread = 0.30;
+      curYaw = 0.0;
+      curPitch = -0.10;
       return;
     }
 
@@ -731,6 +824,9 @@ async function boot(): Promise<void> {
       if (sim.carX < -16) sim.carX = 20;
       sim.fluorFlicker = 0.92 + 0.08 * Math.sin(sim.elapsed * 26);
     } else {
+      if ((bKeyHeld || bPointerHeld) && sim.mode === 'playing' && sim.breakerTripped && sim.station === 'rear' && !sim.breakerResetHolding) {
+        sim.setBreakerResetHolding(true);
+      }
       sim.step(dt);
     }
 
@@ -837,6 +933,8 @@ async function boot(): Promise<void> {
       breachPhase: sim.breachPhase,
       prowlerProgress: sim.prowlerProgress,
       frontLungeProgress: sim.frontLungeProgress,
+      sideBreachSide: sim.sideBreachSide,
+      sideLungeProgress: sim.sideLungeProgress,
       jumpscareActive: sim.mode === 'jumpscare',
       jumpscareOrigin: sim.jumpscareOrigin,
       jumpscareTimer: sim.jumpscareTimer,
@@ -899,7 +997,10 @@ async function boot(): Promise<void> {
       crtChannel: sim.crtChannel,
       passInTray: sim.passInTray,
       rearDeadboltLocked: sim.rearDeadboltLocked,
+      deadboltHeat: sim.deadboltHeat,
+      deadboltOverheated: sim.deadboltOverheated,
       breakerTripped: sim.breakerTripped,
+      breakerResetProgress: sim.breakerResetProgress,
       breachActive: sim.breachPhase !== 'none' && sim.breachPhase !== 'retreating',
       boloCount: Math.max(0, sim.structuredRules.filter((r) => r.isBolo).length),
       fluorFlicker: sim.fluorFlicker,

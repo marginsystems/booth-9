@@ -108,10 +108,19 @@ test('Full 9-encounter shift culminates in 05:00 AM Victory', () => {
   assert.equal(sim.currentEncounter?.id, 'c9_final_mimic');
 
   sim.denyVehicle();
-  // Survive dual siege: lock rear deadbolt + slam front shutter when stage 2 begins!
+  // Dual siege trips the breaker (dropping Mag-Lock power): turn rear, hold [B] for 1.6s, then engage Mag-Lock!
+  assert.equal(sim.breakerTripped, true);
+  sim.setStation('rear');
+  sim.setBreakerResetHolding(true);
+  advance(sim, 1.8);
+  sim.setBreakerResetHolding(false);
+  assert.equal(sim.breakerTripped, false);
   sim.toggleRearDeadbolt(true);
-  advance(sim, 11.5);
+  assert.equal(sim.rearDeadboltLocked, true);
+  // Wait out rear siege (3.4 + 4.8 + 3.2 = 11.4s total, 1.8s elapsed -> 10.0s more reaches scratching_front)
+  advance(sim, 10.0);
   assert.equal(sim.breachPhase, 'scratching_front');
+  sim.toggleRearDeadbolt(false);
   sim.toggleShutter(true);
   advance(sim, 8.5);
   sim.toggleShutter(false);
@@ -279,4 +288,170 @@ test('New anomaly mechanics: rear_decoy_stalker creeps on CAM-02 before Deny & e
   sim.toggleFloodlight(true);
   advance(sim, 0.2);
   assert.equal(sim.stats.anomaliesSpottedFlood, 1);
+});
+
+test('Rear Mag-Lock heats up, drains battery, overheats & releases after ~14s, and drops immediately on blackout', () => {
+  const sim = new ShiftSim();
+  sim.startShift(false, false);
+  const startBattery = sim.backupBattery;
+
+  sim.toggleRearDeadbolt(true);
+  assert.equal(sim.rearDeadboltLocked, true);
+
+  // Hold Mag-Lock for 14.5 seconds -> coil overheats and pops unlocked!
+  advance(sim, 14.5);
+  assert.equal(sim.deadboltOverheated, true);
+  assert.equal(sim.rearDeadboltLocked, false);
+  assert.ok(sim.backupBattery < startBattery - 30, `expected battery drain while locked, got ${sim.backupBattery}`);
+
+  // Cannot re-engage while overheated
+  sim.toggleRearDeadbolt(true);
+  assert.equal(sim.rearDeadboltLocked, false);
+
+  // Cool down below 0.45 -> Mag-Lock can re-engage cleanly
+  advance(sim, 7.0);
+  assert.equal(sim.deadboltOverheated, false);
+  sim.toggleRearDeadbolt(true);
+  assert.equal(sim.rearDeadboltLocked, true);
+
+  // Blackout drops 240V AC Mag-Lock immediately and prevents re-locking until power returns
+  sim.triggerDeadAirTwist('blackout_stalk');
+  assert.equal(sim.breakerTripped, true);
+  assert.equal(sim.rearDeadboltLocked, false);
+  sim.toggleRearDeadbolt(true);
+  assert.equal(sim.rearDeadboltLocked, false);
+});
+
+test('Fuse Breaker requires 1.6s continuous hold at rear station and decays if released early', () => {
+  const sim = new ShiftSim();
+  sim.startShift(false, false);
+  sim.triggerDeadAirTwist('blackout_stalk');
+  assert.equal(sim.breakerTripped, true);
+
+  // Holding while facing center must NOT charge the rear fuse lever
+  sim.setStation('center');
+  sim.setBreakerResetHolding(true);
+  advance(sim, 1.0);
+  assert.equal(sim.breakerResetProgress, 0);
+  assert.equal(sim.breakerTripped, true);
+
+  // Facing rear and holding for 0.8s partially charges, then releasing decays back to 0
+  sim.setStation('rear');
+  sim.setBreakerResetHolding(true);
+  advance(sim, 0.8);
+  assert.ok(sim.breakerResetProgress > 0.4 && sim.breakerResetProgress < 0.7);
+  assert.equal(sim.breakerTripped, true);
+
+  sim.setBreakerResetHolding(false);
+  advance(sim, 0.5);
+  assert.equal(sim.breakerResetProgress, 0);
+  assert.equal(sim.breakerTripped, true);
+
+  // Continuous 1.7s hold at rear station restores full power cleanly!
+  sim.setBreakerResetHolding(true);
+  advance(sim, 1.7);
+  assert.equal(sim.breakerTripped, false);
+  assert.equal(sim.breakerResetProgress, 0);
+});
+
+test('All 4 Dead-Air horror twists work cleanly when defended and kill when undefended', () => {
+  // 1. side_knocker defended by 3-sided blast shutter
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.triggerDeadAirTwist('side_knocker', 'left');
+    assert.equal(sim.breachPhase, 'side_knocking');
+    assert.equal(sim.sideBreachSide, 'left');
+    sim.toggleShutter(true);
+    advance(sim, 8.0);
+    assert.equal(sim.mode, 'playing');
+    assert.equal(sim.stats.breachesSurvived, 1);
+    assert.equal(sim.activeTwist, 'none');
+  }
+
+  // 2. side_knocker undefended -> LEFT SIDE WINDOW BREACHED
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.triggerDeadAirTwist('side_knocker', 'left');
+    advance(sim, 6.0);
+    assert.equal(sim.mode, 'jumpscare');
+    assert.equal(sim.deathCause, 'LEFT SIDE WINDOW BREACHED');
+  }
+
+  // 3. rear_intruder defended by Mag-Lock
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.triggerDeadAirTwist('rear_intruder');
+    assert.equal(sim.breachPhase, 'stalking_rear');
+    sim.toggleRearDeadbolt(true);
+    advance(sim, 12.0);
+    assert.equal(sim.mode, 'playing');
+    assert.equal(sim.stats.breachesSurvived, 1);
+  }
+
+  // 4. blackout_stalk requires holding breaker at rear station THEN locking Mag-Lock
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.triggerDeadAirTwist('blackout_stalk');
+    assert.equal(sim.breakerTripped, true);
+    assert.equal(sim.breachPhase, 'stalking_rear');
+    sim.setStation('rear');
+    sim.setBreakerResetHolding(true);
+    advance(sim, 1.8);
+    sim.setBreakerResetHolding(false);
+    assert.equal(sim.breakerTripped, false);
+    sim.toggleRearDeadbolt(true);
+    advance(sim, 14.0);
+    assert.equal(sim.mode, 'playing');
+    assert.equal(sim.stats.breachesSurvived, 1);
+  }
+
+  // 5. false_headlights front rush defended by 3-sided blast shutter
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.triggerDeadAirTwist('false_headlights');
+    assert.equal(sim.breachPhase, 'scratching_front');
+    sim.toggleShutter(true);
+    advance(sim, 9.0);
+    assert.equal(sim.mode, 'playing');
+    assert.equal(sim.stats.breachesSurvived, 1);
+  }
+
+  // 6. Missed anomaly queues retribution Dead-Air twist before the next car arrives
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    sim.encounterIndex = 1;
+    sim.nextCarDelay = 0.05;
+    advance(sim, 10.0);
+    assert.equal(sim.currentEncounter?.isAnomaly, true);
+    sim.approveVehicle();
+    assert.equal(sim.stats.anomaliesMissed, 1);
+    advance(sim, 8.0);
+    assert.ok(
+      sim.activeTwist === 'side_knocker' || sim.activeTwist === 'blackout_stalk',
+      `expected retribution Dead-Air twist after missed anomaly, got activeTwist=${sim.activeTwist}`,
+    );
+    assert.notEqual(sim.breachPhase, 'none');
+  }
+
+  // 7. Scheduled Dead-Air twist fires automatically during real empty-lane gap after Car #2 departs
+  {
+    const sim = new ShiftSim();
+    sim.startShift(false, false);
+    advance(sim, 12.0); // Car #1 (Clara)
+    assert.equal(sim.carPhase, 'stopped');
+    sim.approveVehicle();
+    advance(sim, 18.0); // Car #2 (Dale) arrives & stops (no twist in gap 0)
+    assert.equal(sim.carPhase, 'stopped');
+    assert.equal(sim.encounterIndex, 1);
+    sim.approveVehicle();
+    advance(sim, 9.0); // Gap after Car #2 triggers scheduled Dead-Air twist before Car #3!
+    assert.notEqual(sim.activeTwist, 'none', 'expected scheduled Dead-Air twist in empty gap after Car #2');
+    assert.notEqual(sim.breachPhase, 'none');
+  }
 });

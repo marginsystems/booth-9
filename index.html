@@ -437,6 +437,45 @@
       #toast-bar.visible {
         opacity: 1;
       }
+
+      /* Physical Hold-to-Reset Fuse Breaker Progress Overlay */
+      #breaker-hold-box {
+        position: absolute;
+        left: 50%;
+        bottom: 112px;
+        transform: translateX(-50%);
+        width: 340px;
+        padding: 10px 14px;
+        background: rgba(24, 8, 8, 0.90);
+        border: 1px solid rgba(255, 76, 62, 0.72);
+        box-shadow: 0 0 24px rgba(255, 56, 46, 0.28);
+        text-align: center;
+        opacity: 0;
+        transition: opacity 0.18s ease;
+        pointer-events: none;
+      }
+      #breaker-hold-box.visible {
+        opacity: 1;
+      }
+      #breaker-hold-label {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.13em;
+        color: #ffd3c8;
+        margin-bottom: 6px;
+      }
+      .breaker-bar-wrap {
+        width: 100%;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      #bar-breaker-reset {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #ff5038, #f5a642, #58f29e);
+        transition: width 0.05s linear;
+      }
       #toast-bar.alert {
         border-color: var(--danger);
         color: #ff9994;
@@ -912,7 +951,7 @@
           </div>
           <div class="loop-step">
             <b>3. SURVIVE</b>
-            <span>Denied anomalies attack. Slam Steel Shutter <b>[SPACE]</b> for front glass or bolt Rear Door <b>[TAB -&gt; L]</b>.</span>
+            <span>Watch for dead-air twists &amp; breaches. Slam 3-Sided Shutter <b>[SPACE]</b> for front/side glass, time Rear Mag-Lock <b>[TAB -&gt; L]</b>, or hold <b>[B]</b> on blackouts.</span>
           </div>
         </div>
         <div class="title-actions">
@@ -944,7 +983,10 @@
             <span>FLOOD</span>
             <div class="mini-bar"><div id="bar-heat"></div></div>
           </div>
-          <div class="meter-pill" id="pill-rear">REAR: UNLOCKED</div>
+          <div class="meter-pill">
+            <span id="pill-rear">MAG-LOCK: OFF</span>
+            <div class="mini-bar"><div id="bar-bolt"></div></div>
+          </div>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           <div class="cam-badge">
@@ -978,6 +1020,10 @@
       </div>
 
       <div id="toast-bar"></div>
+      <div id="breaker-hold-box">
+        <div id="breaker-hold-label">POWER TRIPPED - TURN REAR [TAB] &amp; HOLD [B]</div>
+        <div class="breaker-bar-wrap"><div id="bar-breaker-reset"></div></div>
+      </div>
       <div id="subtitle-box"></div>
 
       <div class="hud-dock" id="hud-dock">
@@ -998,8 +1044,8 @@
         <button class="dock-btn green" data-action="approve" id="dock-gate"><kbd>G</kbd>GATE</button>
         <button class="dock-btn red" data-action="deny" id="dock-deny"><kbd>X</kbd>DENY</button>
         <button class="dock-btn red" data-action="shutter" id="dock-shutter"><kbd>SPC</kbd>SHUTTER</button>
-        <button class="dock-btn" data-action="deadbolt" id="dock-bolt"><kbd>L</kbd>BOLT</button>
-        <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>B</kbd>BREAKER</button>
+        <button class="dock-btn" data-action="deadbolt" id="dock-bolt"><kbd>L</kbd>MAG-LOCK</button>
+        <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>HOLD B</kbd>BREAKER</button>
       </div>
     </div>
 
@@ -1060,11 +1106,11 @@
             <h4>DECISION &amp; BREACH SURVIVAL</h4>
             <div><b>[G] OPEN GATE</b> - Approve valid Harbor Cove commuters</div>
             <div><b>[X] DENY LANE</b> - Reject any vehicle violating a rule</div>
-            <div><b>[SPACE] SHUTTER</b> - Slam steel shutter when front glass is attacked</div>
-            <div><b>[2] REAR CAM</b> - Watch back alley for stalking entities</div>
-            <div><b>[TAB] -&gt; [L] BOLT</b> - Turn to rear door &amp; lock steel deadbolt</div>
-            <div><b>[TAB] -&gt; [B] BREAKER</b> - Restore booth power if breaker trips</div>
-            <div><b>NOTE:</b> Holding Shutter drains Backup Battery (recharges when open).</div>
+            <div><b>[SPACE] 3-SIDED SHUTTER</b> - Seals Front, Left &amp; Right glass against lunges &amp; side knockers</div>
+            <div><b>[2] REAR CAM</b> - Watch back alley for stalking entities (even when no car is in lane!)</div>
+            <div><b>[TAB] -&gt; [L] MAG-LOCK</b> - Timed rear door lock (~14s thermal coil; drops on blackout!)</div>
+            <div><b>[TAB] -&gt; HOLD [B]</b> - Hold 1.6s on rear fuse box to restore power during blackouts</div>
+            <div><b>NOTE:</b> Shutter, Floodlight &amp; Mag-Lock drain Battery; release when clear to recharge.</div>
           </div>
         </div>
         <button class="pass-close" id="help-close">RETURN TO BOOTH [H / ESC]</button>

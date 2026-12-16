@@ -66,7 +66,10 @@ export interface BoothHardwareSystem {
     crtChannel: CrtChannel;
     passInTray: boolean;
     rearDeadboltLocked: boolean;
+    deadboltHeat: number;
+    deadboltOverheated: boolean;
     breakerTripped: boolean;
+    breakerResetProgress: number;
     breachActive: boolean;
     boloCount: number;
     fluorFlicker: number;
@@ -657,8 +660,8 @@ export function createBoothHardware(
   const boltLed = new THREE.Mesh(new THREE.SphereGeometry(0.020, 10, 10), boltLedMat);
   boltLed.position.set(0.0, 0.082, -0.015);
   deadboltGroup.add(boltPlate, boltSlide, boltLed);
-  register(boltPlate, 'deadbolt', 'SLIDE REAR STEEL DEADBOLT', 'L');
-  register(boltSlide, 'deadbolt', 'SLIDE REAR STEEL DEADBOLT', 'L');
+  register(boltPlate, 'deadbolt', 'ENGAGE REAR MAG-LOCK (TIMED)', 'L');
+  register(boltSlide, 'deadbolt', 'ENGAGE REAR MAG-LOCK (TIMED)', 'L');
 
   // Fuse Breaker Box Reset Lever & Red Fault Strobe clearly framed on rear-left wall when facing Rear!
   const breakerGroup = new THREE.Group();
@@ -685,8 +688,8 @@ export function createBoothHardware(
   breakerLed.position.set(-0.04, 0.16, 0);
   breakerGroup.add(breakerBackplate, breakerHandle, breakerLed, breakerFaultLight);
   group.add(breakerGroup);
-  register(breakerBackplate, 'breaker', 'RESET FUSE BREAKER', 'B');
-  register(breakerHandle, 'breaker', 'RESET FUSE BREAKER', 'B');
+  register(breakerBackplate, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
+  register(breakerHandle, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
 
   let frameTicker = 0;
   // Pre-allocated background color for FLIR thermal pass (zero per-frame GC allocation!)
@@ -827,7 +830,10 @@ export function createBoothHardware(
       crtChannel,
       passInTray,
       rearDeadboltLocked,
+      deadboltHeat,
+      deadboltOverheated,
       breakerTripped,
+      breakerResetProgress,
       breachActive,
       boloCount,
       fluorFlicker,
@@ -908,19 +914,35 @@ export function createBoothHardware(
         passMat.emissiveIntensity = hoveredAction === 'pass' ? 0.65 : 0.18 + Math.sin(time * 4) * 0.06;
       }
 
-      // Rear Deadbolt mechanical slide & status LED
+      // Rear Electromagnetic Mag-Lock slide & thermal coil LED
       boltSlide.position.x = THREE.MathUtils.lerp(boltSlide.position.x, rearDeadboltLocked ? -0.045 : 0.045, 0.24);
-      if (rearDeadboltLocked) {
-        boltLedMat.color.setRGB(0.22, 2.4, 0.52);
+      if (breakerTripped) {
+        boltLedMat.color.setRGB(0.18, 0.14, 0.14);
+      } else if (deadboltOverheated) {
+        const flash = Math.sin(time * 18) > 0 ? 1 : 0.2;
+        boltLedMat.color.setRGB(3.0 * flash, 0.65 * flash, 0.10);
+      } else if (rearDeadboltLocked) {
+        if (deadboltHeat > 0.65) {
+          boltLedMat.color.setRGB(2.6, 1.35, 0.18);
+        } else {
+          boltLedMat.color.setRGB(0.22, 2.4, 0.52);
+        }
       } else {
         boltLedMat.color.setRGB(2.4, 0.22, 0.14);
       }
 
-      // Fuse Breaker tripped strobe!
-      breakerHandle.rotation.z = THREE.MathUtils.lerp(breakerHandle.rotation.z, breakerTripped ? -0.55 : 0.35, 0.2);
+      // Fuse Breaker tripped strobe & physical hold-to-reset lever crank!
+      const targetHandleAngle = breakerTripped
+        ? THREE.MathUtils.lerp(-0.55, 0.35, breakerResetProgress)
+        : 0.35;
+      breakerHandle.rotation.z = THREE.MathUtils.lerp(breakerHandle.rotation.z, targetHandleAngle, 0.26);
       if (breakerTripped) {
-        const pulse = Math.sin(time * 12) > 0 ? 1 : 0.15;
-        breakerLedMat.color.setRGB(3.2 * pulse, 0.12, 0.08);
+        const pulse = Math.sin(time * (breakerResetProgress > 0.01 ? 22 : 12)) > 0 ? 1 : 0.15;
+        breakerLedMat.color.setRGB(
+          THREE.MathUtils.lerp(3.2 * pulse, 2.6, breakerResetProgress),
+          THREE.MathUtils.lerp(0.12, 1.8, breakerResetProgress),
+          0.08,
+        );
         breakerFaultLight.intensity = 3.2 * pulse;
       } else {
         breakerLedMat.color.setRGB(0.22, 1.8, 0.42);

@@ -6,10 +6,12 @@ import type {
   CarInspectionChecks,
   CarPhase,
   CrtChannel,
+  DeadAirTwistKind,
   EncounterSpec,
   GameMode,
   ShiftRuleEntry,
   ShiftStats,
+  SideWindowSide,
   SimEvent,
   TutorialStepId,
 } from './types.ts';
@@ -56,12 +58,17 @@ export class ShiftSim {
   carSpeed = 0;
   carLightsOn = true;
 
-  // Breach / Horror Entity state
+  // Breach / Horror Entity & Unscripted Dead-Air Twist state
   breachPhase: BreachPhase = 'none';
   breachTimer = 0;
   breachStage = 0; // Used for multi-phase dual siege (Car 9)
   prowlerProgress = 0; // 0 = far pine line, 1 = pressed right against rear steel door
   frontLungeProgress = 0; // 0 = inside car, 1 = slammed against front window glass
+  sideBreachSide: SideWindowSide = 'left';
+  sideLungeProgress = 0; // 0 = outside fog, 1 = knuckles slammed against left/right side glass
+  activeTwist: DeadAirTwistKind = 'none';
+  private scheduledTwists = new Map<number, DeadAirTwistKind>();
+  private pendingRetributionTwist = false;
   pendingFinalRetribution = false;
 
   // Booth hardware state
@@ -71,14 +78,18 @@ export class ShiftSim {
   floodHeat = 0; // 0..1
   floodOverheated = false;
   shutterClosed = false;
-  shutterPos = 0; // 0 open .. 1 closed
+  shutterPos = 0; // 0 open .. 1 closed (3-sided wrap-around blast shutters!)
   rearDeadboltLocked = false;
+  deadboltHeat = 0; // 0..1 electromagnetic Mag-Lock coil heat (~14s max continuous hold)
+  deadboltOverheated = false;
   gateOpen = false;
   gateAngle = 0; // 0 closed .. 1.32 rad open
   denyLampTimer = 0;
   backupBattery = 100; // 0..100
   breakerTripped = false;
   breakerTripsCount = 0;
+  breakerResetProgress = 0; // 0..1 physical 1.6s hold-to-reset progress on rear fuse box
+  breakerResetHolding = false;
   passInTray = false;
   passInspected = false;
   clipboardOpen = false;
@@ -148,7 +159,12 @@ export class ShiftSim {
     this.breachStage = 0;
     this.prowlerProgress = 0;
     this.frontLungeProgress = 0;
+    this.sideBreachSide = 'left';
+    this.sideLungeProgress = 0;
+    this.activeTwist = 'none';
+    this.pendingRetributionTwist = false;
     this.pendingFinalRetribution = false;
+    this.scheduleShiftTwists();
 
     this.station = 'center';
     this.crtChannel = 'thermal';
@@ -158,12 +174,16 @@ export class ShiftSim {
     this.shutterClosed = false;
     this.shutterPos = 0;
     this.rearDeadboltLocked = false;
+    this.deadboltHeat = 0;
+    this.deadboltOverheated = false;
     this.gateOpen = false;
     this.gateAngle = 0;
     this.denyLampTimer = 0;
     this.backupBattery = 100;
     this.breakerTripped = false;
     this.breakerTripsCount = 0;
+    this.breakerResetProgress = 0;
+    this.breakerResetHolding = false;
     this.passInTray = false;
     this.passInspected = false;
     this.clipboardOpen = false;
@@ -198,6 +218,29 @@ export class ShiftSim {
       this.emit({ type: 'dispatch_voice', id: intro.audio, text: intro.subtitle, speaker: 'DISPATCH' });
       this.setSubtitle(intro.subtitle, 10.5);
     }
+  }
+
+  private scheduleShiftTwists(): void {
+    this.scheduledTwists.clear();
+    // Pick 3 distinct unscripted "Dead-Air" twists in randomized order for empty-road gaps after Cars #2, #4, and #6!
+    const pool: DeadAirTwistKind[] = ['side_knocker', 'rear_intruder', 'blackout_stalk', 'false_headlights'];
+    let hash = (this.endlessWave + 1) * 2654435761;
+    for (const enc of this.deck) {
+      for (let i = 0; i < enc.id.length; i++) {
+        hash = (Math.imul(hash, 31) + enc.id.charCodeAt(i)) >>> 0;
+      }
+    }
+    for (let i = pool.length - 1; i > 0; i--) {
+      hash = (Math.imul(hash ^ (hash >>> 15), 0x2c1b3c6d) + 12345) >>> 0;
+      const j = hash % (i + 1);
+      const tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    // Never fire during Car #1 guided tutorial (slot 0 -> 1 stays calm)
+    this.scheduledTwists.set(1, pool[0]);
+    this.scheduledTwists.set(3, pool[1]);
+    this.scheduledTwists.set(5, pool[2]);
   }
 
   private resetCarChecks(): void {
@@ -265,6 +308,9 @@ export class ShiftSim {
     if (this.mode !== 'playing') return;
     if (this.station !== next) {
       this.station = next;
+      if (next !== 'rear') {
+        this.breakerResetHolding = false;
+      }
       if (next !== 'center') {
         this.passInspected = false;
       }
@@ -352,14 +398,51 @@ export class ShiftSim {
   toggleRearDeadbolt(force?: boolean): void {
     if (this.mode !== 'playing') return;
     const want = force !== undefined ? force : !this.rearDeadboltLocked;
+    if (want) {
+      if (this.breakerTripped) {
+        this.emit({ type: 'sfx', id: 'switch_click' });
+        this.emit({ type: 'toast', text: 'MAG-LOCK OFFLINE - TURN REAR [TAB] & HOLD [B] TO RESTORE POWER!' });
+        return;
+      }
+      if (this.deadboltOverheated) {
+        this.emit({ type: 'sfx', id: 'switch_click' });
+        this.emit({ type: 'toast', text: 'REAR MAG-LOCK OVERHEATED - COOLING COIL...' });
+        return;
+      }
+      if (this.backupBattery <= 1) {
+        this.emit({ type: 'sfx', id: 'switch_click' });
+        this.emit({ type: 'toast', text: 'BATTERY DEPLETED - CANNOT ENGAGE MAG-LOCK' });
+        return;
+      }
+    }
     if (want !== this.rearDeadboltLocked) {
       this.rearDeadboltLocked = want;
       this.emit({ type: 'sfx', id: 'switch_click' });
       this.emit({
         type: 'toast',
-        text: want ? 'REAR STEEL DEADBOLT ENGAGED' : 'REAR STEEL DEADBOLT UNLOCKED',
+        text: want ? 'REAR MAG-LOCK ENGAGED (THERMAL HOLD ACTIVE)' : 'REAR MAG-LOCK RELEASED',
       });
     }
+  }
+
+  /**
+   * Physical hold-to-reset on the Rear Wall Fuse Breaker (`1.6 s` continuous hold while facing rear).
+   * Releasing early decays progress so blackouts require genuine presence under pressure.
+   */
+  setBreakerResetHolding(holding: boolean): void {
+    if (this.mode !== 'playing' || !this.breakerTripped) {
+      this.breakerResetHolding = false;
+      return;
+    }
+    if (holding && this.station !== 'rear') {
+      this.breakerResetHolding = false;
+      this.emit({ type: 'toast', text: 'TURN AROUND [TAB] TO REACH THE REAR FUSE BREAKER' });
+      return;
+    }
+    if (holding && !this.breakerResetHolding) {
+      this.emit({ type: 'sfx', id: 'switch_click' });
+    }
+    this.breakerResetHolding = holding;
   }
 
   resetFuseBreaker(): void {
@@ -369,9 +452,66 @@ export class ShiftSim {
       return;
     }
     this.breakerTripped = false;
+    this.breakerResetProgress = 0;
+    this.breakerResetHolding = false;
     this.fluorFlicker = 0.2;
     this.emit({ type: 'sfx', id: 'floodlight_clunk' });
-    this.emit({ type: 'toast', text: 'BOOTH POWER RESTORED' });
+    this.emit({ type: 'toast', text: 'BOOTH POWER RESTORED - MAG-LOCK & CAMS ONLINE' });
+  }
+
+  /**
+   * Launch an unscripted empty-highway "Dead-Air" horror twist between vehicles.
+   */
+  triggerDeadAirTwist(kind: DeadAirTwistKind, forcedSide?: SideWindowSide): void {
+    if (this.mode !== 'playing' || kind === 'none') return;
+    this.activeTwist = kind;
+    this.breachStage = 0;
+    this.prowlerProgress = 0;
+    this.frontLungeProgress = 0;
+    this.sideLungeProgress = 0;
+    this.dread = Math.min(1.0, this.dread + 0.50);
+
+    if (kind === 'rear_intruder') {
+      this.breachPhase = 'stalking_rear';
+      this.breachTimer = 5.4;
+      this.prowlerProgress = 0.08;
+      this.emit({ type: 'breach_start', text: 'rear' });
+      this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
+      this.emit({ type: 'toast', text: 'WET FOOTSTEPS BEHIND BOOTH 9... NO CAR IN LANE!' });
+    } else if (kind === 'side_knocker') {
+      this.sideBreachSide = forcedSide ?? (Math.sin(this.elapsed * 11.3 + this.encounterIndex) >= 0 ? 'left' : 'right');
+      this.breachPhase = 'side_knocking';
+      this.breachTimer = 4.4;
+      this.sideLungeProgress = 0.16;
+      this.cameraShake = Math.max(this.cameraShake, 0.28);
+      this.emit({ type: 'breach_start', text: 'side' });
+      this.emit({ type: 'sfx', id: 'glass_scratch' });
+      this.emit({
+        type: 'toast',
+        text: `SHARP KNOCKING ON THE ${this.sideBreachSide.toUpperCase()} SIDE WINDOW!`,
+      });
+    } else if (kind === 'blackout_stalk') {
+      this.emit({ type: 'sfx', id: 'radio_squelch' });
+      this.setSubtitle('RADIO [STATIC]: "...Booth Nine... we cut the line... turn around..."', 6.5);
+      this.tripBreaker();
+      this.breachPhase = 'stalking_rear';
+      this.breachTimer = 6.8;
+      this.prowlerProgress = 0.05;
+      this.emit({ type: 'breach_start', text: 'rear' });
+      this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
+      this.emit({ type: 'toast', text: 'BREAKER SABOTAGED! TURN REAR [TAB], HOLD [B] TO RESTORE POWER & LOCK DOOR!' });
+    } else if (kind === 'false_headlights') {
+      this.lightning = 0.72;
+      this.cameraShake = Math.max(this.cameraShake, 0.26);
+      this.emit({ type: 'sfx', id: 'car_approach_wet' });
+      this.emit({ type: 'sfx', id: 'glass_scratch' });
+      this.setSubtitle('...headlights vanished in the fog... something is at the front glass...', 5.0);
+      this.breachPhase = 'scratching_front';
+      this.breachTimer = 3.5;
+      this.frontLungeProgress = 0.18;
+      this.emit({ type: 'breach_start', text: 'front' });
+      this.emit({ type: 'toast', text: 'SOMETHING SPRUNG OUT OF THE FOG AT THE FRONT GLASS!' });
+    }
   }
 
   togglePassInspect(force?: boolean): void {
@@ -477,8 +617,10 @@ export class ShiftSim {
       this.emit({ type: 'horror_sting' });
       const ruleHit = enc.violatedRules[0] ?? 'ANOMALY CLEARED';
       this.emit({ type: 'toast', text: `VIOLATION: ${ruleHit.toUpperCase()}` });
-      this.emit({ type: 'dispatch_voice', id: 'disp_breach_warn', text: 'DISPATCH: "Booth 9! Our sensor shows you just cleared an unregistered vehicle! Lock your back door right now!"', speaker: 'DISPATCH' });
-      this.setSubtitle('DISPATCH: "Booth 9! You just let an anomaly past the gate! Lock your back door!"', 6.5);
+      this.emit({ type: 'dispatch_voice', id: 'disp_breach_warn', text: 'DISPATCH: "Booth 9! Our sensor shows you just cleared an unregistered vehicle! Watch your perimeter!"', speaker: 'DISPATCH' });
+      this.setSubtitle('DISPATCH: "Booth 9! You just let an anomaly past the gate! Watch your perimeter!"', 6.5);
+      // Even 1 missed anomaly returns between cars to sabotage Booth 9!
+      this.pendingRetributionTwist = true;
       if (this.stats.anomaliesMissed >= 2 || enc.anomaly === 'final_mimic') {
         this.pendingFinalRetribution = true;
       }
@@ -544,7 +686,7 @@ export class ShiftSim {
       this.dread = Math.min(1.0, this.dread + 0.34);
       this.cameraShake = Math.max(this.cameraShake, 0.28);
       this.emit({ type: 'horror_sting' });
-      this.emit({ type: 'toast', text: 'CAM-02 ALERT: ENTITY STALKING REAR ALLEY WHILE DRIVER STALLS - DENY [X] & BOLT DOOR [TAB -> L]!' });
+      this.emit({ type: 'toast', text: 'MOVEMENT DETECTED IN REAR ALLEY ON CAM-02...' });
     }
   }
 
@@ -559,9 +701,9 @@ export class ShiftSim {
       this.cameraShake = Math.max(this.cameraShake, 0.32);
       this.emit({ type: 'horror_sting' });
       if (enc.anomaly === 'backseat_stowaways') {
-        this.emit({ type: 'toast', text: 'RULE 3 & 4 VIOLATION: STOWAWAYS IN BACKSEAT - DENY [X] & SLAM SHUTTER [SPACE]!' });
+        this.emit({ type: 'toast', text: 'SOMETHING SHIFTED BEHIND THE FRONT HEADRESTS...' });
       } else if (enc.anomaly === 'expired_northbound') {
-        this.emit({ type: 'toast', text: 'RULE 4 VIOLATION: PHOTOPHOBIC FLINCH UNDER FLOODLIGHT - DENY [X] NOW!' });
+        this.emit({ type: 'toast', text: 'THE DRIVER FLINCHED VIOLENTLY FROM THE FLOODLIGHT...' });
       }
     }
   }
@@ -592,22 +734,30 @@ export class ShiftSim {
     } else if (enc.breachBehavior === 'dual_siege') {
       this.tripBreaker();
       this.breachPhase = 'exiting_car';
-      this.breachTimer = 2.8;
+      this.breachTimer = 3.4;
       this.breachStage = 1;
       this.emit({ type: 'breach_start', text: 'dual' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-      this.emit({ type: 'toast', text: 'DUAL SIEGE! LOCK REAR DOOR [TAB -> L] THEN PREPARE SHUTTER [SPACE]!' });
+      this.emit({ type: 'toast', text: 'DUAL SIEGE & BLACKOUT! TURN REAR [TAB], HOLD [B] FOR POWER & ENGAGE MAG-LOCK [L]!' });
     }
   }
 
   private tripBreaker(): void {
     if (this.breakerTripped) return;
+    const hadBolt = this.rearDeadboltLocked;
     this.breakerTripped = true;
     this.breakerTripsCount++;
+    this.breakerResetProgress = 0;
+    this.breakerResetHolding = false;
     this.floodlightOn = false;
-    this.cameraShake = Math.max(this.cameraShake, 0.30);
+    // Electromagnetic Mag-Lock loses 240V AC hold immediately on blackout!
+    this.rearDeadboltLocked = false;
+    this.cameraShake = Math.max(this.cameraShake, 0.34);
     this.emit({ type: 'breaker_trip' });
     this.emit({ type: 'sfx', id: 'breaker_trip' });
+    if (hadBolt) {
+      this.emit({ type: 'toast', text: 'POWER LOST - REAR MAG-LOCK POPPED UNLOCKED!' });
+    }
   }
 
   private triggerJumpscare(origin: 'front' | 'rear', cause: string, detail: string): void {
@@ -639,6 +789,7 @@ export class ShiftSim {
       this.endlessWave++;
       this.deck = generateShiftDeck({ endless: true, wave: this.endlessWave });
       this.encounterIndex = 0;
+      this.scheduleShiftTwists();
     }
 
     const spec = this.deck[this.encounterIndex % this.deck.length];
@@ -757,14 +908,51 @@ export class ShiftSim {
       }
     }
 
+    // Electromagnetic Rear Mag-Lock thermal coil & battery draw (~14s max continuous hold!)
+    if (this.rearDeadboltLocked && !this.breakerTripped) {
+      this.deadboltHeat = Math.min(1, this.deadboltHeat + dt * 0.072);
+      this.backupBattery = Math.max(0, this.backupBattery - dt * 2.8);
+      if (this.deadboltHeat >= 1 || this.backupBattery <= 0.1) {
+        this.rearDeadboltLocked = false;
+        if (this.deadboltHeat >= 1) this.deadboltOverheated = true;
+        this.emit({ type: 'sfx', id: 'breaker_trip' });
+        this.emit({
+          type: 'toast',
+          text: this.deadboltOverheated
+            ? 'MAG-LOCK COIL OVERHEATED - REAR DOOR POPPED UNLOCKED!'
+            : 'BACKUP BATTERY EMPTY - REAR MAG-LOCK RELEASED!',
+        });
+      }
+    } else {
+      this.deadboltHeat = Math.max(0, this.deadboltHeat - dt * 0.085);
+      if (this.deadboltOverheated && this.deadboltHeat <= 0.45) {
+        this.deadboltOverheated = false;
+      }
+    }
+
+    // Physical Hold-to-Reset Fuse Breaker on rear wall (1.6 s continuous hold while facing rear!)
+    if (this.breakerTripped) {
+      if (this.breakerResetHolding && this.station === 'rear') {
+        this.breakerResetProgress = Math.min(1, this.breakerResetProgress + dt / 1.6);
+        if (this.breakerResetProgress >= 1) {
+          this.resetFuseBreaker();
+        }
+      } else {
+        this.breakerResetProgress = Math.max(0, this.breakerResetProgress - dt * 2.2);
+      }
+    } else {
+      this.breakerResetProgress = 0;
+      this.breakerResetHolding = false;
+    }
+
     if (this.shutterClosed) {
       this.backupBattery = Math.max(0, this.backupBattery - dt * 5.8);
       if (this.backupBattery <= 0.1) {
         this.shutterClosed = false;
         this.emit({ type: 'sfx', id: 'shutter_open' });
-        this.emit({ type: 'toast', text: 'BACKUP BATTERY EMPTY - SHUTTER RELEASED!' });
+        this.emit({ type: 'toast', text: 'BACKUP BATTERY EMPTY - 3-SIDED SHUTTER RELEASED!' });
       }
-    } else if (!this.floodlightOn && !this.breakerTripped) {
+    } else if (!this.floodlightOn && !this.rearDeadboltLocked && !this.breakerTripped) {
       this.backupBattery = Math.min(100, this.backupBattery + dt * 4.8);
     }
 
@@ -801,16 +989,27 @@ export class ShiftSim {
     if (this.carPhase === 'idle') {
       if (this.pendingFinalRetribution) {
         this.pendingFinalRetribution = false;
-        this.breachPhase = 'stalking_rear';
-        this.breachTimer = 4.2;
-        this.prowlerProgress = 0.2;
-        this.emit({ type: 'breach_start', text: 'rear' });
-        this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-        this.emit({ type: 'toast', text: 'IT CAME BACK FOR BOOTH 9 - CHECK CAM-02 [2] & LOCK REAR DOOR [TAB -> L]!' });
+        this.pendingRetributionTwist = false;
+        this.triggerDeadAirTwist('blackout_stalk');
         return;
       }
       this.nextCarDelay -= dt;
       if (this.nextCarDelay <= 0) {
+        // Unscripted Dead-Air twists strike while the highway is completely empty!
+        if (!this.tutorialEnabled && this.pendingRetributionTwist) {
+          this.pendingRetributionTwist = false;
+          this.triggerDeadAirTwist(this.encounterIndex % 2 === 0 ? 'side_knocker' : 'blackout_stalk');
+          return;
+        }
+        const scheduled =
+          !this.tutorialEnabled && this.stats.vehiclesProcessed > 0
+            ? this.scheduledTwists.get(this.encounterIndex)
+            : undefined;
+        if (scheduled) {
+          this.scheduledTwists.delete(this.encounterIndex);
+          this.triggerDeadAirTwist(scheduled);
+          return;
+        }
         this.spawnNextEncounter();
       }
     } else if (this.carPhase === 'approaching') {
@@ -895,28 +1094,30 @@ export class ShiftSim {
       this.prowlerProgress = Math.min(0.25, this.prowlerProgress + dt * 0.10);
       if (this.breachTimer <= 0) {
         this.breachPhase = 'stalking_rear';
-        this.breachTimer = 4.6;
+        this.breachTimer = this.breachStage === 1 ? 4.8 : 4.6;
         this.emit({ type: 'sfx', id: 'wet_footsteps_prowl' });
-        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK CAM-02 [2] & LOCK REAR DEADBOLT [TAB -> L]!' });
+        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK CAM-02 [2] & ENGAGE MAG-LOCK [TAB -> L]!' });
       }
     } else if (this.breachPhase === 'stalking_rear') {
-      this.prowlerProgress = Math.min(1.0, this.prowlerProgress + dt * 0.18);
+      this.prowlerProgress = Math.min(1.0, this.prowlerProgress + dt * 0.16);
       if (this.breachTimer <= 0) {
         this.breachPhase = 'pounding_rear';
-        this.breachTimer = 3.0;
+        this.breachTimer = 3.2;
         this.cameraShake = Math.max(this.cameraShake, 0.52);
         this.emit({ type: 'sfx', id: 'door_pound_steel' });
       }
     } else if (this.breachPhase === 'pounding_rear') {
       this.prowlerProgress = 1.0;
       if (this.breachTimer <= 0) {
-        if (!this.rearDeadboltLocked) {
+        if (!this.rearDeadboltLocked || this.breakerTripped) {
           this.triggerJumpscare(
             'rear',
             'REAR STEEL DOOR BREACHED',
-            enc
-              ? `${enc.driverName} circled behind Booth 9 while the rear deadbolt was unlocked. ${enc.debriefReason}`
-              : 'An anomaly entered through the unlocked rear steel door.',
+            this.activeTwist !== 'none'
+              ? 'Something crept out of the dark between cars and forced the unbolted rear steel door.'
+              : enc
+                ? `${enc.driverName} circled behind Booth 9 while the rear Mag-Lock was off. ${enc.debriefReason}`
+                : 'An anomaly entered through the unlocked rear steel door.',
           );
           return;
         }
@@ -929,12 +1130,31 @@ export class ShiftSim {
           this.breachPhase = 'scratching_front';
           this.breachTimer = 3.2;
           this.emit({ type: 'sfx', id: 'glass_scratch' });
-          this.emit({ type: 'toast', text: 'REAR DOOR HELD! IT IS MOVING TO THE FRONT WINDOW - SLAM SHUTTER [SPACE]!' });
+          this.emit({ type: 'toast', text: 'REAR DOOR HELD! IT IS MOVING TO THE FRONT WINDOW - SLAM 3-SIDED SHUTTER [SPACE]!' });
         } else {
           this.breachPhase = 'retreating';
           this.breachTimer = 2.6;
-          this.emit({ type: 'toast', text: 'REAR DEADBOLT HELD - ENTITY RETREATING INTO FOG' });
+          this.emit({ type: 'toast', text: 'MAG-LOCK HELD - RELEASE [L] TO COOL COIL AS IT RETREATS' });
         }
+      }
+    } else if (this.breachPhase === 'side_knocking') {
+      this.sideLungeProgress = Math.min(1.0, this.sideLungeProgress + dt * 0.30);
+      if (this.breachTimer <= 0) {
+        if (this.shutterPos < 0.72) {
+          this.triggerJumpscare(
+            'front',
+            `${this.sideBreachSide.toUpperCase()} SIDE WINDOW BREACHED`,
+            `An entity crawled out of the fog and smashed through the ${this.sideBreachSide} side glass before the 3-Sided Blast Shutter [SPACE] dropped.`,
+          );
+          return;
+        }
+        this.cameraShake = Math.max(this.cameraShake, 0.72);
+        this.stats.breachesSurvived++;
+        this.emit({ type: 'breach_blocked', text: 'side' });
+        this.emit({ type: 'sfx', id: 'door_pound_steel' });
+        this.breachPhase = 'retreating';
+        this.breachTimer = 2.4;
+        this.emit({ type: 'toast', text: '3-SIDED BLAST SHUTTER HELD - SIDE WINDOW CLEAR!' });
       }
     } else if (this.breachPhase === 'scratching_front') {
       this.frontLungeProgress = Math.min(0.65, this.frontLungeProgress + dt * 0.24);
@@ -951,9 +1171,11 @@ export class ShiftSim {
           this.triggerJumpscare(
             'front',
             'SERVICE WINDOW BREACHED',
-            enc
-              ? `The entity shattered the service glass before the steel shutter dropped. ${enc.debriefReason}`
-              : 'The service glass failed before the emergency shutter closed.',
+            this.activeTwist !== 'none'
+              ? 'Something rushed out of the empty fog and shattered the front service glass before the 3-Sided Blast Shutter closed.'
+              : enc
+                ? `The entity shattered the service glass before the steel shutter dropped. ${enc.debriefReason}`
+                : 'The service glass failed before the emergency shutter closed.',
           );
           return;
         }
@@ -963,23 +1185,29 @@ export class ShiftSim {
         this.emit({ type: 'sfx', id: 'door_pound_steel' });
         this.breachPhase = 'retreating';
         this.breachTimer = 2.6;
-        this.emit({ type: 'toast', text: 'STEEL SHUTTER HELD! VEHICLE REVERSING INTO FOG...' });
+        this.emit({
+          type: 'toast',
+          text: this.activeTwist !== 'none' ? '3-SIDED SHUTTER HELD! ENTITY RETREATING INTO FOG...' : 'STEEL SHUTTER HELD! VEHICLE REVERSING INTO FOG...',
+        });
       }
     } else if (this.breachPhase === 'retreating') {
       this.prowlerProgress = Math.max(0, this.prowlerProgress - dt * 0.55);
       this.frontLungeProgress = Math.max(0, this.frontLungeProgress - dt * 0.85);
+      this.sideLungeProgress = Math.max(0, this.sideLungeProgress - dt * 0.85);
       if (this.breachTimer <= 0) {
         this.breachPhase = 'none';
         this.breachStage = 0;
+        this.activeTwist = 'none';
         this.prowlerProgress = 0;
         this.frontLungeProgress = 0;
+        this.sideLungeProgress = 0;
         if (this.carPhase === 'stopped') {
           this.carPhase = 'reversing_out';
           this.carSpeed = 0;
           this.emit({ type: 'sfx', id: 'car_depart_wet' });
         } else {
           this.carPhase = 'idle';
-          this.nextCarDelay = 3.2;
+          this.nextCarDelay = 2.6;
         }
       }
     }

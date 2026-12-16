@@ -163,13 +163,23 @@ export type GameMode = 'title' | 'playing' | 'jumpscare' | 'gameover' | 'victory
 
 export type CarPhase = 'idle' | 'approaching' | 'stopped' | 'departing_forward' | 'reversing_out';
 
+export type SideWindowSide = 'left' | 'right';
+
+export type DeadAirTwistKind =
+  | 'none'
+  | 'rear_intruder'
+  | 'side_knocker'
+  | 'blackout_stalk'
+  | 'false_headlights';
+
 export type BreachPhase =
   | 'none'
   | 'exiting_car'      // Car door opens, wet boots step onto asphalt
   | 'stalking_rear'    // Visible on CAM-02 walking toward rear steel door
-  | 'pounding_rear'    // Slamming on rear steel door - deadbolt MUST be locked!
-  | 'scratching_front' // Nails scraping front window - shutter MUST be slammed!
+  | 'pounding_rear'    // Slamming on rear steel door - Mag-Lock MUST be locked!
+  | 'scratching_front' // Nails scraping front window - 3-sided shutter MUST be slammed!
   | 'front_lunge'      // Violent lunge against front glass!
+  | 'side_knocking'    // Knuckles tapping & scraping Left or Right side window - 3-sided shutter MUST be slammed!
   | 'retreating';      // Blocked! Entity recedes into fog
 
 export interface ShiftStats {

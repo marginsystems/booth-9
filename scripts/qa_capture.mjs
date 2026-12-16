@@ -62,10 +62,15 @@ const SHOTS = [
   'fog_approach', // Wave 5: AAA optical headlights, dual-beam ground throw & grounded moody forest cliffside
   'rear_decoy', // Wave 4: proactive Hollow Walker creeping on CAM-02 while decoy stalls
   'thermal_stowaways',
+  'stowaways_dark', // Wave 7: stowaways hidden deep in backseat shadow with floodlight OFF
+  'floodlight_reveal', // Wave 7: stowaways visibly peek up under floodlight with zero limb clipping
   'cold_cop_mirror',
   'cam2_rear_cctv',
   'rear_prowler',
   'shutter_breach',
+  'shutter_3sided_left', // Wave 7: 3-sided armored blast shutter sealing left + front glass
+  'front_breach_open', // Wave 7: front Hollow Walker claws pinned cleanly outside open front glass
+  'side_knocker', // Wave 7: Dead-Air side-window knocker outside left side glass
   'jumpscare',
   'cover',
 ];

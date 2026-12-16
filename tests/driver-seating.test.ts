@@ -3,8 +3,11 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {
   alignRigHeadToCar,
+  cacheMonsterBarrierBones,
   computeWheelRimPoint,
+  poseCrouchedStowawayRig,
   poseDoctorSeatedBase,
+  poseMonsterAgainstBarrier,
   setupDriverSeating,
   solveTwoBoneArmIK,
   updateDriverSeatingMotion,
@@ -234,4 +237,152 @@ test('All 10 vehicles keep VEHICLE_STOP_X parity, roof headroom >= 14cm, wheel f
     assert.ok(spec.driverX > 0.30, `${id} US left-hand driverX must be on +X booth side`);
   }
   assert.equal(VEHICLE_SPECS.taxi.backZ, -0.86, 'taxi backZ must match calibrated rear bench backrest (-0.86)');
+});
+
+function buildHollowWalkerSkeleton(): { rig: THREE.Group; bones: THREE.Object3D[] } {
+  const rig = new THREE.Group();
+  const hips = new THREE.Bone(); hips.name = 'mixamorig:Hips'; hips.position.set(0, 0.96, 0);
+  const spine = new THREE.Bone(); spine.name = 'mixamorig:Spine'; spine.position.set(0, 0.14, 0);
+  const spine1 = new THREE.Bone(); spine1.name = 'mixamorig:Spine1'; spine1.position.set(0, 0.16, 0);
+  const spine2 = new THREE.Bone(); spine2.name = 'mixamorig:Spine2'; spine2.position.set(0, 0.18, 0);
+  const neck = new THREE.Bone(); neck.name = 'mixamorig:Neck'; neck.position.set(0, 0.18, 0);
+  const head = new THREE.Bone(); head.name = 'mixamorig:Head'; head.position.set(0, 0.08, 0);
+
+  // Lanky Hollow Walker arm + claw lengths (~0.46 m upper, 0.46 m forearm, 0.30 m claws!)
+  const lSh = new THREE.Bone(); lSh.name = 'mixamorig:LeftShoulder'; lSh.position.set(0.06, 0.14, 0);
+  const lArm = new THREE.Bone(); lArm.name = 'mixamorig:LeftArm'; lArm.position.set(0.14, 0, 0);
+  const lFore = new THREE.Bone(); lFore.name = 'mixamorig:LeftForeArm'; lFore.position.set(0.46, 0, 0);
+  const lHand = new THREE.Bone(); lHand.name = 'mixamorig:LeftHand'; lHand.position.set(0.46, 0, 0);
+  const lMid1 = new THREE.Bone(); lMid1.name = 'mixamorig:LeftHandMiddle1'; lMid1.position.set(0.10, 0, 0);
+  const lMid4 = new THREE.Bone(); lMid4.name = 'mixamorig:LeftHandMiddle4'; lMid4.position.set(0.20, 0, 0);
+
+  const rSh = new THREE.Bone(); rSh.name = 'mixamorig:RightShoulder'; rSh.position.set(-0.06, 0.14, 0);
+  const rArm = new THREE.Bone(); rArm.name = 'mixamorig:RightArm'; rArm.position.set(-0.14, 0, 0);
+  const rFore = new THREE.Bone(); rFore.name = 'mixamorig:RightForeArm'; rFore.position.set(-0.46, 0, 0);
+  const rHand = new THREE.Bone(); rHand.name = 'mixamorig:RightHand'; rHand.position.set(-0.46, 0, 0);
+  const rMid1 = new THREE.Bone(); rMid1.name = 'mixamorig:RightHandMiddle1'; rMid1.position.set(-0.10, 0, 0);
+  const rMid4 = new THREE.Bone(); rMid4.name = 'mixamorig:RightHandMiddle4'; rMid4.position.set(-0.20, 0, 0);
+
+  const lThigh = new THREE.Bone(); lThigh.name = 'mixamorig:LeftUpLeg'; lThigh.position.set(0.10, -0.06, 0);
+  const lShin = new THREE.Bone(); lShin.name = 'mixamorig:LeftLeg'; lShin.position.set(0, -0.46, 0);
+  const lFoot = new THREE.Bone(); lFoot.name = 'mixamorig:LeftFoot'; lFoot.position.set(0, -0.46, 0);
+
+  const rThigh = new THREE.Bone(); rThigh.name = 'mixamorig:RightUpLeg'; rThigh.position.set(-0.10, -0.06, 0);
+  const rShin = new THREE.Bone(); rShin.name = 'mixamorig:RightLeg'; rShin.position.set(0, -0.46, 0);
+  const rFoot = new THREE.Bone(); rFoot.name = 'mixamorig:RightFoot'; rFoot.position.set(0, -0.46, 0);
+
+  rig.add(hips);
+  hips.add(spine, lThigh, rThigh);
+  spine.add(spine1);
+  spine1.add(spine2);
+  spine2.add(neck, lSh, rSh);
+  neck.add(head);
+  lSh.add(lArm); lArm.add(lFore); lFore.add(lHand); lHand.add(lMid1); lMid1.add(lMid4);
+  rSh.add(rArm); rArm.add(rFore); rFore.add(rHand); rHand.add(rMid1); rMid1.add(rMid4);
+  lThigh.add(lShin); lShin.add(lFoot);
+  rThigh.add(rShin); rShin.add(rFoot);
+
+  const bones: THREE.Object3D[] = [
+    hips, spine, spine1, spine2, neck, head,
+    lSh, lArm, lFore, lHand, lMid1, lMid4,
+    rSh, rArm, rFore, rHand, rMid1, rMid4,
+    lThigh, lShin, lFoot, rThigh, rShin, rFoot,
+  ];
+  rig.updateMatrixWorld(true);
+  return { rig, bones };
+}
+
+test('poseCrouchedStowawayRig tucks every Hollow Walker limb & claw within |x| <= 0.25m', () => {
+  const { rig, bones } = buildHollowWalkerSkeleton();
+  rig.scale.setScalar(0.66);
+  poseCrouchedStowawayRig(rig);
+  rig.updateMatrixWorld(true);
+
+  const p = new THREE.Vector3();
+  let maxAbsX = 0;
+  for (const b of bones) {
+    b.getWorldPosition(p);
+    maxAbsX = Math.max(maxAbsX, Math.abs(p.x));
+    assert.ok(
+      Math.abs(p.x) <= 0.25,
+      `bone ${b.name} exceeded lateral cabin tuck |x| <= 0.25m: x=${p.x.toFixed(3)}`,
+    );
+  }
+  assert.ok(maxAbsX > 0.05 && maxAbsX <= 0.25, `unexpected crouched width: ${maxAbsX.toFixed(3)}`);
+});
+
+test('poseMonsterAgainstBarrier keeps all arm & claw bones strictly outside Rear, Front, and Side barriers', () => {
+  const p = new THREE.Vector3();
+
+  // 1. Rear Steel Door (barrier plane z = 1.04, outward normal +Z)
+  {
+    const { rig, bones } = buildHollowWalkerSkeleton();
+    const cache = cacheMonsterBarrierBones(rig);
+    rig.position.set(0.02, 0.28, 1.72);
+    rig.rotation.y = Math.PI;
+    poseMonsterAgainstBarrier(cache, {
+      rig,
+      targetHandL: new THREE.Vector3(-0.24, 1.52, 1.20),
+      targetHandR: new THREE.Vector3(0.24, 1.56, 1.20),
+      outwardNormal: new THREE.Vector3(0, 0, 1),
+    });
+    for (const b of bones) {
+      b.getWorldPosition(p);
+      assert.ok(p.z >= 1.10, `rear door penetration by ${b.name}: z=${p.z.toFixed(3)} (barrier z=1.04)`);
+    }
+  }
+
+  // 2. Front Service Window (barrier plane z = -0.95, outward normal -Z)
+  {
+    const { rig, bones } = buildHollowWalkerSkeleton();
+    const cache = cacheMonsterBarrierBones(rig);
+    rig.position.set(0.02, 0.16, -1.64);
+    rig.rotation.y = 0;
+    poseMonsterAgainstBarrier(cache, {
+      rig,
+      targetHandL: new THREE.Vector3(0.32, 1.48, -1.11),
+      targetHandR: new THREE.Vector3(-0.32, 1.44, -1.11),
+      outwardNormal: new THREE.Vector3(0, 0, -1),
+    });
+    for (const b of bones) {
+      b.getWorldPosition(p);
+      assert.ok(p.z <= -1.00, `front glass penetration by ${b.name}: z=${p.z.toFixed(3)} (barrier z=-0.95)`);
+    }
+  }
+
+  // 3. Left Side Window (barrier plane x = -1.20, outward normal -X)
+  {
+    const { rig, bones } = buildHollowWalkerSkeleton();
+    const cache = cacheMonsterBarrierBones(rig);
+    rig.position.set(-1.88, 0.18, -0.34);
+    rig.rotation.y = Math.PI / 2;
+    poseMonsterAgainstBarrier(cache, {
+      rig,
+      targetHandL: new THREE.Vector3(-1.36, 1.48, -0.56),
+      targetHandR: new THREE.Vector3(-1.36, 1.50, -0.12),
+      outwardNormal: new THREE.Vector3(-1, 0, 0),
+    });
+    for (const b of bones) {
+      b.getWorldPosition(p);
+      assert.ok(p.x <= -1.25, `left side glass penetration by ${b.name}: x=${p.x.toFixed(3)} (barrier x=-1.20)`);
+    }
+  }
+
+  // 4. Right Side Window (barrier plane x = +1.20, outward normal +X)
+  {
+    const { rig, bones } = buildHollowWalkerSkeleton();
+    const cache = cacheMonsterBarrierBones(rig);
+    rig.position.set(1.88, 0.18, -0.34);
+    rig.rotation.y = -Math.PI / 2;
+    poseMonsterAgainstBarrier(cache, {
+      rig,
+      targetHandL: new THREE.Vector3(1.36, 1.48, -0.12),
+      targetHandR: new THREE.Vector3(1.36, 1.50, -0.56),
+      outwardNormal: new THREE.Vector3(1, 0, 0),
+    });
+    for (const b of bones) {
+      b.getWorldPosition(p);
+      assert.ok(p.x >= 1.25, `right side glass penetration by ${b.name}: x=${p.x.toFixed(3)} (barrier x=+1.20)`);
+    }
+  }
 });

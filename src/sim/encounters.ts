@@ -37,9 +37,9 @@ export const CORE_SHIFT_RULES: ShiftRuleEntry[] = [
     id: 'rule_breach',
     code: 'RULE 5',
     title: 'INTERCOM & BREACH PROTOCOL',
-    toolHint: '[E] INTERCOM · [SPACE] SHUTTER · [TAB]+[L] BOLT',
+    toolHint: '[E] INTERCOM · [SPACE] 3-SIDED SHUTTER · [TAB]+[L] MAG-LOCK',
     passRule: 'Question the driver on Intercom to confirm their story matches Dispatch and their pass. Approve safe commuters with [G] OPEN GATE.',
-    denyRule: 'After pressing [X] DENY on an anomaly: slam [SPACE] STEEL SHUTTER if it lunges at the front glass; watch [2] CAM-02 & lock [TAB] -> [L] REAR DEADBOLT if it stalks behind Booth 9. Reset [B] BREAKER if power trips.',
+    denyRule: 'After [X] DENY or during dead-air twists: slam [SPACE] 3-SIDED SHUTTER for front/side glass; time Rear MAG-LOCK [TAB -> L] (~14s hold, drops on blackout). On blackout, turn rear & HOLD [B] (1.6s).',
   },
 ];
 
@@ -167,7 +167,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'looming_shadow',
     floodlightReveal: true,
     breachBehavior: 'front_lunge',
-    patienceSec: 58,
+    patienceSec: 44,
     greetAudio: 'c3_greet',
     greetSubtitle:
       'MAYA LIN: "Hi... please, just take my pass and open the gate. I am just going to Harbor Cove. Please hurry."',
@@ -269,7 +269,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'neck_tilt',
     floodlightReveal: true,
     breachBehavior: 'rear_stalk',
-    patienceSec: 52,
+    patienceSec: 42,
     preDispatch: {
       audio: 'disp_bolo_cop',
       subtitle:
@@ -335,7 +335,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'empty_seat',
     floodlightReveal: true,
     breachBehavior: 'front_lunge',
-    patienceSec: 50,
+    patienceSec: 40,
     preDispatch: {
       audio: 'disp_bolo_van',
       subtitle:
@@ -403,7 +403,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'looming_shadow',
     floodlightReveal: true,
     breachBehavior: 'rear_stalk',
-    patienceSec: 48,
+    patienceSec: 40,
     greetAudio: 'c7_greet',
     greetSubtitle:
       '"MED-4": "Med Four, priority transfer! Siren shorted out in the storm. Open the lane right now, we are losing him!"',
@@ -502,7 +502,7 @@ export const SHIFT_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'neck_tilt',
     floodlightReveal: true,
     breachBehavior: 'dual_siege',
-    patienceSec: 40,
+    patienceSec: 36,
     greetAudio: 'c9_greet',
     greetSubtitle:
       'INTERCOM [DISTORTED]: "Booth Nine... copy? Route One is closed. We are already past the gate. Step outside into the rain."',
@@ -843,7 +843,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'empty_seat',
     floodlightReveal: false,
     breachBehavior: 'front_lunge',
-    patienceSec: 56,
+    patienceSec: 44,
     greetAudio: 'c6_greet',
     greetSubtitle:
       'ARTHUR BELL: "Evening, attendant. Just heading down into Harbor Cove. Pass is completely in order, no need to fuss with the cameras."',
@@ -894,7 +894,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'neck_tilt',
     floodlightReveal: true,
     breachBehavior: 'front_lunge',
-    patienceSec: 52,
+    patienceSec: 42,
     greetAudio: 'c3_greet',
     greetSubtitle:
       'ELENA VANCE: "Please open the lane! I live past the ridge at Mile 56. The rockslide is cleared, I swear, just lift the bar!"',
@@ -944,7 +944,7 @@ export const EXTRA_ANOMALY_ENCOUNTERS: EncounterSpec[] = [
     mirrorAnomaly: 'looming_shadow',
     floodlightReveal: false,
     breachBehavior: 'rear_stalk',
-    patienceSec: 46,
+    patienceSec: 38,
     greetAudio: 'c8_greet',
     greetSubtitle:
       'MARCUS COLE: "Hey there, take your time checking my paperwork... no rush at all. Just keep your eyes right here on me."',

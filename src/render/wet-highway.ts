@@ -7,6 +7,8 @@ export interface WetHighwaySystem {
   group: THREE.Group;
   gateArmPivot: THREE.Group;
   shutterMesh: THREE.Mesh;
+  sideShutterLeftMesh: THREE.Mesh;
+  sideShutterRightMesh: THREE.Mesh;
   laneSignMat: THREE.MeshBasicMaterial;
   setLaneSign: (mode: 'open' | 'stop' | 'closed') => void;
   update: (params: {
@@ -141,7 +143,10 @@ function makeChevronTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeShutterTexture(): THREE.CanvasTexture {
+function makeShutterTexture(
+  heading = 'EMERGENCY LOCKDOWN',
+  subheading = 'DO NOT RELEASE UNTIL ALL-CLEAR',
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
@@ -172,9 +177,9 @@ function makeShutterTexture(): THREE.CanvasTexture {
   ctx.fillStyle = 'rgba(220, 212, 195, 0.55)';
   ctx.font = '800 32px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('EMERGENCY LOCKDOWN', 256, 260);
+  ctx.fillText(heading, 256, 260);
   ctx.font = '700 20px monospace';
-  ctx.fillText('DO NOT RELEASE UNTIL ALL-CLEAR', 256, 294);
+  ctx.fillText(subheading, 256, 294);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -600,19 +605,62 @@ export async function createWetHighwaySystem(
     group.add(cg);
   }
 
-  // 4. Heavy Corrugated Emergency Steel Shutter inside front booth rails!
-  const shutterTex = makeShutterTexture();
+  // 4. Synchronized 3-Sided Wrap-Around Corrugated Emergency Steel Blast Shutters (Front + Left + Right)!
+  const shutterTex = makeShutterTexture('EMERGENCY LOCKDOWN', 'DO NOT RELEASE UNTIL ALL-CLEAR');
   const shutterMat = new THREE.MeshStandardMaterial({
     map: shutterTex,
     roughness: 0.48,
     metalness: 0.72,
     color: 0xa6adb2,
   });
+  const shutterSideTex = makeShutterTexture('SIDE BLAST SHUTTER', 'PERIMETER SEALED');
+  const shutterSideMat = new THREE.MeshStandardMaterial({
+    map: shutterSideTex,
+    roughness: 0.50,
+    metalness: 0.72,
+    color: 0x9aa2a8,
+  });
+  const shutterFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x22262a,
+    roughness: 0.58,
+    metalness: 0.78,
+  });
+
+  // Front service window shutter (x: -1.01..1.01, y: 0.97..2.11, z = -0.87)
   const shutterMesh = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.20, 0.036), shutterMat);
   shutterMesh.position.set(0.0, 2.74, -0.87);
+  shutterMesh.visible = false;
   shutterMesh.castShadow = true;
   shutterMesh.receiveShadow = true;
   group.add(shutterMesh);
+
+  // Left side window blast shutter + overhead steel roller housing + vertical guide rails (Glass_LeftSide x = -1.20, z: -0.88..0.24)
+  const sideShutterLeftMesh = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.20, 0.036), shutterSideMat);
+  sideShutterLeftMesh.rotation.y = Math.PI / 2;
+  sideShutterLeftMesh.position.set(-1.115, 2.74, -0.32);
+  sideShutterLeftMesh.visible = false;
+  sideShutterLeftMesh.receiveShadow = true;
+  const sideHousingL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.19, 1.26), shutterFrameMat);
+  sideHousingL.position.set(-1.115, 2.21, -0.32);
+  const sideRailLF = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.20, 0.05), shutterFrameMat);
+  sideRailLF.position.set(-1.115, 1.54, -0.90);
+  const sideRailLR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.20, 0.05), shutterFrameMat);
+  sideRailLR.position.set(-1.115, 1.54, 0.26);
+  group.add(sideShutterLeftMesh, sideHousingL, sideRailLF, sideRailLR);
+
+  // Right side window blast shutter + overhead steel roller housing + vertical guide rails (Glass_RightSide x = +1.20, z: -0.88..0.20)
+  const sideShutterRightMesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.20, 0.036), shutterSideMat);
+  sideShutterRightMesh.rotation.y = -Math.PI / 2;
+  sideShutterRightMesh.position.set(1.115, 2.74, -0.34);
+  sideShutterRightMesh.visible = false;
+  sideShutterRightMesh.receiveShadow = true;
+  const sideHousingR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.19, 1.22), shutterFrameMat);
+  sideHousingR.position.set(1.115, 2.21, -0.34);
+  const sideRailRF = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.20, 0.05), shutterFrameMat);
+  sideRailRF.position.set(1.115, 1.54, -0.90);
+  const sideRailRR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.20, 0.05), shutterFrameMat);
+  sideRailRR.position.set(1.115, 1.54, 0.22);
+  group.add(sideShutterRightMesh, sideHousingR, sideRailRF, sideRailRR);
 
   // 5. Dense Grounded Coastal Pine Forest, Wet Cliff Faces, 1K Root Clusters & Gnarled Dead Horror Trees!
   const loadScenery = async (url: string) => {
@@ -840,6 +888,8 @@ export async function createWetHighwaySystem(
     group,
     gateArmPivot,
     shutterMesh,
+    sideShutterLeftMesh,
+    sideShutterRightMesh,
     laneSignMat,
     setLaneSign(mode) {
       if (mode === lastLaneMode) return;
@@ -856,7 +906,17 @@ export async function createWetHighwaySystem(
       skyDome.uniforms.uLightning.value = lightning;
 
       gateArmPivot.rotation.x = gateAngle;
-      shutterMesh.position.y = THREE.MathUtils.lerp(2.74, 1.54, shutterPos);
+
+      // Synchronized 3-window lockdown drop with subtle mechanical stagger across front, left & right steel panels
+      const pFront = THREE.MathUtils.clamp(shutterPos, 0, 1);
+      const pLeft = THREE.MathUtils.clamp((shutterPos - 0.06) / 0.94, 0, 1);
+      const pRight = THREE.MathUtils.clamp((shutterPos - 0.10) / 0.90, 0, 1);
+      shutterMesh.visible = pFront > 0.012;
+      shutterMesh.position.y = THREE.MathUtils.lerp(2.74, 1.54, pFront);
+      sideShutterLeftMesh.visible = pLeft > 0.012;
+      sideShutterLeftMesh.position.y = THREE.MathUtils.lerp(2.74, 1.54, pLeft);
+      sideShutterRightMesh.visible = pRight > 0.012;
+      sideShutterRightMesh.position.y = THREE.MathUtils.lerp(2.74, 1.54, pRight);
 
       towerBeacon.visible = Math.sin(time * 2.4) > 0.25;
       stormFlashLight.intensity = lightning * 5.8;

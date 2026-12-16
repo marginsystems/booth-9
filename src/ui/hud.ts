@@ -6,6 +6,7 @@ export interface HudCallbacks {
   onStart: (endless: boolean, guidedTutorial: boolean) => void;
   onStation: (station: CameraStation) => void;
   onAction: (action: InteractAction) => void;
+  onBreakerHold: (holding: boolean) => void;
   onToggleMute: () => boolean;
   onSkipTutorial: () => void;
   onToggleHelp: () => void;
@@ -98,7 +99,11 @@ export class BoothHud {
   private readonly barBat = document.getElementById('bar-bat')!;
   private readonly txtBat = document.getElementById('txt-bat')!;
   private readonly barHeat = document.getElementById('bar-heat')!;
+  private readonly barBolt = document.getElementById('bar-bolt')!;
   private readonly pillRear = document.getElementById('pill-rear')!;
+  private readonly breakerHoldBox = document.getElementById('breaker-hold-box')!;
+  private readonly breakerHoldLabel = document.getElementById('breaker-hold-label')!;
+  private readonly barBreakerReset = document.getElementById('bar-breaker-reset')!;
   private readonly camLabel = document.getElementById('hud-cam-label')!;
   private readonly helpBtn = document.getElementById('btn-help') as HTMLButtonElement;
   private readonly muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
@@ -184,9 +189,17 @@ export class BoothHud {
     });
 
     this.actionButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        cb.onAction(btn.dataset.action as InteractAction);
-      });
+      const action = btn.dataset.action as InteractAction;
+      if (action === 'breaker') {
+        btn.addEventListener('pointerdown', () => cb.onBreakerHold(true));
+        btn.addEventListener('pointerup', () => cb.onBreakerHold(false));
+        btn.addEventListener('pointerleave', () => cb.onBreakerHold(false));
+        btn.addEventListener('pointercancel', () => cb.onBreakerHold(false));
+      } else {
+        btn.addEventListener('click', () => {
+          cb.onAction(action);
+        });
+      }
     });
   }
 
@@ -297,8 +310,43 @@ export class BoothHud {
     this.barHeat.style.width = `${heatPct}%`;
     this.barHeat.style.background = sim.floodOverheated ? '#ff382e' : heatPct > 65 ? '#f5a642' : '#58f29e';
 
-    this.pillRear.textContent = sim.rearDeadboltLocked ? 'REAR: BOLTED' : 'REAR: UNLOCKED';
-    this.pillRear.style.color = sim.rearDeadboltLocked ? '#58f29e' : '#ff9a94';
+    const boltHeatPct = Math.round(sim.deadboltHeat * 100);
+    this.barBolt.style.width = `${boltHeatPct}%`;
+    this.barBolt.style.background = sim.deadboltOverheated
+      ? '#ff382e'
+      : boltHeatPct > 65
+        ? '#f5a642'
+        : sim.rearDeadboltLocked
+          ? '#58f29e'
+          : 'rgba(214, 224, 220, 0.35)';
+
+    if (sim.breakerTripped) {
+      this.pillRear.textContent = 'MAG-LOCK: NO PWR';
+      this.pillRear.style.color = '#ff382e';
+    } else if (sim.deadboltOverheated) {
+      this.pillRear.textContent = 'MAG-LOCK: OVERHEAT';
+      this.pillRear.style.color = '#ff382e';
+    } else if (sim.rearDeadboltLocked) {
+      this.pillRear.textContent = boltHeatPct > 65 ? `MAG-LOCK: HOT` : 'MAG-LOCK: ON';
+      this.pillRear.style.color = boltHeatPct > 65 ? '#f5a642' : '#58f29e';
+    } else {
+      this.pillRear.textContent = 'MAG-LOCK: OFF';
+      this.pillRear.style.color = '#ff9a94';
+    }
+
+    // Physical Hold-to-Reset Fuse Breaker progress overlay during blackouts
+    this.breakerHoldBox.classList.toggle('visible', sim.breakerTripped);
+    if (sim.breakerTripped) {
+      const pct = Math.round(sim.breakerResetProgress * 100);
+      this.barBreakerReset.style.width = `${pct}%`;
+      if (sim.station !== 'rear') {
+        this.breakerHoldLabel.textContent = 'POWER TRIPPED - TURN REAR [TAB] & HOLD [B]';
+      } else if (sim.breakerResetHolding) {
+        this.breakerHoldLabel.textContent = `CRANKING BREAKER... ${pct}%`;
+      } else {
+        this.breakerHoldLabel.textContent = 'HOLD [B] OR HOLD FUSE LEVER (1.6s) TO RESTORE POWER';
+      }
+    }
 
     this.camLabel.textContent = sim.breakerTripped
       ? 'NO SIGNAL - BREAKER TRIPPED'
@@ -356,11 +404,14 @@ export class BoothHud {
       this.dockRules.classList.toggle('pulse-amber', sim.unreadBoloCount > 0 && !sim.clipboardOpen);
     }
 
-    const frontDanger = sim.breachPhase === 'scratching_front' || sim.breachPhase === 'front_lunge';
+    const frontDanger =
+      sim.breachPhase === 'scratching_front' ||
+      sim.breachPhase === 'front_lunge' ||
+      sim.breachPhase === 'side_knocking';
     const rearDanger = sim.breachPhase === 'exiting_car' || sim.breachPhase === 'stalking_rear' || sim.breachPhase === 'pounding_rear';
     this.dockShutter.classList.toggle('danger-pulse', frontDanger && !sim.shutterClosed);
     this.dockRear.classList.toggle('danger-pulse', (rearDanger && !sim.rearDeadboltLocked) || sim.breakerTripped);
-    this.dockBolt.classList.toggle('danger-pulse', rearDanger && !sim.rearDeadboltLocked);
+    this.dockBolt.classList.toggle('danger-pulse', rearDanger && !sim.rearDeadboltLocked && !sim.breakerTripped);
 
     this.dockBreaker.style.display = sim.breakerTripped ? '' : 'none';
     this.dockBreaker.classList.toggle('danger-pulse', sim.breakerTripped);

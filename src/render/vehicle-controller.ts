@@ -2,10 +2,19 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { BreachPhase, DriverCastProfile, EncounterSpec, VehicleModelId } from '../sim/types.ts';
+import type {
+  BreachPhase,
+  DriverCastProfile,
+  EncounterSpec,
+  SideWindowSide,
+  VehicleModelId,
+} from '../sim/types.ts';
 import {
   alignRigHeadToCar,
+  cacheMonsterBarrierBones,
   type DriverSeatingController,
+  poseCrouchedStowawayRig,
+  poseMonsterAgainstBarrier,
   poseSleepingPassengerRig,
   selectGripStyle,
   setupDriverSeating,
@@ -438,6 +447,7 @@ export interface VehicleSystem {
   carRoot: THREE.Group;
   prowlerGroup: THREE.Group;
   frontBreachGroup: THREE.Group;
+  sideBreachGroup: THREE.Group;
   jumpscareGroup: THREE.Group;
   loadEncounter: (enc: EncounterSpec) => void;
   clearEncounter: () => void;
@@ -461,6 +471,8 @@ export interface VehicleSystem {
     breachPhase: BreachPhase;
     prowlerProgress: number;
     frontLungeProgress: number;
+    sideBreachSide?: SideWindowSide;
+    sideLungeProgress?: number;
     jumpscareActive: boolean;
     jumpscareOrigin: 'front' | 'rear';
     jumpscareTimer: number;
@@ -727,7 +739,7 @@ export async function createVehicleSystem(
     return { rig, mixer, action, headBone, neckBone, crownRef };
   }
 
-  /** Build a crouched, tightly tucked backseat Hollow Walker (zero arm clipping outside car glass!) */
+  /** Build a dark, tightly tucked fetal backseat Hollow Walker (zero limb clipping outside car glass!) */
   function buildCrouchedHollowStowaway(): {
     rig: THREE.Object3D;
     headBone: THREE.Bone | null;
@@ -740,34 +752,18 @@ export async function createVehicleSystem(
         const m = o.material.clone();
         m.roughnessMap = null;
         m.metalnessMap = null;
-        m.roughness = 0.86;
+        m.roughness = 0.94;
         m.metalness = 0.0;
-        m.envMapIntensity = 0.24;
-        m.color.setHex(0x5f5a56);
+        m.envMapIntensity = 0.14;
+        // Deep shadowed charcoal-flesh hide stays hidden in ambient backseat dark until Floodlight hits!
+        m.color.setHex(0x282524);
         o.material = m;
       }
     });
-    // Tuck legs & arms cleanly inward clutching the front headrests so NOTHING clips out the windows!
-    const lThigh = findBoneByRegex(rig, /LeftUpLeg/i);
-    const rThigh = findBoneByRegex(rig, /RightUpLeg/i);
-    const lShin = findBoneByRegex(rig, /LeftLeg/i);
-    const rShin = findBoneByRegex(rig, /RightLeg/i);
-    const lArm = findBoneByRegex(rig, /LeftArm/i);
-    const rArm = findBoneByRegex(rig, /RightArm/i);
-    const lFore = findBoneByRegex(rig, /LeftForeArm/i);
-    const rFore = findBoneByRegex(rig, /RightForeArm/i);
-    const spine = findBoneByRegex(rig, /Spine1/i);
-    if (lThigh) lThigh.rotation.x = -1.55;
-    if (rThigh) rThigh.rotation.x = -1.55;
-    if (lShin) lShin.rotation.x = 1.65;
-    if (rShin) rShin.rotation.x = 1.65;
-    if (spine) spine.rotation.x = 0.34;
-    if (lArm) { lArm.rotation.x = 0.85; lArm.rotation.z = -1.05; }
-    if (rArm) { rArm.rotation.x = 0.85; rArm.rotation.z = 1.05; }
-    if (lFore) lFore.rotation.x = 0.72;
-    if (rFore) rFore.rotation.x = 0.72;
+    // World/rig-space tucked fetal crouch keeping every bone & claw strictly within |x| <= 0.25m of rig center
+    poseCrouchedStowawayRig(rig);
 
-    const headBone = findBoneByRegex(rig, /mixamorig:Head$/i) ?? findBoneByRegex(rig, /Head/i);
+    const headBone = findBoneByRegex(rig, /mixamorig:?Head$/i) ?? findBoneByRegex(rig, /Head/i);
     const crownRef = findObjectByRegex(rig, /HeadTop_End/i);
     return { rig, headBone, crownRef };
   }
@@ -848,34 +844,52 @@ export async function createVehicleSystem(
   let activeHeadOverrides: Array<{ bone: THREE.Bone; baseQuat: THREE.Quaternion; quat: THREE.Quaternion; animated: boolean }> = [];
   let activeMixers: THREE.AnimationMixer[] = [];
   let activeCrawlers: THREE.Object3D[] = [];
+  let activeCrawlerMats: THREE.MeshStandardMaterial[] = [];
   let activeThermalMats: THREE.ShaderMaterial[] = [];
   let encounterDisposables: Array<{ dispose: () => void }> = [];
 
-  // Rear-Alley Prowler Rig (REAL Animated Hollow Walker stalking behind Booth 9 on CAM-02 & Rear Peephole!)
+  // Rear-Alley Prowler Rig (barrier-clamped strictly outside z = 1.04 Rear Door!)
   const prowlerGroup = new THREE.Group();
   const prowler = buildHollowWalkerRig('Walking', 0.92);
-  prowler.rig.scale.setScalar(1.06);
+  prowler.rig.scale.setScalar(1.04);
   const prowlerWalkAction = prowler.mixer.clipAction(hollowClips.get('Walking') ?? hollowGltf.animations[0]);
-  const prowlerSkillAction = prowler.mixer.clipAction(hollowClips.get('Skill_01') ?? hollowGltf.animations[0]);
   prowlerWalkAction.play();
-  prowlerSkillAction.play();
-  prowlerSkillAction.setEffectiveWeight(0);
-  const prowlerRimLight = new THREE.PointLight(0xff8644, 0.0, 3.2, 1.8);
-  prowlerRimLight.position.set(0.2, 1.55, -0.35);
+  const prowlerBarrierBones = cacheMonsterBarrierBones(prowler.rig);
+  const prowlerRimLight = new THREE.PointLight(0xffb478, 0.0, 3.6, 1.65);
+  prowlerRimLight.position.set(0.24, 1.66, 0.42);
   prowlerLightsGroup.add(prowlerRimLight);
   prowlerGroup.add(prowler.rig);
   prowlerGroup.visible = false;
   scene.add(prowlerGroup);
   onAttachBounce?.(prowlerGroup);
 
-  // Front-Window Breach Rig (REAL Animated Hollow Walker clawing right outside front rain glass!)
+  // Front-Window Breach Rig (barrier-clamped strictly outside z = -0.95 glass / z = -0.87 shutter!)
   const frontBreachGroup = new THREE.Group();
-  const frontBreach = buildHollowWalkerRig('Skill_01', 1.15);
+  const frontBreach = buildHollowWalkerRig('Walking', 0.35);
   frontBreach.rig.scale.setScalar(1.04);
+  const frontBarrierBones = cacheMonsterBarrierBones(frontBreach.rig);
   frontBreachGroup.add(frontBreach.rig);
   frontBreachGroup.visible = false;
   scene.add(frontBreachGroup);
   onAttachBounce?.(frontBreachGroup);
+
+  // Side-Window Knocker Rig (barrier-clamped strictly outside x = +/-1.20 Left/Right glass!)
+  const sideBreachGroup = new THREE.Group();
+  const sideBreach = buildHollowWalkerRig('Walking', 0.30);
+  sideBreach.rig.scale.setScalar(1.04);
+  const sideBarrierBones = cacheMonsterBarrierBones(sideBreach.rig);
+  sideBreachGroup.add(sideBreach.rig);
+  sideBreachGroup.visible = false;
+  scene.add(sideBreachGroup);
+  onAttachBounce?.(sideBreachGroup);
+
+  // Pre-allocated barrier IK scratch targets (zero per-frame heap allocations!)
+  const barrierHandL = new THREE.Vector3();
+  const barrierHandR = new THREE.Vector3();
+  const BARRIER_NORM_REAR = new THREE.Vector3(0, 0, 1);
+  const BARRIER_NORM_FRONT = new THREE.Vector3(0, 0, -1);
+  const BARRIER_NORM_LEFT = new THREE.Vector3(-1, 0, 0);
+  const BARRIER_NORM_RIGHT = new THREE.Vector3(1, 0, 0);
 
   // Visceral Close-Up Jumpscare Rig (Hollow Walker head & splayed claws DEAD-CENTER in lens!)
   const jumpscareGroup = new THREE.Group();
@@ -950,6 +964,7 @@ export async function createVehicleSystem(
     activeHeadOverrides = [];
     activeMixers = [];
     activeCrawlers = [];
+    activeCrawlerMats = [];
     activeThermalMats = [];
 
     clearGroup(chassisSlot);
@@ -1176,16 +1191,30 @@ export async function createVehicleSystem(
     if (enc.anomaly === 'backseat_stowaways' || enc.anomaly === 'final_mimic') {
       const offsets: Array<[number, number]> =
         enc.anomaly === 'backseat_stowaways'
-          ? [[0.30, spec.backZ + 0.04], [0.0, spec.backZ + 0.08], [-0.30, spec.backZ + 0.02]]
-          : [[0.06, spec.backZ + 0.06]];
+          ? [[0.28, spec.backZ + 0.02], [0.0, spec.backZ + 0.06], [-0.28, spec.backZ + 0.00]]
+          : [[0.06, spec.backZ + 0.04]];
       for (const [cx, cz] of offsets) {
         const cr = buildCrouchedHollowStowaway();
-        cr.rig.scale.setScalar(spec.driverScale * 0.70);
-        cr.rig.rotation.y = 0.55;
+        cr.rig.scale.setScalar(spec.driverScale * 0.66);
+        cr.rig.rotation.y = cx > 0.1 ? 0.14 : cx < -0.1 ? -0.14 : 0.05;
         interiorSlot.add(cr.rig);
-        alignRigHeadToCar(cr.rig, cx, spec.targetHeadTopY - 0.18, cz, cr.crownRef ?? cr.headBone, 0.05);
+        // Tucked deep in dark backseat shadow below headrests until Floodlight reveals them!
+        alignRigHeadToCar(
+          cr.rig,
+          cx,
+          spec.targetHeadTopY - 0.34,
+          cz,
+          cr.headBone ?? cr.crownRef,
+          0.05,
+          cr.crownRef,
+        );
         cr.rig.userData.baseY = cr.rig.position.y;
-        cr.rig.userData.maxRise = 0.13;
+        cr.rig.userData.maxRise = 0.27;
+        cr.rig.traverse((o) => {
+          if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+            activeCrawlerMats.push(o.material);
+          }
+        });
         trackClonedMaterials(cr.rig);
         onAttachBounce?.(cr.rig);
         activeCrawlers.push(cr.rig);
@@ -1287,21 +1316,25 @@ export async function createVehicleSystem(
 
     const prevProwler = prowlerGroup.visible;
     const prevFront = frontBreachGroup.visible;
+    const prevSide = sideBreachGroup.visible;
     const prevJump = jumpscareGroup.visible;
     const prevCar = carRoot.visible;
 
     carRoot.visible = true;
     prowlerGroup.visible = true;
     frontBreachGroup.visible = true;
+    sideBreachGroup.visible = true;
     jumpscareGroup.visible = true;
     prowlerGroup.position.set(0.2, 0.1, 3.2);
-    frontBreachGroup.position.set(0.0, 0.0, -1.35);
+    frontBreachGroup.position.set(0.0, 0.0, -1.64);
+    sideBreachGroup.position.set(-1.88, 0.18, -0.34);
     jumpscareGroup.position.set(0.0, 1.46, -0.35);
     prowlerLightsGroup.position.copy(prowlerGroup.position);
     jumpscareLightsGroup.position.copy(jumpscareGroup.position);
 
     prowler.mixer.update(0.016);
     frontBreach.mixer.update(0.016);
+    sideBreach.mixer.update(0.016);
 
     renderer.compile(rootScene, camera);
     onWarmupFeeds?.();
@@ -1309,6 +1342,7 @@ export async function createVehicleSystem(
     carRoot.visible = prevCar;
     prowlerGroup.visible = prevProwler;
     frontBreachGroup.visible = prevFront;
+    sideBreachGroup.visible = prevSide;
     jumpscareGroup.visible = prevJump;
   }
 
@@ -1316,6 +1350,7 @@ export async function createVehicleSystem(
     carRoot,
     prowlerGroup,
     frontBreachGroup,
+    sideBreachGroup,
     jumpscareGroup,
     loadEncounter,
     clearEncounter,
@@ -1343,6 +1378,8 @@ export async function createVehicleSystem(
       breachPhase,
       prowlerProgress,
       frontLungeProgress,
+      sideBreachSide = 'left',
+      sideLungeProgress = 0,
       jumpscareActive,
       jumpscareOrigin,
       jumpscareTimer,
@@ -1403,7 +1440,7 @@ export async function createVehicleSystem(
       }
 
       // Localized interior dome light (Floodlight illuminates cab & backseat cleanly!)
-      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.25 : 0.85) : 0;
+      driverFaceLight.intensity = carVisible ? (floodlightOn ? 1.85 : 0.85) : 0;
 
       // Step skeletal animation mixers, anatomical driver seating + 2-bone steering-wheel IK & sleeping fare!
       if (carVisible) {
@@ -1430,21 +1467,31 @@ export async function createVehicleSystem(
         }
       }
 
-      // Animate Backseat Hollow Walker Stowaways rising smoothly into view under Floodlight
+      // Animate Backseat Hollow Walker Stowaways: hidden deep in shadow until Floodlight makes them twitch & peek!
       for (let i = 0; i < activeCrawlers.length; i++) {
         const cr = activeCrawlers[i];
         const baseY = (cr.userData.baseY as number) ?? 0.0;
-        const maxRise = (cr.userData.maxRise as number) ?? 0.13;
-        const targetY = floodlightOn ? baseY + maxRise : baseY - 0.05;
-        cr.position.y = THREE.MathUtils.lerp(cr.position.y, targetY, 0.09);
-        cr.rotation.z = Math.sin(time * 3.4 + i * 2.1) * (floodlightOn ? 0.06 : 0.02);
+        const maxRise = (cr.userData.maxRise as number) ?? 0.27;
+        const targetY = floodlightOn ? baseY + maxRise : baseY - 0.02;
+        cr.position.y = THREE.MathUtils.lerp(cr.position.y, targetY, floodlightOn ? 0.14 : 0.14);
+        cr.rotation.z = Math.sin(time * (floodlightOn ? 5.2 : 1.4) + i * 2.1) * (floodlightOn ? 0.075 : 0.012);
+      }
+      if (activeCrawlerMats.length > 0) {
+        const targetR = floodlightOn ? 0.42 : 0.13;
+        const targetG = floodlightOn ? 0.39 : 0.12;
+        const targetB = floodlightOn ? 0.37 : 0.115;
+        for (const cm of activeCrawlerMats) {
+          cm.color.r = THREE.MathUtils.lerp(cm.color.r, targetR, 0.16);
+          cm.color.g = THREE.MathUtils.lerp(cm.color.g, targetG, 0.16);
+          cm.color.b = THREE.MathUtils.lerp(cm.color.b, targetB, 0.16);
+        }
       }
 
       for (const tm of activeThermalMats) {
         tm.uniforms.uTime.value = time;
       }
 
-      // Rear-Alley Animated Hollow Walker Prowler (visible on breaches AND proactive rear_decoy_stalker on CAM-02!)
+      // Rear-Alley Animated Hollow Walker Prowler (barrier-clamped strictly outside z = 1.04 Rear Door!)
       const decoyStalking =
         activeEncounter?.anomaly === 'rear_decoy_stalker' &&
         carVisible &&
@@ -1457,24 +1504,40 @@ export async function createVehicleSystem(
         breachPhase === 'pounding_rear' ||
         (breachPhase === 'retreating' && prowlerProgress > 0.02);
       prowlerGroup.visible = prowling;
+      let rimLightClaimed = false;
       if (prowling) {
-        const pounding = breachPhase === 'pounding_rear';
-        prowlerWalkAction.setEffectiveWeight(pounding ? 0.15 : 1.0);
-        prowlerSkillAction.setEffectiveWeight(pounding ? 1.0 : 0.0);
+        const pounding =
+          breachPhase === 'pounding_rear' ||
+          (breachPhase === 'stalking_rear' && prowlerProgress > 0.88);
+        prowlerWalkAction.setEffectiveWeight(pounding ? 0.18 : 1.0);
         prowler.mixer.update(dt);
-        const px = THREE.MathUtils.lerp(2.6, 0.02, prowlerProgress);
-        const pz = THREE.MathUtils.lerp(5.8, 1.62, prowlerProgress);
-        const py = THREE.MathUtils.lerp(-0.02, 0.36, prowlerProgress);
+        const px = THREE.MathUtils.lerp(2.6, 0.0, prowlerProgress);
+        // Root stays strictly >= z = 1.72 (68 cm outside z = 1.04 steel door!) & frames head center-peephole!
+        const pz = THREE.MathUtils.lerp(6.1, 1.72, prowlerProgress);
+        const py = THREE.MathUtils.lerp(-0.04, 0.11, prowlerProgress);
         prowlerGroup.position.set(px, py, pz);
-        prowlerGroup.rotation.y = Math.PI + Math.sin(time * 3.1) * 0.04;
+        prowlerGroup.rotation.y = Math.PI + Math.sin(time * 2.6) * 0.035;
+        if (pounding) {
+          const poundL = Math.abs(Math.sin(time * 9.5));
+          const poundR = Math.abs(Math.sin(time * 9.5 + 1.4));
+          barrierHandL.set(-0.22, 1.48 + poundL * 0.10, 1.20 + (1 - poundL) * 0.12);
+          barrierHandR.set(0.22, 1.52 + poundR * 0.10, 1.20 + (1 - poundR) * 0.12);
+          poseMonsterAgainstBarrier(prowlerBarrierBones, {
+            rig: prowler.rig,
+            targetHandL: barrierHandL,
+            targetHandR: barrierHandR,
+            outwardNormal: BARRIER_NORM_REAR,
+            headRoll: Math.sin(time * 4.2) * 0.16,
+            headPitch: 0.04,
+          });
+        }
         prowlerLightsGroup.position.copy(prowlerGroup.position);
         prowlerLightsGroup.quaternion.copy(prowlerGroup.quaternion);
-        prowlerRimLight.intensity = 1.85;
-      } else {
-        prowlerRimLight.intensity = 0.0;
+        prowlerRimLight.intensity = 2.65;
+        rimLightClaimed = true;
       }
 
-      // Front-Window Animated Hollow Walker Breach (rises strictly outside Z = -0.87 Shutter!)
+      // Front-Window Animated Hollow Walker Breach (barrier-clamped strictly outside z = -0.95 glass / z = -0.87 shutter!)
       const frontAttack =
         breachPhase === 'scratching_front' ||
         breachPhase === 'front_lunge' ||
@@ -1483,10 +1546,69 @@ export async function createVehicleSystem(
       if (frontAttack) {
         frontBreach.mixer.update(dt);
         const riseT = Math.min(1.0, frontLungeProgress * 1.45);
-        const fy = THREE.MathUtils.lerp(-0.55, 0.14, riseT) + Math.sin(time * 16) * 0.02;
-        const fz = THREE.MathUtils.lerp(-1.42, -1.28, frontLungeProgress);
+        const fy = THREE.MathUtils.lerp(-0.48, 0.16, riseT) + Math.sin(time * 12) * 0.015;
+        // Root stays strictly <= z = -1.64 (69 cm outside z = -0.95 glass!)
+        const fz = THREE.MathUtils.lerp(-1.80, -1.64, frontLungeProgress);
         frontBreachGroup.position.set(0.02, fy, fz);
         frontBreachGroup.rotation.y = 0;
+        const dragL = Math.sin(time * 7.2) * 0.16;
+        const dragR = Math.sin(time * 7.2 + 2.1) * 0.16;
+        barrierHandL.set(0.32, 1.42 + dragL, -1.11);
+        barrierHandR.set(-0.32, 1.46 + dragR, -1.11);
+        poseMonsterAgainstBarrier(frontBarrierBones, {
+          rig: frontBreach.rig,
+          targetHandL: barrierHandL,
+          targetHandR: barrierHandR,
+          outwardNormal: BARRIER_NORM_FRONT,
+          headRoll: Math.sin(time * 5.8) * 0.22,
+          headPitch: 0.08,
+        });
+      }
+
+      // Side-Window Knocker Hollow Walker (barrier-clamped strictly outside x = +/-1.20 Left/Right glass!)
+      const sideAttack =
+        breachPhase === 'side_knocking' ||
+        (breachPhase === 'retreating' && sideLungeProgress > 0.02);
+      sideBreachGroup.visible = sideAttack;
+      if (sideAttack) {
+        sideBreach.mixer.update(dt);
+        const isLeft = sideBreachSide === 'left';
+        const sign = isLeft ? -1 : 1;
+        const riseT = Math.min(1.0, sideLungeProgress * 1.35);
+        const sy = THREE.MathUtils.lerp(-0.44, -0.06, riseT) + Math.sin(time * 8.0) * 0.014;
+        // Root stays strictly outside |x| >= 1.88 (68 cm outside x = +/-1.20 side window glass!)
+        const sx = sign * THREE.MathUtils.lerp(2.14, 1.88, sideLungeProgress);
+        sideBreachGroup.position.set(sx, sy, -0.46);
+        sideBreachGroup.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
+        const tapL = Math.abs(Math.sin(time * 8.5));
+        const tapR = Math.abs(Math.sin(time * 8.5 + 1.8));
+        const handX = sign * (1.36 + (1 - tapL) * 0.10);
+        const handXR = sign * (1.36 + (1 - tapR) * 0.10);
+        if (isLeft) {
+          barrierHandL.set(handX, 1.34 + tapL * 0.10, -0.68);
+          barrierHandR.set(handXR, 1.40 + tapR * 0.10, -0.24);
+        } else {
+          barrierHandL.set(handX, 1.34 + tapL * 0.10, -0.24);
+          barrierHandR.set(handXR, 1.40 + tapR * 0.10, -0.68);
+        }
+        poseMonsterAgainstBarrier(sideBarrierBones, {
+          rig: sideBreach.rig,
+          targetHandL: barrierHandL,
+          targetHandR: barrierHandR,
+          outwardNormal: isLeft ? BARRIER_NORM_LEFT : BARRIER_NORM_RIGHT,
+          headRoll: sign * (0.16 + Math.sin(time * 4.5) * 0.10),
+          headPitch: 0.06,
+        });
+        if (!rimLightClaimed) {
+          prowlerLightsGroup.position.copy(sideBreachGroup.position);
+          prowlerLightsGroup.quaternion.copy(sideBreachGroup.quaternion);
+          prowlerRimLight.intensity = 2.15;
+          rimLightClaimed = true;
+        }
+      }
+
+      if (!rimLightClaimed) {
+        prowlerRimLight.intensity = 0.0;
       }
 
       // Visceral Close-Up Jumpscare (zero per-frame Vector3 allocations + invariant light count!)
