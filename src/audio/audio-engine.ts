@@ -246,11 +246,11 @@ export class BoothAudioEngine {
     outGain.connect(this.masterGain);
 
     this.activeVoiceSource = src;
-    src.onended = () => {
+    src.addEventListener('ended', () => {
       if (this.activeVoiceSource === src) {
         this.activeVoiceSource = null;
       }
-    };
+    });
     src.start();
   }
 }

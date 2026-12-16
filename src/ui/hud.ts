@@ -84,73 +84,81 @@ function renderRuleCardHtml(r: ShiftRuleEntry): string {
   </div>`;
 }
 
+function mustEl<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing required HUD element #${id}`);
+  }
+  return el as T;
+}
+
 export class BoothHud {
-  private readonly loadingEl = document.getElementById('loading-screen')!;
-  private readonly loadBar = document.getElementById('load-bar')!;
-  private readonly loadSub = document.getElementById('load-sub')!;
-  private readonly titleEl = document.getElementById('title-overlay')!;
-  private readonly playBtn = document.getElementById('play-btn') as HTMLButtonElement;
-  private readonly playDirectBtn = document.getElementById('play-direct-btn') as HTMLButtonElement;
-  private readonly endlessBtn = document.getElementById('endless-btn') as HTMLButtonElement;
+  private readonly loadingEl = mustEl('loading-screen');
+  private readonly loadBar = mustEl('load-bar');
+  private readonly loadSub = mustEl('load-sub');
+  private readonly titleEl = mustEl('title-overlay');
+  private readonly playBtn = mustEl<HTMLButtonElement>('play-btn');
+  private readonly playDirectBtn = mustEl<HTMLButtonElement>('play-direct-btn');
+  private readonly endlessBtn = mustEl<HTMLButtonElement>('endless-btn');
 
-  private readonly hudEl = document.getElementById('hud')!;
-  private readonly clockEl = document.getElementById('hud-clock')!;
-  private readonly vehEl = document.getElementById('hud-veh')!;
-  private readonly barBat = document.getElementById('bar-bat')!;
-  private readonly txtBat = document.getElementById('txt-bat')!;
-  private readonly barHeat = document.getElementById('bar-heat')!;
-  private readonly barBolt = document.getElementById('bar-bolt')!;
-  private readonly pillRear = document.getElementById('pill-rear')!;
-  private readonly breakerHoldBox = document.getElementById('breaker-hold-box')!;
-  private readonly breakerHoldLabel = document.getElementById('breaker-hold-label')!;
-  private readonly barBreakerReset = document.getElementById('bar-breaker-reset')!;
-  private readonly camLabel = document.getElementById('hud-cam-label')!;
-  private readonly helpBtn = document.getElementById('btn-help') as HTMLButtonElement;
-  private readonly muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
-  private readonly toastEl = document.getElementById('toast-bar')!;
-  private readonly subEl = document.getElementById('subtitle-box')!;
-  private readonly hoverTip = document.getElementById('hover-tip')!;
+  private readonly hudEl = mustEl('hud');
+  private readonly clockEl = mustEl('hud-clock');
+  private readonly vehEl = mustEl('hud-veh');
+  private readonly barBat = mustEl('bar-bat');
+  private readonly txtBat = mustEl('txt-bat');
+  private readonly barHeat = mustEl('bar-heat');
+  private readonly barBolt = mustEl('bar-bolt');
+  private readonly pillRear = mustEl('pill-rear');
+  private readonly breakerHoldBox = mustEl('breaker-hold-box');
+  private readonly breakerHoldLabel = mustEl('breaker-hold-label');
+  private readonly barBreakerReset = mustEl('bar-breaker-reset');
+  private readonly camLabel = mustEl('hud-cam-label');
+  private readonly helpBtn = mustEl<HTMLButtonElement>('btn-help');
+  private readonly muteBtn = mustEl<HTMLButtonElement>('btn-mute');
+  private readonly toastEl = mustEl('toast-bar');
+  private readonly subEl = mustEl('subtitle-box');
+  private readonly hoverTip = mustEl('hover-tip');
 
-  private readonly checkStrip = document.getElementById('check-strip')!;
-  private readonly chkPass = document.getElementById('chk-pass')!;
-  private readonly chkPlate = document.getElementById('chk-plate')!;
-  private readonly chkFlir = document.getElementById('chk-flir')!;
-  private readonly chkFlood = document.getElementById('chk-flood')!;
-  private readonly chkTalk = document.getElementById('chk-talk')!;
+  private readonly checkStrip = mustEl('check-strip');
+  private readonly chkPass = mustEl('chk-pass');
+  private readonly chkPlate = mustEl('chk-plate');
+  private readonly chkFlir = mustEl('chk-flir');
+  private readonly chkFlood = mustEl('chk-flood');
+  private readonly chkTalk = mustEl('chk-talk');
 
-  private readonly tutCard = document.getElementById('tutorial-card')!;
-  private readonly tutStepLabel = document.getElementById('tut-step-label')!;
-  private readonly tutTitle = document.getElementById('tut-title')!;
-  private readonly tutBody = document.getElementById('tut-body')!;
-  private readonly tutAction = document.getElementById('tut-action')!;
+  private readonly tutCard = mustEl('tutorial-card');
+  private readonly tutStepLabel = mustEl('tut-step-label');
+  private readonly tutTitle = mustEl('tut-title');
+  private readonly tutBody = mustEl('tut-body');
+  private readonly tutAction = mustEl('tut-action');
 
-  private readonly dockPass = document.getElementById('dock-pass')!;
-  private readonly dockRules = document.getElementById('dock-rules')!;
-  private readonly dockBreaker = document.getElementById('dock-breaker')!;
-  private readonly dockShutter = document.getElementById('dock-shutter')!;
-  private readonly dockBolt = document.getElementById('dock-bolt')!;
-  private readonly dockRear = document.getElementById('dock-rear')!;
+  private readonly dockPass = mustEl('dock-pass');
+  private readonly dockRules = mustEl('dock-rules');
+  private readonly dockBreaker = mustEl('dock-breaker');
+  private readonly dockShutter = mustEl('dock-shutter');
+  private readonly dockBolt = mustEl('dock-bolt');
+  private readonly dockRear = mustEl('dock-rear');
 
-  private readonly passModal = document.getElementById('pass-modal')!;
-  private readonly passStamp = document.getElementById('pass-stamp')!;
-  private readonly passPhoto = document.getElementById('pass-photo')!;
-  private readonly passName = document.getElementById('pass-name')!;
-  private readonly passPlate = document.getElementById('pass-plate')!;
-  private readonly passVeh = document.getElementById('pass-veh')!;
-  private readonly passDest = document.getElementById('pass-dest')!;
-  private readonly passExp = document.getElementById('pass-exp')!;
+  private readonly passModal = mustEl('pass-modal');
+  private readonly passStamp = mustEl('pass-stamp');
+  private readonly passPhoto = mustEl('pass-photo');
+  private readonly passName = mustEl('pass-name');
+  private readonly passPlate = mustEl('pass-plate');
+  private readonly passVeh = mustEl('pass-veh');
+  private readonly passDest = mustEl('pass-dest');
+  private readonly passExp = mustEl('pass-exp');
 
-  private readonly clipModal = document.getElementById('clipboard-modal')!;
-  private readonly clipList = document.getElementById('clip-list')!;
-  private readonly helpModal = document.getElementById('help-modal')!;
+  private readonly clipModal = mustEl('clipboard-modal');
+  private readonly clipList = mustEl('clip-list');
+  private readonly helpModal = mustEl('help-modal');
 
-  private readonly reportEl = document.getElementById('report-overlay')!;
-  private readonly reportStamp = document.getElementById('report-stamp')!;
-  private readonly reportTitle = document.getElementById('report-title')!;
-  private readonly reportDetail = document.getElementById('report-detail')!;
-  private readonly stProc = document.getElementById('st-proc')!;
-  private readonly stDen = document.getElementById('st-den')!;
-  private readonly stBr = document.getElementById('st-br')!;
+  private readonly reportEl = mustEl('report-overlay');
+  private readonly reportStamp = mustEl('report-stamp');
+  private readonly reportTitle = mustEl('report-title');
+  private readonly reportDetail = mustEl('report-detail');
+  private readonly stProc = mustEl('st-proc');
+  private readonly stDen = mustEl('st-den');
+  private readonly stBr = mustEl('st-br');
 
   private readonly dockButtons: HTMLButtonElement[];
   private readonly stationButtons: HTMLButtonElement[];
@@ -167,20 +175,20 @@ export class BoothHud {
     this.playBtn.addEventListener('click', () => cb.onStart(false, true));
     this.playDirectBtn.addEventListener('click', () => cb.onStart(false, false));
     this.endlessBtn.addEventListener('click', () => cb.onStart(true, false));
-    document.getElementById('retry-btn')!.addEventListener('click', () => cb.onStart(false, false));
-    document.getElementById('report-endless-btn')!.addEventListener('click', () => cb.onStart(true, false));
-    document.getElementById('tut-skip-btn')!.addEventListener('click', () => cb.onSkipTutorial());
+    mustEl('retry-btn').addEventListener('click', () => cb.onStart(false, false));
+    mustEl('report-endless-btn').addEventListener('click', () => cb.onStart(true, false));
+    mustEl('tut-skip-btn').addEventListener('click', () => cb.onSkipTutorial());
 
     this.helpBtn.addEventListener('click', () => cb.onToggleHelp());
-    document.getElementById('help-close')!.addEventListener('click', () => cb.onToggleHelp());
+    mustEl('help-close').addEventListener('click', () => cb.onToggleHelp());
 
     this.muteBtn.addEventListener('click', () => {
       const muted = cb.onToggleMute();
       this.muteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
     });
 
-    document.getElementById('pass-close')!.addEventListener('click', () => cb.onAction('pass'));
-    document.getElementById('clip-close')!.addEventListener('click', () => cb.onAction('clipboard'));
+    mustEl('pass-close').addEventListener('click', () => cb.onAction('pass'));
+    mustEl('clip-close').addEventListener('click', () => cb.onAction('clipboard'));
 
     this.stationButtons.forEach((btn) => {
       btn.addEventListener('click', () => {

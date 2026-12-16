@@ -34,7 +34,7 @@ Most drivers are exhausted locals heading into Harbor Cove. Some are not.
   - **`3` CAM-03 (Plate / Approach):** Tight gate-bollard security camera letting you read each vehicle's physical front license plate against their Transit Pass and Dispatch BOLO alerts.
   - **Live Exterior Convex Mirror:** Mounted outside the front-right glass using Three.js camera layers to reveal mirror-only anomalies (empty driver seats, bent necks, and looming rear silhouettes).
 - **ElevenLabs Voice Cast & Horror Foley:** 23 spoken voice clips (Highway Patrol Dispatch + 9 unique drivers routed through live WebAudio VHF radio / toll intercom bandpass DSP) and 18 bespoke horror foley & ambience tracks.
-- **Tactile Defense & Escalation:** Blast the **Overhead Floodlight** (manages real heat capacitor), slam the **Corrugated Steel Shutter** (drains backup battery), swivel to lock the **Rear Steel Deadbolt**, and reset the sparking **Fuse Breaker** during witching-hour blackouts.
+- **Tactile Defense & Unscripted Dead-Air Twists:** Flash the **Overhead Floodlight** (heat capacitor) to expose stowaways hidden in backseat shadow, slam the **3-Sided Wrap-Around Steel Blast Shutters** (`Space`, sealing front, left, and right glass), time the **Electromagnetic Rear Mag-Lock** (`Tab -> L`, ~14 s thermal hold, drops immediately on blackout), continuously **hold `[B]` for 1.6 s** at the rear fuse panel to restore blackout power, and survive unscripted empty-road twists (`rear_intruder`, `side_knocker`, `blackout_stalk`, `false_headlights`).
 
 ## Controls
 
@@ -51,9 +51,9 @@ Click directly on any physical 3D switch, CRT button, Transit Pass, clipboard, d
 | `H` | Open Operator Quick Reference & Breach Survival Guide |
 | `G` | Approve & Lift Hydraulic Gate |
 | `X` | Deny & Flash Stop Sign |
-| `Space` | Slam / Release Emergency Steel Shutter |
-| `L` | Lock / Unlock Rear Steel Door Deadbolt |
-| `B` | Reset Tripped Fuse Breaker |
+| `Space` | Slam / Release 3-Sided Armored Blast Shutters (Front + Left + Right Glass) |
+| `L` | Engage / Release Timed Electromagnetic Rear Mag-Lock (~14 s hold, drops on blackout) |
+| `Hold B` | Hold 1.6 s at Rear Door Station to Reset Tripped Fuse Breaker |
 | `M` | Mute / Unmute Audio |
 
 ## Run Locally
@@ -65,13 +65,14 @@ npm run dev
 
 Open `http://127.0.0.1:5209`.
 
-## Tests & Build
+## Checks, Tests & Build
 
 ```bash
-npm run typecheck
-npm test
+npm run check   # tsc typecheck + oxlint --deny-warnings + Node unit & guardrail tests
 npm run build
 ```
+
+See [AGENTS.md](AGENTS.md) for architecture boundaries, rendering invariants, and QA commands.
 
 ## License
 

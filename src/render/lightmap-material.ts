@@ -7,7 +7,7 @@ import type { BoothManifest } from '../sim/types.ts';
  * - Refracted headlight & sodium-vapor specular streaks dancing down wet glass
  * - Foggy moisture condensation near frame borders & subtle glass interior reflection
  */
-export function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
+function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -135,7 +135,7 @@ export function createRainGlassMaterial(frostedWire = false): THREE.ShaderMateri
  * Patches Cycles-baked Booth 9 PBR materials with calibrated HDR multi-bounce GI lightmaps,
  * zero duplicate diffuse IBL, Frostbite specular occlusion, and damp concrete/painted-metal sheen.
  */
-export function patchBoothLightmapMaterial(
+function patchBoothLightmapMaterial(
   mat: THREE.MeshStandardMaterial,
   lightMap: THREE.Texture,
   lightmapScale: number,

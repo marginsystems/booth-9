@@ -3,12 +3,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { BoothAudioEngine } from './audio/audio-engine.ts';
+import { createBoothInputController, STATION_ANGLES } from './game/input-controller.ts';
 import {
   computeShiftScore,
   reportEndlessVehicles,
   reportShiftScore,
   resetOwaReporter,
 } from './game/owa-bridge.ts';
+import { createStageShot } from './game/qa-stage.ts';
 import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
@@ -17,19 +19,14 @@ import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightm
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
 import {
   createVehicleSystem,
-  getVehicleStopX,
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
 } from './render/vehicle-controller.ts';
 import { createWetHighwaySystem } from './render/wet-highway.ts';
-import {
-  EXTRA_ANOMALY_ENCOUNTERS,
-  EXTRA_SAFE_ENCOUNTERS,
-  generateShiftDeck,
-  SHIFT_ENCOUNTERS,
-} from './sim/encounters.ts';
+import { SHIFT_ENCOUNTERS } from './sim/encounters.ts';
+import { generateShiftDeck } from './sim/shift-deck.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
-import type { BoothManifest, CameraStation } from './sim/types.ts';
+import type { BoothManifest } from './sim/types.ts';
 import { BoothHud } from './ui/hud.ts';
 
 declare global {
@@ -50,7 +47,6 @@ declare global {
 }
 
 async function boot(): Promise<void> {
-  // Color-gated dark-light skip: permanently visible lights at intensity 0 skip PBR shading cleanly!
   installDarkLightSkip();
 
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
@@ -62,7 +58,7 @@ async function boot(): Promise<void> {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping; // AgX handled in BoothFilmPass!
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = false;
 
   const gl = renderer.getContext();
@@ -75,16 +71,14 @@ async function boot(): Promise<void> {
   scene.fog = new THREE.FogExp2(0x05090f, 0.048);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
-  // Player camera sees Main (0) + HideInMirror (1), NEVER MirrorOnly (2) or Thermal (3)
   camera.layers.enable(LAYER_MAIN);
   camera.layers.enable(LAYER_HIDE_IN_MIRROR);
 
   const sim = new ShiftSim();
   const audio = new BoothAudioEngine();
 
-  let activeStationAction: (a: InteractAction) => void = () => {};
-  let bKeyHeld = false;
-  let bPointerHeld = false;
+  let activeStationAction: ((a: InteractAction) => void) | null = null;
+  let activeBreakerHold: ((holding: boolean) => void) | null = null;
 
   const hud = new BoothHud({
     onStart: (endless, guidedTutorial) => {
@@ -98,16 +92,11 @@ async function boot(): Promise<void> {
     },
     onAction: (act) => {
       void audio.unlock();
-      activeStationAction(act);
+      activeStationAction?.(act);
     },
     onBreakerHold: (holding) => {
       void audio.unlock();
-      bPointerHeld = holding;
-      if (holding) {
-        sim.setBreakerResetHolding(true);
-      } else if (!bKeyHeld) {
-        sim.setBreakerResetHolding(false);
-      }
+      activeBreakerHold?.(holding);
     },
     onToggleMute: () => {
       audio.setMuted(!audio.muted);
@@ -124,12 +113,11 @@ async function boot(): Promise<void> {
   hud.setLoadProgress(12, 'LOADING BOOTH 9 MANIFEST & PRECOMPUTING LIGHT FIELD...');
 
   const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
-
-  // Start precomputing the 2.5D paged bounce-light volume ONCE off-thread in parallel with asset loads!
   const bounceLight = createBoothBounceLightSystem(manifest);
 
   const gltfLoader = new GLTFLoader();
-  const ktx2Loader = new KTX2Loader().setTranscoderPath('./basis/').detectSupport(renderer);
+  // Three.js 0.186.1 resolves the Vite-bundled Basis transcoder via import.meta.url with zero CDN fetches
+  const ktx2Loader = new KTX2Loader().detectSupport(renderer);
   gltfLoader.setKTX2Loader(ktx2Loader);
   const texLoader = new THREE.TextureLoader();
   const rgbeLoader = new RGBELoader();
@@ -157,7 +145,6 @@ async function boot(): Promise<void> {
     if (o.name === 'DeskLampBulb_Glow') o.visible = false;
   });
 
-  // Attach precomputed bounce-light probe volume to Booth 9 exterior architecture (preserving Cycles interior GI)
   boothRoot.traverse((o) => {
     if (o instanceof THREE.Mesh && manifest.meshAtlasMap[o.name] === 'booth_ext') {
       bounceLight.attach(o);
@@ -170,10 +157,8 @@ async function boot(): Promise<void> {
   ]);
   ktx2Loader.dispose();
   scene.add(highway.group);
-  // Apply bounce-light probe volume across wet asphalt, canopy signs, barrier gate, shutter, 2K rocks & trees!
   bounceLight.attach(highway.group);
 
-  // Layered volumetric coastal fog banks, instanced rain streaks, splashes, exhaust plumes & breaker sparks!
   const atmosphere = createAtmosphereFxSystem(manifest, lowPowerSoftwareGl);
   scene.add(atmosphere.group);
 
@@ -188,207 +173,29 @@ async function boot(): Promise<void> {
   );
   bounceLight.attach(hardware.group);
 
-  // Wait for off-thread bounce-light precompute to finish uploading to GPU memory before warmup compile
-  // (No unoccluded HemisphereLight wash: Cycles GI + precomputed bounce-light carry deep dark-noir shadows!)
   const bounceStats = await bounceLight.ready;
-
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
-
   void audio.preload();
 
   const [eyeX, eyeY, eyeZ] = manifest.anchors.eye;
   camera.position.set(eyeX, eyeY, eyeZ);
 
-  const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number }> = {
-    center: { yaw: 0.0, pitch: -0.15 },
-    left: { yaw: 0.62, pitch: -0.22 },
-    right: { yaw: -0.60, pitch: -0.18 },
-    rear: { yaw: Math.PI, pitch: -0.06 },
-  };
-
   let curYaw = STATION_ANGLES.center.yaw;
   let curPitch = STATION_ANGLES.center.pitch;
   let curEyeZ = eyeZ;
-  let pointerNdcX = 0;
-  let pointerNdcY = 0;
-  let clientMouseX = window.innerWidth * 0.5;
-  let clientMouseY = window.innerHeight * 0.5;
-  let hoveredAction: InteractAction | null = null;
   let loadedEncounterId = '';
   let dispatchVoiceActiveTimer = 0;
+  let stagedCameraOverride = false;
 
-  const raycaster = new THREE.Raycaster();
-  const pointerVec = new THREE.Vector2();
-  const interactMeshes = hardware.interactables.map((t) => t.mesh);
-
-  const executeAction = (action: InteractAction) => {
-    switch (action) {
-      case 'approve':
-        sim.approveVehicle();
-        break;
-      case 'deny':
-        sim.denyVehicle();
-        break;
-      case 'floodlight':
-        sim.toggleFloodlight();
-        break;
-      case 'intercom':
-        sim.pressIntercomTalk();
-        break;
-      case 'shutter':
-        sim.toggleShutter();
-        break;
-      case 'cam_thermal':
-        sim.setCrtChannel('thermal');
-        break;
-      case 'cam_rear':
-        sim.setCrtChannel('rear');
-        break;
-      case 'cam_approach':
-        sim.setCrtChannel('approach');
-        break;
-      case 'pass':
-        sim.togglePassInspect();
-        break;
-      case 'clipboard':
-        sim.toggleClipboard();
-        break;
-      case 'deadbolt':
-        sim.toggleRearDeadbolt();
-        break;
-      case 'breaker':
-        sim.resetFuseBreaker();
-        break;
-    }
-  };
-  activeStationAction = executeAction;
-
-  window.addEventListener('pointermove', (e) => {
-    clientMouseX = e.clientX;
-    clientMouseY = e.clientY;
-    pointerNdcX = (e.clientX / window.innerWidth) * 2 - 1;
-    pointerNdcY = -(e.clientY / window.innerHeight) * 2 + 1;
+  const input = createBoothInputController({
+    canvas,
+    sim,
+    audio,
+    hud,
+    interactMeshes: hardware.interactables.map((t) => t.mesh),
   });
-
-  canvas.addEventListener('pointerdown', (e) => {
-    if (sim.mode !== 'playing' || e.button !== 0) return;
-    void audio.unlock();
-    if (hoveredAction === 'breaker') {
-      bPointerHeld = true;
-      sim.setBreakerResetHolding(true);
-    } else if (hoveredAction) {
-      executeAction(hoveredAction);
-    }
-  });
-  const releasePointerBreakerHold = () => {
-    if (!bPointerHeld) return;
-    bPointerHeld = false;
-    if (!bKeyHeld) {
-      sim.setBreakerResetHolding(false);
-    }
-  };
-  window.addEventListener('pointerup', releasePointerBreakerHold);
-  window.addEventListener('pointercancel', releasePointerBreakerHold);
-  window.addEventListener('blur', () => {
-    bKeyHeld = false;
-    bPointerHeld = false;
-    sim.setBreakerResetHolding(false);
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    if (e.code === 'KeyM') {
-      audio.setMuted(!audio.muted);
-      const b = document.getElementById('btn-mute');
-      if (b) b.textContent = audio.muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
-      return;
-    }
-    if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
-      void audio.unlock();
-      resetOwaReporter();
-      const deck = generateShiftDeck({ guidedTutorial: false, endless: sim.endless });
-      sim.startShift(sim.endless, false, deck);
-      return;
-    }
-    if (sim.mode !== 'playing') return;
-
-    switch (e.code) {
-      case 'KeyW':
-      case 'ArrowUp':
-        sim.setStation('center');
-        break;
-      case 'KeyA':
-      case 'ArrowLeft':
-        sim.setStation(sim.station === 'right' ? 'center' : sim.station === 'rear' ? 'right' : 'left');
-        break;
-      case 'KeyD':
-      case 'ArrowRight':
-        sim.setStation(sim.station === 'left' ? 'center' : sim.station === 'rear' ? 'left' : 'right');
-        break;
-      case 'KeyS':
-      case 'ArrowDown':
-      case 'Tab':
-        e.preventDefault();
-        sim.setStation(sim.station === 'rear' ? 'center' : 'rear');
-        break;
-      case 'Digit1':
-        sim.setCrtChannel('thermal');
-        break;
-      case 'Digit2':
-        sim.setCrtChannel('rear');
-        break;
-      case 'Digit3':
-        sim.setCrtChannel('approach');
-        break;
-      case 'KeyF':
-        sim.toggleFloodlight();
-        break;
-      case 'KeyE':
-        sim.pressIntercomTalk();
-        break;
-      case 'KeyG':
-        sim.approveVehicle();
-        break;
-      case 'KeyX':
-        sim.denyVehicle();
-        break;
-      case 'Space':
-        e.preventDefault();
-        sim.toggleShutter();
-        break;
-      case 'KeyQ':
-        sim.togglePassInspect();
-        break;
-      case 'KeyC':
-        sim.toggleClipboard();
-        break;
-      case 'KeyH':
-      case 'Slash':
-        sim.toggleHelp();
-        break;
-      case 'KeyL':
-        sim.toggleRearDeadbolt();
-        break;
-      case 'KeyB':
-        bKeyHeld = true;
-        sim.setBreakerResetHolding(true);
-        break;
-      case 'Escape':
-        sim.togglePassInspect(false);
-        sim.toggleClipboard(false);
-        sim.toggleHelp(false);
-        break;
-    }
-  });
-
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'KeyB') {
-      bKeyHeld = false;
-      if (!bPointerHeld) {
-        sim.setBreakerResetHolding(false);
-      }
-    }
-  });
+  activeStationAction = input.executeAction;
+  activeBreakerHold = input.setPointerBreakerHold;
 
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
@@ -400,373 +207,19 @@ async function boot(): Promise<void> {
     post.setSize(w, h, pr);
   });
 
-  // Expose deterministic QA, Vehicle Calibration & Cover Shot Staging API
-  let stagedCameraOverride = false;
-  const stageShot = (preset: string) => {
-    stagedCameraOverride = false;
-    hud.setHudVisibleForCover(true);
-    hud.clearToast();
-    sim.subtitleText = '';
-    sim.subtitleTimer = 0;
-    sim.passInspected = false;
-    sim.clipboardOpen = false;
-    sim.helpOpen = false;
-    sim.tutorialEnabled = false;
-    sim.tutorialStep = 'complete';
-    sim.breakerTripped = false;
-    sim.shutterClosed = false;
-    sim.shutterPos = 0;
-    sim.breachPhase = 'none';
-    sim.breachTimer = 99;
-    sim.prowlerProgress = 0;
-    sim.frontLungeProgress = 0;
-    sim.floodlightOn = false;
-    sim.dread = 0.20;
-    sim.scareIntensity = 0;
-    sim.cameraShake = 0;
-
-    const loadCar = (idx: number) => {
-      const enc = SHIFT_ENCOUNTERS[idx];
-      sim.mode = 'playing';
-      sim.encounterIndex = idx;
-      sim.currentEncounter = enc;
-      sim.carPhase = 'stopped';
-      sim.carX = getVehicleStopX(enc.vehicle);
-      sim.carLightsOn = true;
-      sim.passInTray = true;
-      sim.decisionMade = 'none';
-      sim.thermalSpottedThisCar = true;
-      sim.floodRevealedThisCar = true;
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      return enc;
-    };
-
-    // Per-vehicle QA presets (veh_0 through veh_8) so we visually verify EVERY car & character!
-    if (preset.startsWith('veh_')) {
-      const idx = Number.parseInt(preset.slice(4), 10);
-      if (Number.isFinite(idx) && idx >= 0 && idx < SHIFT_ENCOUNTERS.length) {
-        const enc = loadCar(idx);
-        sim.station = 'center';
-        sim.crtChannel = 'thermal';
-        sim.floodlightOn = true;
-        sim.setSubtitle(`${enc.driverName} (${enc.vehicle.toUpperCase()} · ${enc.actualPlate})`, 10);
-        curYaw = 0;
-        curPitch = -0.10;
-        return;
-      }
-    }
-
-    if (preset === 'title') {
-      sim.mode = 'title';
-      const enc = SHIFT_ENCOUNTERS[0];
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      sim.carPhase = 'approaching';
-      sim.carX = 4.2;
-      sim.carLightsOn = true;
-      curYaw = 0.04;
-      curPitch = -0.12;
-      return;
-    }
-
-    if (preset === 'tutorial') {
-      const enc = loadCar(0);
-      sim.tutorialEnabled = true;
-      sim.tutorialStep = 'check_pass';
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.setSubtitle(enc.greetSubtitle, 10);
-      curYaw = 0;
-      curPitch = -0.13;
-      return;
-    }
-
-    if (preset === 'rules_manual') {
-      loadCar(0);
-      sim.clipboardOpen = true;
-      sim.station = 'center';
-      curYaw = 0;
-      curPitch = -0.14;
-      return;
-    }
-
-    if (preset === 'commuter') {
-      const enc = loadCar(0);
-      sim.station = 'center';
-      sim.crtChannel = 'approach';
-      sim.floodlightOn = true;
-      sim.setSubtitle(enc.greetSubtitle, 10);
-      curYaw = 0;
-      curPitch = -0.13;
-      return;
-    }
-
-    if (preset === 'thermal_stowaways') {
-      const enc = loadCar(2);
-      sim.station = 'right';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = true;
-      sim.dread = 0.45;
-      sim.setSubtitle(enc.askSubtitle, 10);
-      curYaw = -0.44;
-      curPitch = -0.22;
-      return;
-    }
-
-    if (preset === 'floodlight_reveal') {
-      loadCar(2);
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = true;
-      sim.dread = 0.50;
-      sim.setSubtitle('MAYA LIN: "No! Nobody is in the back! Please do not shine that light in here!"', 10);
-      curYaw = 0.0;
-      curPitch = -0.12;
-      return;
-    }
-
-    if (preset === 'cold_cop_mirror') {
-      loadCar(4);
-      sim.station = 'right';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = true;
-      sim.dread = 0.55;
-      sim.setSubtitle('"OFFICER MILLER": "Do not look in the side mirror, Booth Nine. Open the door."', 10);
-      curYaw = -0.34;
-      curPitch = -0.05;
-      return;
-    }
-
-    if (preset === 'cam2_rear_cctv') {
-      loadCar(4);
-      sim.station = 'right';
-      sim.crtChannel = 'rear';
-      sim.breachPhase = 'stalking_rear';
-      sim.breachTimer = 99;
-      sim.prowlerProgress = 0.65;
-      sim.dread = 0.68;
-      curYaw = -0.46;
-      curPitch = -0.22;
-      return;
-    }
-
-    if (preset === 'rear_prowler') {
-      loadCar(4);
-      sim.station = 'rear';
-      sim.breachPhase = 'pounding_rear';
-      sim.breachTimer = 99;
-      sim.prowlerProgress = 1.0;
-      sim.rearDeadboltLocked = false;
-      sim.breakerTripped = true;
-      sim.dread = 0.72;
-      curYaw = Math.PI;
-      curPitch = -0.04;
-      return;
-    }
-
-    if (preset === 'shutter_breach') {
-      loadCar(2);
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.breachPhase = 'front_lunge';
-      sim.breachTimer = 99;
-      sim.frontLungeProgress = 1.0;
-      sim.shutterClosed = true;
-      sim.shutterPos = 1.0;
-      sim.floodlightOn = true;
-      sim.dread = 0.72;
-      curYaw = 0;
-      curPitch = -0.08;
-      return;
-    }
-
-    if (preset === 'shutter_3sided_left') {
-      loadCar(2);
-      sim.station = 'left';
-      sim.shutterClosed = true;
-      sim.shutterPos = 1.0;
-      sim.dread = 0.55;
-      curYaw = 0.68;
-      curPitch = -0.10;
-      return;
-    }
-
-    if (preset === 'front_breach_open') {
-      loadCar(2);
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.breachPhase = 'front_lunge';
-      sim.breachTimer = 99;
-      sim.frontLungeProgress = 1.0;
-      sim.shutterClosed = false;
-      sim.shutterPos = 0.0;
-      sim.floodlightOn = true;
-      sim.dread = 0.85;
-      curYaw = 0;
-      curPitch = -0.06;
-      return;
-    }
-
-    if (preset === 'side_knocker') {
-      loadCar(0);
-      sim.carPhase = 'idle';
-      sim.carX = 36;
-      sim.station = 'left';
-      sim.breachPhase = 'side_knocking';
-      sim.sideBreachSide = 'left';
-      sim.breachTimer = 99;
-      sim.sideLungeProgress = 1.0;
-      sim.shutterClosed = false;
-      sim.shutterPos = 0.0;
-      sim.dread = 0.82;
-      curYaw = 0.92;
-      curPitch = -0.04;
-      return;
-    }
-
-    if (preset === 'stowaways_dark') {
-      loadCar(2);
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = false;
-      sim.dread = 0.30;
-      curYaw = 0.0;
-      curPitch = -0.10;
-      return;
-    }
-
-    if (preset === 'pass_inspect') {
-      loadCar(6);
-      sim.station = 'center';
-      sim.passInspected = true;
-      curYaw = 0;
-      curPitch = -0.14;
-      return;
-    }
-
-    if (preset === 'jumpscare') {
-      loadCar(4);
-      hud.setHudVisibleForCover(false);
-      sim.mode = 'jumpscare';
-      sim.jumpscareOrigin = 'front';
-      sim.jumpscareTimer = 1.35;
-      sim.scareIntensity = 0.78;
-      sim.dread = 1.0;
-      curYaw = 0;
-      curPitch = -0.04;
-      return;
-    }
-
-    if (preset === 'gameover') {
-      loadCar(2);
-      sim.mode = 'gameover';
-      sim.deathCause = 'SERVICE WINDOW BREACHED';
-      sim.deathDetail = SHIFT_ENCOUNTERS[2].debriefReason;
-      sim.stats.vehiclesProcessed = 3;
-      sim.stats.correctApprovals = 2;
-      sim.stats.correctDenials = 1;
-      sim.stats.breachesSurvived = 1;
-      return;
-    }
-
-    if (preset === 'suit_commuter' || preset === 'veh_coupe') {
-      const enc = EXTRA_SAFE_ENCOUNTERS[0];
-      sim.mode = 'playing';
-      sim.encounterIndex = 1;
-      sim.currentEncounter = enc;
-      sim.carPhase = 'stopped';
-      sim.carX = getVehicleStopX(enc.vehicle);
-      sim.carLightsOn = true;
-      sim.passInTray = true;
-      sim.decisionMade = 'none';
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      sim.station = 'center';
-      sim.crtChannel = 'approach';
-      sim.floodlightOn = true;
-      sim.setSubtitle(enc.greetSubtitle, 10);
-      curYaw = 0;
-      curPitch = -0.11;
-      return;
-    }
-
-    if (preset === 'veh_suv') {
-      const enc = EXTRA_ANOMALY_ENCOUNTERS[2];
-      sim.mode = 'playing';
-      sim.encounterIndex = 5;
-      sim.currentEncounter = enc;
-      sim.carPhase = 'stopped';
-      sim.carX = getVehicleStopX(enc.vehicle);
-      sim.carLightsOn = true;
-      sim.passInTray = true;
-      sim.decisionMade = 'none';
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      sim.station = 'center';
-      sim.crtChannel = 'rear';
-      sim.floodlightOn = true;
-      sim.setSubtitle(enc.greetSubtitle, 10);
-      curYaw = 0;
-      curPitch = -0.10;
-      return;
-    }
-
-    if (preset === 'rear_decoy') {
-      const enc = EXTRA_ANOMALY_ENCOUNTERS[2];
-      sim.mode = 'playing';
-      sim.encounterIndex = 5;
-      sim.currentEncounter = enc;
-      sim.carPhase = 'stopped';
-      sim.carX = getVehicleStopX(enc.vehicle);
-      sim.carLightsOn = true;
-      sim.passInTray = true;
-      sim.decisionMade = 'none';
-      sim.prowlerProgress = 0.56;
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      sim.station = 'right';
-      sim.crtChannel = 'rear';
-      sim.dread = 0.62;
-      sim.setSubtitle(enc.askSubtitle, 10);
-      curYaw = -0.44;
-      curPitch = -0.20;
-      return;
-    }
-
-    if (preset === 'fog_approach') {
-      const enc = SHIFT_ENCOUNTERS[4];
-      sim.mode = 'playing';
-      sim.encounterIndex = 4;
-      sim.currentEncounter = enc;
-      sim.carPhase = 'approaching';
-      sim.carX = 4.6;
-      sim.carSpeed = 5.4;
-      sim.carLightsOn = true;
-      vehicles.loadEncounter(enc);
-      loadedEncounterId = enc.id;
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = false;
-      sim.dread = 0.38;
-      curYaw = -0.22;
-      curPitch = -0.09;
-      return;
-    }
-
-    if (preset === 'cover') {
-      loadCar(2);
-      hud.setHudVisibleForCover(false);
-      sim.station = 'center';
-      sim.crtChannel = 'thermal';
-      sim.floodlightOn = true;
-      sim.dread = 0.28;
-      stagedCameraOverride = true;
-      camera.position.set(-0.04, 1.44, 0.54);
-      camera.rotation.order = 'YXZ';
-      camera.rotation.set(-0.15, -0.08, 0.0);
-    }
-  };
+  const stageShot = createStageShot(sim, hud, vehicles, {
+    camera,
+    setAngles: (yaw, pitch) => {
+      curYaw = yaw;
+      curPitch = pitch;
+    },
+    setOverride: (enabled) => {
+      stagedCameraOverride = enabled;
+    },
+    setLoadedEncounterId: (id) => {
+      loadedEncounterId = id;
+    },
+  });
 
   window.__BOOTH9__ = {
     sim,
@@ -787,8 +240,6 @@ async function boot(): Promise<void> {
       : undefined,
   };
 
-  // Stage atmospheric title scene & pre-warm EVERY GPU texture, PSO, breach rig, post-pass, CRT feed,
-  // and all 4 camera orientations (including 180-deg Rear Door!) BEFORE SHIFT READY so Deny -> Breach has ZERO freezes!
   vehicles.loadEncounter(SHIFT_ENCOUNTERS[0]);
   loadedEncounterId = SHIFT_ENCOUNTERS[0].id;
   sim.carPhase = 'approaching';
@@ -797,7 +248,6 @@ async function boot(): Promise<void> {
   vehicles.warmup(renderer, camera, scene, () => {
     hardware.warmupFeeds(renderer, scene, (work) => bounceLight.withSuspended(work));
     camera.rotation.order = 'YXZ';
-    // Render front, right, and 180-deg rear station once through full EffectComposer pipeline during boot!
     for (const st of ['center', 'right', 'rear'] as const) {
       const ang = STATION_ANGLES[st];
       camera.position.set(eyeX, eyeY, st === 'rear' ? -0.18 : eyeZ);
@@ -824,9 +274,7 @@ async function boot(): Promise<void> {
       if (sim.carX < -16) sim.carX = 20;
       sim.fluorFlicker = 0.92 + 0.08 * Math.sin(sim.elapsed * 26);
     } else {
-      if ((bKeyHeld || bPointerHeld) && sim.mode === 'playing' && sim.breakerTripped && sim.station === 'rear' && !sim.breakerResetHolding) {
-        sim.setBreakerResetHolding(true);
-      }
+      input.syncBreakerHoldOnTick();
       sim.step(dt);
     }
 
@@ -867,9 +315,10 @@ async function boot(): Promise<void> {
         targetYaw = Math.sin(sim.elapsed * 0.22) * 0.14;
         targetPitch = -0.14 + Math.sin(sim.elapsed * 0.35) * 0.025;
       } else if (sim.mode === 'playing') {
-        const deskSteady = pointerNdcY < -0.15 ? 0.30 : 1.0;
-        targetYaw -= pointerNdcX * 0.08 * deskSteady;
-        targetPitch += pointerNdcY * 0.045 * deskSteady;
+        const ptr = input.getPointerNdc();
+        const deskSteady = ptr.y < -0.15 ? 0.30 : 1.0;
+        targetYaw -= ptr.x * 0.08 * deskSteady;
+        targetPitch += ptr.y * 0.045 * deskSteady;
       }
 
       let dy = targetYaw - curYaw;
@@ -887,32 +336,8 @@ async function boot(): Promise<void> {
       camera.rotation.set(curPitch + shakeY * 0.8, curYaw + shakeX * 0.8, 0.0);
     }
 
-    hoveredAction = null;
-    if (sim.mode === 'playing' && !sim.passInspected && !sim.clipboardOpen && !sim.helpOpen) {
-      pointerVec.set(pointerNdcX, pointerNdcY);
-      raycaster.setFromCamera(pointerVec, camera);
-      const hits = raycaster.intersectObjects(interactMeshes, false);
-      if (hits.length > 0) {
-        const hitObj = hits[0].object;
-        hoveredAction = (hitObj.userData.interactAction as InteractAction) ?? null;
-        if (hoveredAction) {
-          hud.setHoverTip(
-            true,
-            String(hitObj.userData.interactLabel || ''),
-            String(hitObj.userData.interactHotkey || ''),
-            clientMouseX,
-            clientMouseY,
-          );
-          canvas.style.cursor = 'pointer';
-        }
-      }
-    }
-    if (!hoveredAction) {
-      hud.setHoverTip(false, '', '', 0, 0);
-      canvas.style.cursor = 'default';
-    }
+    const hoveredAction = input.updateHoverRaycast(camera);
 
-    // Update live @marginsystems/bounce-light dynamic probe strength
     bounceLight.update({
       dt,
       breakerTripped: sim.breakerTripped,

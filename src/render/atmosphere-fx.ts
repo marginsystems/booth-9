@@ -1,82 +1,7 @@
 import * as THREE from 'three';
 import type { BoothManifest } from '../sim/types.ts';
 
-/**
- * Custom Fresnel edge-faded, noise-modulated volumetric light beam material
- * for oncoming car headlights and Booth 9's Overhead Floodlight (zero hard cone edges!).
- */
-export function createVolumetricBeamMaterial(
-  colorHex: number,
-  baseOpacity: number,
-  noiseSpeed = 0.45,
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uColor: { value: new THREE.Color(colorHex) },
-      uOpacity: { value: baseOpacity },
-      uTime: { value: 0 },
-      uNoiseSpeed: { value: noiseSpeed },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vWorldPos;
-      varying vec3 vNormalWorld;
-      void main() {
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vNormalWorld = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      uniform float uTime;
-      uniform float uNoiseSpeed;
-      varying vec2 vUv;
-      varying vec3 vWorldPos;
-      varying vec3 vNormalWorld;
-
-      float h21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
-          mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
-          f.y
-        );
-      }
-
-      void main() {
-        // vUv.y = 1 near emitter tip, 0 at far wide mouth
-        float along = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float edgeSoft = pow(abs(dot(normalize(vNormalWorld), viewDir)), 1.65);
-
-        // Swirling coastal mist wisps drifting through the light cone
-        vec2 mistUv = vWorldPos.xz * 0.42 + vec2(uTime * uNoiseSpeed, uTime * 0.16);
-        float mist = 0.62 + 0.38 * vnoise(mistUv) * (0.7 + 0.3 * vnoise(mistUv * 2.1 - uTime * 0.25));
-
-        float a = along * edgeSoft * mist * uOpacity;
-        if (a < 0.002) discard;
-        gl_FragColor = vec4(uColor, a);
-      }
-    `,
-  });
-}
-
-export interface AtmosphereFxSystem {
+interface AtmosphereFxSystem {
   group: THREE.Group;
   update: (params: {
     time: number;
@@ -341,7 +266,7 @@ export function createAtmosphereFxSystem(
   const rainParams = new Float32Array(rainCount * 3); // x=speed, y=len, z=width
 
   for (let i = 0; i < rainCount; i++) {
-    let rx = (rand() - 0.5) * 28.0;
+    const rx = (rand() - 0.5) * 28.0;
     const ry = rand() * 7.2;
     let rz = (rand() - 0.5) * 18.0 - 2.2;
     // Strictly outside Booth 9 interior box ([-1.42..1.42], [-1.18..1.28])

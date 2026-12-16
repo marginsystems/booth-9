@@ -1,15 +1,16 @@
 import * as THREE from 'three';
+import { getCanvas2d } from './canvas-utils.ts';
 
 function makeCanvas(width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = getCanvas2d(canvas);
   return { canvas, ctx };
 }
 
 /** Soft dark elliptical underbody contact shadow grounding every vehicle onto wet black asphalt. */
-export function createContactShadowTexture(): THREE.CanvasTexture {
+function createContactShadowTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(128, 256);
   ctx.save();
   ctx.translate(64, 128);
@@ -27,7 +28,7 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /** Feathered twin overlapping halogen headlight beam throw across wet coastal asphalt. */
-export function createHeadlightBeamTexture(): THREE.CanvasTexture {
+function createHeadlightBeamTexture(): THREE.CanvasTexture {
   const w = 256;
   const h = 512;
   const { canvas, ctx } = makeCanvas(w, h);
@@ -65,7 +66,7 @@ export function createHeadlightBeamTexture(): THREE.CanvasTexture {
 }
 
 /** Dual-source crimson rear taillight / brake-light wet-asphalt reflection splash. */
-export function createTailGlowTexture(): THREE.CanvasTexture {
+function createTailGlowTexture(): THREE.CanvasTexture {
   const size = 128;
   const { canvas, ctx } = makeCanvas(size, size);
   const radius = size * 0.36;
@@ -97,7 +98,7 @@ export function createTailGlowTexture(): THREE.CanvasTexture {
  * Camera-facing dual-exponential optical lamp halo with optional view-angle
  * anamorphic horizontal wet-lens streak (zero flat geometric cards!).
  */
-export function createOpticalHaloMaterial(
+function createOpticalHaloMaterial(
   colorRgb: readonly [number, number, number],
   gain: number,
   anamorphic = 0.0,

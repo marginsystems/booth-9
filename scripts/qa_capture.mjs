@@ -5,8 +5,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const PLAYWRIGHT_MOD = process.env.PLAYWRIGHT_PATH || '/tmp/owa-qa/node_modules/playwright-core';
-const { chromium } = require(PLAYWRIGHT_MOD);
+function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    'playwright-core',
+    '/tmp/owa-qa/node_modules/playwright-core',
+  ].filter(Boolean);
+  for (const mod of candidates) {
+    try {
+      return require(mod);
+    } catch {
+      // try next candidate
+    }
+  }
+  throw new Error('playwright-core not found; set PLAYWRIGHT_PATH or install playwright-core');
+}
+const { chromium } = loadPlaywright();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'qa_shots');

@@ -1,0 +1,267 @@
+import * as THREE from 'three';
+import type { BoothAudioEngine } from '../audio/audio-engine.ts';
+import type { InteractAction } from '../render/booth-hardware.ts';
+import { generateShiftDeck } from '../sim/shift-deck.ts';
+import type { ShiftSim } from '../sim/shift-sim.ts';
+import type { CameraStation } from '../sim/types.ts';
+import type { BoothHud } from '../ui/hud.ts';
+import { resetOwaReporter } from './owa-bridge.ts';
+
+export const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number }> = {
+  center: { yaw: 0.0, pitch: -0.15 },
+  left: { yaw: 0.62, pitch: -0.22 },
+  right: { yaw: -0.60, pitch: -0.18 },
+  rear: { yaw: Math.PI, pitch: -0.06 },
+};
+
+export interface BoothInputController {
+  executeAction: (action: InteractAction) => void;
+  setPointerBreakerHold: (holding: boolean) => void;
+  syncBreakerHoldOnTick: () => void;
+  updateHoverRaycast: (camera: THREE.PerspectiveCamera) => InteractAction | null;
+  getPointerNdc: () => { x: number; y: number };
+}
+
+export function createBoothInputController(params: {
+  canvas: HTMLCanvasElement;
+  sim: ShiftSim;
+  audio: BoothAudioEngine;
+  hud: BoothHud;
+  interactMeshes: THREE.Object3D[];
+}): BoothInputController {
+  const { canvas, sim, audio, hud, interactMeshes } = params;
+
+  const raycaster = new THREE.Raycaster();
+  const pointerVec = new THREE.Vector2();
+  let pointerNdcX = 0;
+  let pointerNdcY = 0;
+  let clientMouseX = window.innerWidth * 0.5;
+  let clientMouseY = window.innerHeight * 0.5;
+  let hoveredAction: InteractAction | null = null;
+  let bKeyHeld = false;
+  let bPointerHeld = false;
+
+  const executeAction = (action: InteractAction) => {
+    switch (action) {
+      case 'approve':
+        sim.approveVehicle();
+        break;
+      case 'deny':
+        sim.denyVehicle();
+        break;
+      case 'floodlight':
+        sim.toggleFloodlight();
+        break;
+      case 'intercom':
+        sim.pressIntercomTalk();
+        break;
+      case 'shutter':
+        sim.toggleShutter();
+        break;
+      case 'cam_thermal':
+        sim.setCrtChannel('thermal');
+        break;
+      case 'cam_rear':
+        sim.setCrtChannel('rear');
+        break;
+      case 'cam_approach':
+        sim.setCrtChannel('approach');
+        break;
+      case 'pass':
+        sim.togglePassInspect();
+        break;
+      case 'clipboard':
+        sim.toggleClipboard();
+        break;
+      case 'deadbolt':
+        sim.toggleRearDeadbolt();
+        break;
+      case 'breaker':
+        sim.resetFuseBreaker();
+        break;
+    }
+  };
+
+  const setPointerBreakerHold = (holding: boolean) => {
+    bPointerHeld = holding;
+    if (holding) {
+      sim.setBreakerResetHolding(true);
+    } else if (!bKeyHeld) {
+      sim.setBreakerResetHolding(false);
+    }
+  };
+
+  window.addEventListener('pointermove', (e) => {
+    clientMouseX = e.clientX;
+    clientMouseY = e.clientY;
+    pointerNdcX = (e.clientX / window.innerWidth) * 2 - 1;
+    pointerNdcY = -(e.clientY / window.innerHeight) * 2 + 1;
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (sim.mode !== 'playing' || e.button !== 0) return;
+    void audio.unlock();
+    if (hoveredAction === 'breaker') {
+      bPointerHeld = true;
+      sim.setBreakerResetHolding(true);
+    } else if (hoveredAction) {
+      executeAction(hoveredAction);
+    }
+  });
+
+  const releasePointerBreakerHold = () => {
+    if (!bPointerHeld) return;
+    bPointerHeld = false;
+    if (!bKeyHeld) {
+      sim.setBreakerResetHolding(false);
+    }
+  };
+  window.addEventListener('pointerup', releasePointerBreakerHold);
+  window.addEventListener('pointercancel', releasePointerBreakerHold);
+  window.addEventListener('blur', () => {
+    bKeyHeld = false;
+    bPointerHeld = false;
+    sim.setBreakerResetHolding(false);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'KeyM') {
+      audio.setMuted(!audio.muted);
+      const b = document.getElementById('btn-mute');
+      if (b) b.textContent = audio.muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+      return;
+    }
+    if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
+      void audio.unlock();
+      resetOwaReporter();
+      const deck = generateShiftDeck({ guidedTutorial: false, endless: sim.endless });
+      sim.startShift(sim.endless, false, deck);
+      return;
+    }
+    if (sim.mode !== 'playing') return;
+
+    switch (e.code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        sim.setStation('center');
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        sim.setStation(sim.station === 'right' ? 'center' : sim.station === 'rear' ? 'right' : 'left');
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        sim.setStation(sim.station === 'left' ? 'center' : sim.station === 'rear' ? 'left' : 'right');
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+      case 'Tab':
+        e.preventDefault();
+        sim.setStation(sim.station === 'rear' ? 'center' : 'rear');
+        break;
+      case 'Digit1':
+        sim.setCrtChannel('thermal');
+        break;
+      case 'Digit2':
+        sim.setCrtChannel('rear');
+        break;
+      case 'Digit3':
+        sim.setCrtChannel('approach');
+        break;
+      case 'KeyF':
+        sim.toggleFloodlight();
+        break;
+      case 'KeyE':
+        sim.pressIntercomTalk();
+        break;
+      case 'KeyG':
+        sim.approveVehicle();
+        break;
+      case 'KeyX':
+        sim.denyVehicle();
+        break;
+      case 'Space':
+        e.preventDefault();
+        sim.toggleShutter();
+        break;
+      case 'KeyQ':
+        sim.togglePassInspect();
+        break;
+      case 'KeyC':
+        sim.toggleClipboard();
+        break;
+      case 'KeyH':
+      case 'Slash':
+        sim.toggleHelp();
+        break;
+      case 'KeyL':
+        sim.toggleRearDeadbolt();
+        break;
+      case 'KeyB':
+        bKeyHeld = true;
+        sim.setBreakerResetHolding(true);
+        break;
+      case 'Escape':
+        sim.togglePassInspect(false);
+        sim.toggleClipboard(false);
+        sim.toggleHelp(false);
+        break;
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyB') {
+      bKeyHeld = false;
+      if (!bPointerHeld) {
+        sim.setBreakerResetHolding(false);
+      }
+    }
+  });
+
+  return {
+    executeAction,
+    setPointerBreakerHold,
+    syncBreakerHoldOnTick() {
+      if (
+        (bKeyHeld || bPointerHeld) &&
+        sim.mode === 'playing' &&
+        sim.breakerTripped &&
+        sim.station === 'rear' &&
+        !sim.breakerResetHolding
+      ) {
+        sim.setBreakerResetHolding(true);
+      }
+    },
+    updateHoverRaycast(camera) {
+      hoveredAction = null;
+      if (sim.mode === 'playing' && !sim.passInspected && !sim.clipboardOpen && !sim.helpOpen) {
+        pointerVec.set(pointerNdcX, pointerNdcY);
+        raycaster.setFromCamera(pointerVec, camera);
+        const hits = raycaster.intersectObjects(interactMeshes, false);
+        if (hits.length > 0) {
+          const hitObj = hits[0].object;
+          hoveredAction = (hitObj.userData.interactAction as InteractAction) ?? null;
+          if (hoveredAction) {
+            hud.setHoverTip(
+              true,
+              String(hitObj.userData.interactLabel || ''),
+              String(hitObj.userData.interactHotkey || ''),
+              clientMouseX,
+              clientMouseY,
+            );
+            canvas.style.cursor = 'pointer';
+          }
+        }
+      }
+      if (!hoveredAction) {
+        hud.setHoverTip(false, '', '', 0, 0);
+        canvas.style.cursor = 'default';
+      }
+      return hoveredAction;
+    },
+    getPointerNdc() {
+      return { x: pointerNdcX, y: pointerNdcY };
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import {
   createBounceArrival,
   type BounceBox,
@@ -22,7 +22,7 @@ import {
 } from '../three-kit/bounce-light/worker-client.ts';
 import type { BoothManifest } from '../sim/types.ts';
 
-export const BOOTH_BOUNCE_CONFIG = {
+const BOOTH_BOUNCE_CONFIG = {
   arrivalSeconds: 0.65,
   diffuseGain: 1.48,
   ambientFloor: 0.02,

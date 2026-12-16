@@ -1,7 +1,7 @@
 {
   "title": "BOOTH 9",
   "summary": "Cycles-baked first-person night-shift highway tollbooth horror with live GPU Thermal FLIR, CCTV, convex mirror anomalies, and ElevenLabs voice acting.",
-  "description": "12:00 AM to 5:00 AM at Route 1 Coastal Fogway, Milepost 47. You work the last coastal tollbooth before the rockslide closure as cars roll out of the midnight rain and fog. Inspect every visitor using real tactile 3D desk hardware: an overhead GPU Thermal FLIR camera (catch 3 scorching stowaways hidden behind headrests or ice-cold impostors with zero body heat), Rear Alley IR night-vision CCTV, a tight Front Plate Cam, a live Exterior Convex Mirror that exposes mirror-only anomalies, an overheating Overhead Floodlight, and a crackling ElevenLabs-voiced intercom and police dispatch radio. Drop the Emergency Steel Shutter, bolt the rear steel door, and reset sparking fuse breakers to survive until 5:00 AM or push your streak in Endless Night Shift.",
+  "description": "12:00 AM to 5:00 AM at Route 1 Coastal Fogway, Milepost 47. You work the last coastal tollbooth before the rockslide closure as cars roll out of the midnight rain and fog. Inspect every visitor using real tactile 3D desk hardware: an overhead GPU Thermal FLIR camera (catch scorching stowaways hidden in backseat shadow or ice-cold impostors with zero body heat), Rear Alley IR night-vision CCTV, a tight Front Plate Cam, a live Exterior Convex Mirror that exposes mirror-only anomalies, an overheating Overhead Floodlight, and a crackling ElevenLabs-voiced intercom and police dispatch radio. Drop the 3-Sided Blast Shutters, time the electromagnetic Rear Mag-Lock, hold the sparking fuse lever through witching-hour blackouts, and survive unscripted empty-highway twists until 5:00 AM or push your streak in Endless Night Shift.",
   "engine": "three-js",
   "genre": "action",
   "license": "mit",
@@ -11,7 +11,7 @@
   "license_url": "https://github.com/marginsystems/booth-9/blob/main/LICENSE",
   "contact_email": "contact@mergestorm.ai",
   "cover": "cover.jpg",
-  "controls": "Click 3D Desk Hardware, A/W/D/Tab Look Around Booth, 1/2/3 Thermal/Rear/Plate CRT Cams, F Floodlight, E Intercom, Q Inspect Pass, C BOLO Clipboard, G Open Gate, X Deny, Space Steel Shutter, L Rear Deadbolt, B Reset Breaker, M Mute",
+  "controls": "Click 3D Desk Hardware, A/W/D/Tab Look Around Booth, 1/2/3 Thermal/Rear/Plate CRT Cams, F Floodlight, E Intercom, Q Inspect Pass, C BOLO Clipboard, G Open Gate, X Deny, Space 3-Sided Blast Shutters, L Timed Rear Mag-Lock, Hold B Reset Breaker, M Mute",
   "rights_confirmed": true,
   "policy_confirmed": true
 }

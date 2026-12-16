@@ -3,9 +3,9 @@ import test from 'node:test';
 import {
   EXTRA_ANOMALY_ENCOUNTERS,
   EXTRA_SAFE_ENCOUNTERS,
-  generateShiftDeck,
   SHIFT_ENCOUNTERS,
 } from '../src/sim/encounters.ts';
+import { generateShiftDeck } from '../src/sim/shift-deck.ts';
 import { ShiftSim } from '../src/sim/shift-sim.ts';
 
 function advance(sim: ShiftSim, seconds: number, step = 0.05): void {
@@ -257,9 +257,10 @@ test('generateShiftDeck randomizes non-guided shifts while preserving guided Car
 });
 
 test('New anomaly mechanics: rear_decoy_stalker creeps on CAM-02 before Deny & expired_northbound reacts to Floodlight', () => {
-  const decoy = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'rear_decoy_stalker')!;
-  const expired = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'expired_northbound')!;
-  const forger = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'plate_forger')!;
+  const decoy = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'rear_decoy_stalker');
+  const expired = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'expired_northbound');
+  const forger = EXTRA_ANOMALY_ENCOUNTERS.find((e) => e.anomaly === 'plate_forger');
+  assert.ok(decoy && expired && forger, 'expected decoy, expired, and forger anomaly fixtures');
   assert.notEqual(forger.actualPlate, forger.pass.plateOnPass, 'plate_forger must mismatch physical plate vs pass');
 
   const sim = new ShiftSim();

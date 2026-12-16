@@ -1,7 +1,25 @@
 import * as THREE from 'three';
 import type { DriverCastProfile } from '../sim/types.ts';
+import {
+  AXIS_X,
+  AXIS_Y,
+  AXIS_Z,
+  aimBoneToWorldTarget,
+  applyRigSpaceRotation,
+  findBone,
+  solveTwoBoneArmIK,
+} from './ik-utils.ts';
 
-export type DriverGripStyle = 'relaxed_10_2' | 'casual_10_4' | 'tense_10_2' | 'mimic_rigid';
+export { solveTwoBoneArmIK } from './ik-utils.ts';
+export {
+  cacheMonsterBarrierBones,
+  poseCrouchedStowawayRig,
+  poseMonsterAgainstBarrier,
+  type MonsterBarrierPoseParams,
+  type MonsterBarrierRigCache,
+} from './monster-poses.ts';
+
+type DriverGripStyle = 'relaxed_10_2' | 'casual_10_4' | 'tense_10_2' | 'mimic_rigid';
 
 export interface SteeringWheelRigSpec {
   /** Steering wheel rim center [x, y, z] in carRoot local space (+X = US left driver side). */
@@ -12,7 +30,7 @@ export interface SteeringWheelRigSpec {
   tilt: number;
 }
 
-export interface DriverSeatingConfig {
+interface DriverSeatingConfig {
   carRoot: THREE.Object3D;
   rig: THREE.Object3D;
   cast: DriverCastProfile['cast'];
@@ -58,172 +76,17 @@ export interface DriverSeatingController {
   turnBlend: number;
 }
 
-// Pre-allocated scratch math objects (strictly zero per-frame heap allocations!)
-// Internal vectors for aimBoneToWorldTarget are strictly separate from caller scratch vectors to prevent aliasing.
-const _aimPA = new THREE.Vector3();
-const _aimPB = new THREE.Vector3();
-const _aimCurDir = new THREE.Vector3();
-const _aimDesDir = new THREE.Vector3();
-
+// Pre-allocated scratch math objects (strictly zero per-frame heap allocations)
 const _pA = new THREE.Vector3();
 const _pB = new THREE.Vector3();
-const _pC = new THREE.Vector3();
 const _desDir = new THREE.Vector3();
 const _aimTarget = new THREE.Vector3();
-const _toTarget = new THREE.Vector3();
-const _toPole = new THREE.Vector3();
-const _bendDir = new THREE.Vector3();
-const _elbowPos = new THREE.Vector3();
-const _worldAxis = new THREE.Vector3();
 const _targetL = new THREE.Vector3();
 const _targetR = new THREE.Vector3();
 const _poleL = new THREE.Vector3();
 const _poleR = new THREE.Vector3();
 const _shoulderLocal = new THREE.Vector3();
 const _qRig = new THREE.Quaternion();
-const _qBoneWorld = new THREE.Quaternion();
-const _qParentWorld = new THREE.Quaternion();
-const _qParentInv = new THREE.Quaternion();
-const _qDelta = new THREE.Quaternion();
-const _qTargetWorld = new THREE.Quaternion();
-
-const AXIS_X = new THREE.Vector3(1, 0, 0);
-const AXIS_Y = new THREE.Vector3(0, 1, 0);
-const AXIS_Z = new THREE.Vector3(0, 0, 1);
-const FALLBACK_DOWN = new THREE.Vector3(0, -1, 0);
-const FALLBACK_SIDE = new THREE.Vector3(1, 0, 0);
-
-function findBone(root: THREE.Object3D, re: RegExp): THREE.Bone | null {
-  let found: THREE.Bone | null = null;
-  root.traverse((o) => {
-    if (!found && o instanceof THREE.Bone && re.test(o.name)) {
-      found = o;
-    }
-  });
-  return found;
-}
-
-/**
- * Rotate a bone in world space via minimal-angle swing so the ray from `bone` to
- * `childPointObj` points cleanly toward `targetWorldPos`. Works identically on
- * Rigify DEF-* and Mixamo skeletons regardless of local bone roll conventions.
- */
-export function aimBoneToWorldTarget(
-  bone: THREE.Bone,
-  childPointObj: THREE.Object3D,
-  targetWorldPos: THREE.Vector3,
-  weight = 1.0,
-): void {
-  if (!bone.parent) return;
-  bone.parent.updateMatrixWorld(true);
-  bone.getWorldPosition(_aimPA);
-  childPointObj.getWorldPosition(_aimPB);
-
-  _aimCurDir.subVectors(_aimPB, _aimPA);
-  _aimDesDir.subVectors(targetWorldPos, _aimPA);
-  if (_aimCurDir.lengthSq() < 1e-8 || _aimDesDir.lengthSq() < 1e-8) return;
-  _aimCurDir.normalize();
-  _aimDesDir.normalize();
-
-  _qDelta.setFromUnitVectors(_aimCurDir, _aimDesDir);
-  if (weight < 0.999) {
-    _qTargetWorld.identity().slerp(_qDelta, THREE.MathUtils.clamp(weight, 0, 1));
-    _qDelta.copy(_qTargetWorld);
-  }
-
-  bone.getWorldQuaternion(_qBoneWorld);
-  bone.parent.getWorldQuaternion(_qParentWorld);
-  _qParentInv.copy(_qParentWorld).invert();
-  _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
-  bone.quaternion.multiplyQuaternions(_qParentInv, _qTargetWorld).normalize();
-  bone.updateMatrixWorld(true);
-}
-
-/**
- * Apply an anatomical rotation around an axis defined in `rigRoot` local coordinates:
- *   +X = driver's left (Booth 9 window side)
- *   +Y = up (toward car roof)
- *   +Z = forward (toward steering wheel / road ahead)
- */
-export function applyRigSpaceRotation(
-  bone: THREE.Bone,
-  rigRoot: THREE.Object3D,
-  axisInRig: THREE.Vector3,
-  angleRad: number,
-): void {
-  if (!bone.parent || Math.abs(angleRad) < 1e-6) return;
-  rigRoot.getWorldQuaternion(_qRig);
-  _worldAxis.copy(axisInRig).applyQuaternion(_qRig).normalize();
-  _qDelta.setFromAxisAngle(_worldAxis, angleRad);
-
-  bone.getWorldQuaternion(_qBoneWorld);
-  bone.parent.getWorldQuaternion(_qParentWorld);
-  _qParentInv.copy(_qParentWorld).invert();
-  _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
-  bone.quaternion.multiplyQuaternions(_qParentInv, _qTargetWorld).normalize();
-  bone.updateMatrixWorld(true);
-}
-
-/**
- * Analytical 2-bone arm IK solver (Law of Cosines + pole plane).
- * Places `hand` accurately on `targetWorldPos` (clamped just under full extension so
- * elbows retain a natural slight bend) while keeping the elbow on the `poleWorldPos` side.
- */
-export function solveTwoBoneArmIK(
-  upperArm: THREE.Bone,
-  forearm: THREE.Bone,
-  hand: THREE.Bone,
-  targetWorldPos: THREE.Vector3,
-  poleWorldPos: THREE.Vector3,
-): void {
-  if (!upperArm.parent) return;
-  upperArm.parent.updateMatrixWorld(true);
-  upperArm.getWorldPosition(_pA);
-  forearm.getWorldPosition(_pB);
-  hand.getWorldPosition(_pC);
-
-  const L1 = _pA.distanceTo(_pB);
-  const L2 = _pB.distanceTo(_pC);
-  if (L1 < 1e-4 || L2 < 1e-4) return;
-
-  _toTarget.subVectors(targetWorldPos, _pA);
-  const rawDist = _toTarget.length();
-  if (rawDist < 1e-5) {
-    _desDir.set(0, 0, 1);
-  } else {
-    _desDir.copy(_toTarget).divideScalar(rawDist);
-  }
-
-  const minReach = Math.abs(L1 - L2) + 0.015;
-  const maxReach = (L1 + L2) * 0.985;
-  const dist = THREE.MathUtils.clamp(rawDist, minReach, maxReach);
-
-  // Project pole vector perpendicular to shoulder->target axis so bend plane is well-defined
-  _toPole.subVectors(poleWorldPos, _pA);
-  _bendDir.copy(_toPole).addScaledVector(_desDir, -_toPole.dot(_desDir));
-  if (_bendDir.lengthSq() < 1e-6) {
-    _bendDir.copy(FALLBACK_DOWN).addScaledVector(_desDir, -FALLBACK_DOWN.dot(_desDir));
-    if (_bendDir.lengthSq() < 1e-6) {
-      _bendDir.copy(FALLBACK_SIDE).addScaledVector(_desDir, -FALLBACK_SIDE.dot(_desDir));
-    }
-  }
-  _bendDir.normalize();
-
-  const cosAlpha = THREE.MathUtils.clamp(
-    (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist),
-    -1,
-    1,
-  );
-  const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
-
-  _elbowPos
-    .copy(_pA)
-    .addScaledVector(_desDir, L1 * cosAlpha)
-    .addScaledVector(_bendDir, L1 * sinAlpha);
-
-  aimBoneToWorldTarget(upperArm, forearm, _elbowPos, 1.0);
-  aimBoneToWorldTarget(forearm, hand, targetWorldPos, 1.0);
-}
 
 /**
  * Compute a world-space grip point on the vehicle's steering wheel rim.
@@ -725,245 +588,4 @@ export function poseSleepingPassengerRig(
   applyOverlay(0);
   alignRigHeadToCar(rig, targetX, targetHeadTopY, targetBackZ, head, 0.165);
   return { applySleepOverlay: applyOverlay };
-}
-
-/**
- * Compact fetal backseat crouch for Hollow Walker stowaways using bone-axis-independent
- * world/rig-space aiming (replacing broken Mixamo local Euler guesses).
- * Guarantees every limb & finger bone stays tightly tucked within |x| <= 0.25 m of rig center
- * so ZERO arms, knees, or feet can ever phase outside car doors, side glass, or roof!
- */
-export function poseCrouchedStowawayRig(rig: THREE.Object3D): void {
-  rig.updateMatrixWorld(true);
-  rig.getWorldQuaternion(_qRig);
-
-  const spine = findBone(rig, /Spine$/i) ?? findBone(rig, /Spine_/i);
-  const spine1 = findBone(rig, /Spine1/i);
-  const spine2 = findBone(rig, /Spine2/i);
-  const neck = findBone(rig, /Neck/i);
-  const head = findBone(rig, /mixamorig:?Head$/i) ?? findBone(rig, /Head$/i);
-  const lShoulder = findBone(rig, /LeftShoulder/i);
-  const rShoulder = findBone(rig, /RightShoulder/i);
-  const lArm = findBone(rig, /LeftArm/i);
-  const rArm = findBone(rig, /RightArm/i);
-  const lFore = findBone(rig, /LeftForeArm/i);
-  const rFore = findBone(rig, /RightForeArm/i);
-  const lHand = findBone(rig, /LeftHand$/i) ?? findBone(rig, /LeftHand_/i);
-  const rHand = findBone(rig, /RightHand$/i) ?? findBone(rig, /RightHand_/i);
-  const lThigh = findBone(rig, /LeftUpLeg/i);
-  const rThigh = findBone(rig, /RightUpLeg/i);
-  const lShin = findBone(rig, /LeftLeg/i);
-  const rShin = findBone(rig, /RightLeg/i);
-  const lFoot = findBone(rig, /LeftFoot/i);
-  const rFoot = findBone(rig, /RightFoot/i);
-
-  // 1. Hunched predator crouch over folded knees; chin peeks forward over seatback
-  if (spine) applyRigSpaceRotation(spine, rig, AXIS_X, 0.18);
-  if (spine1) applyRigSpaceRotation(spine1, rig, AXIS_X, 0.22);
-  if (spine2) applyRigSpaceRotation(spine2, rig, AXIS_X, 0.16);
-  if (neck) applyRigSpaceRotation(neck, rig, AXIS_X, -0.26);
-  if (head) applyRigSpaceRotation(head, rig, AXIS_X, -0.22);
-
-  // 2. Fold thighs tight forward & upward toward chest, keeping knees narrow inside |x| <= 0.16 m
-  rig.getWorldQuaternion(_qRig);
-  if (lThigh && lShin) {
-    lThigh.getWorldPosition(_pA);
-    _desDir.set(0.02, 0.44, 0.90).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(lThigh, lShin, _aimTarget, 1.0);
-  }
-  if (rThigh && rShin) {
-    rThigh.getWorldPosition(_pA);
-    _desDir.set(-0.02, 0.44, 0.90).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(rThigh, rShin, _aimTarget, 1.0);
-  }
-
-  // 3. Fold shins tightly down & back underneath thighs (zero feet sticking out!)
-  if (lShin && lFoot) {
-    lShin.getWorldPosition(_pA);
-    _desDir.set(-0.02, -0.82, -0.57).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(lShin, lFoot, _aimTarget, 1.0);
-  }
-  if (rShin && rFoot) {
-    rShin.getWorldPosition(_pA);
-    _desDir.set(0.02, -0.82, -0.57).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(rShin, rFoot, _aimTarget, 1.0);
-  }
-
-  // 4. Draw shoulders slightly inward & forward, glue upper arms tight against ribcage, and cross forearms in front of knees
-  if (lShoulder && lArm) {
-    lShoulder.getWorldPosition(_pA);
-    _desDir.set(0.62, -0.28, 0.73).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(lShoulder, lArm, _aimTarget, 0.65);
-  }
-  if (rShoulder && rArm) {
-    rShoulder.getWorldPosition(_pA);
-    _desDir.set(-0.62, -0.28, 0.73).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(rShoulder, rArm, _aimTarget, 0.65);
-  }
-  if (lArm && lFore) {
-    lArm.getWorldPosition(_pA);
-    _desDir.set(-0.22, -0.86, 0.46).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(lArm, lFore, _aimTarget, 1.0);
-  }
-  if (rArm && rFore) {
-    rArm.getWorldPosition(_pA);
-    _desDir.set(0.22, -0.86, 0.46).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(rArm, rFore, _aimTarget, 1.0);
-  }
-  if (lFore && lHand) {
-    lFore.getWorldPosition(_pA);
-    _desDir.set(-0.24, 0.76, 0.60).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(lFore, lHand, _aimTarget, 1.0);
-  }
-  if (rFore && rHand) {
-    rFore.getWorldPosition(_pA);
-    _desDir.set(0.24, 0.76, 0.60).normalize().applyQuaternion(_qRig);
-    _aimTarget.copy(_pA).add(_desDir);
-    aimBoneToWorldTarget(rFore, rHand, _aimTarget, 1.0);
-  }
-
-  // Curl lanky clawed fingers tightly inward into clutched fists so fingertips stay well inside |x| <= 0.25 m!
-  rig.traverse((o) => {
-    if (!(o instanceof THREE.Bone)) return;
-    if (/Hand(Index|Middle|Ring|Pinky)[123]/i.test(o.name)) {
-      o.rotation.z += /Left/i.test(o.name) ? -0.75 : 0.75;
-    } else if (/HandThumb[123]/i.test(o.name)) {
-      o.rotation.z += /Left/i.test(o.name) ? 0.45 : -0.45;
-    }
-  });
-  rig.updateMatrixWorld(true);
-}
-
-export interface MonsterBarrierPoseParams {
-  rig: THREE.Object3D;
-  /** World-space position for left palm on the OUTSIDE surface of the barrier (with claw clearance). */
-  targetHandL: THREE.Vector3;
-  /** World-space position for right palm on the OUTSIDE surface of the barrier (with claw clearance). */
-  targetHandR: THREE.Vector3;
-  /** Unit outward normal pointing FROM the booth wall/glass OUTWARD toward the monster. */
-  outwardNormal: THREE.Vector3;
-  /** Subtle head cant/roll for eerie peeking expression. */
-  headRoll?: number;
-  /** Subtle head pitch toward player eye. */
-  headPitch?: number;
-}
-
-export interface MonsterBarrierRigCache {
-  readonly spineUpper: THREE.Bone | null;
-  readonly neck: THREE.Bone | null;
-  readonly head: THREE.Bone | null;
-  readonly upperArmL: THREE.Bone | null;
-  readonly forearmL: THREE.Bone | null;
-  readonly handL: THREE.Bone | null;
-  readonly handTipL: THREE.Object3D | null;
-  readonly upperArmR: THREE.Bone | null;
-  readonly forearmR: THREE.Bone | null;
-  readonly handR: THREE.Bone | null;
-  readonly handTipR: THREE.Object3D | null;
-  readonly fingerBones: Array<{ bone: THREE.Bone; sign: number; isThumb: boolean }>;
-}
-
-const _barrierPoleL = new THREE.Vector3();
-const _barrierPoleR = new THREE.Vector3();
-const _barrierSide = new THREE.Vector3();
-const _barrierUp = new THREE.Vector3(0, 1, 0);
-const _barrierPalmTarget = new THREE.Vector3();
-
-function findObj(root: THREE.Object3D, re: RegExp): THREE.Object3D | null {
-  let found: THREE.Object3D | null = null;
-  root.traverse((o) => {
-    if (!found && re.test(o.name)) found = o;
-  });
-  return found;
-}
-
-export function cacheMonsterBarrierBones(rig: THREE.Object3D): MonsterBarrierRigCache {
-  const fingerBones: Array<{ bone: THREE.Bone; sign: number; isThumb: boolean }> = [];
-  rig.traverse((o) => {
-    if (!(o instanceof THREE.Bone)) return;
-    if (/Hand(Index|Middle|Ring|Pinky)[123]/i.test(o.name)) {
-      fingerBones.push({ bone: o, sign: /Left/i.test(o.name) ? -1 : 1, isThumb: false });
-    } else if (/HandThumb[23]/i.test(o.name)) {
-      fingerBones.push({ bone: o, sign: /Left/i.test(o.name) ? 1 : -1, isThumb: true });
-    }
-  });
-  return {
-    spineUpper: findBone(rig, /Spine2/i),
-    neck: findBone(rig, /Neck/i),
-    head: findBone(rig, /mixamorig:?Head$/i) ?? findBone(rig, /Head$/i),
-    upperArmL: findBone(rig, /LeftArm/i),
-    forearmL: findBone(rig, /LeftForeArm/i),
-    handL: findBone(rig, /LeftHand$/i) ?? findBone(rig, /LeftHand_/i),
-    handTipL: findObj(rig, /LeftHandMiddle[34]/i) ?? findObj(rig, /LeftHandMiddle1/i),
-    upperArmR: findBone(rig, /RightArm/i),
-    forearmR: findBone(rig, /RightForeArm/i),
-    handR: findBone(rig, /RightHand$/i) ?? findBone(rig, /RightHand_/i),
-    handTipR: findObj(rig, /RightHandMiddle[34]/i) ?? findObj(rig, /RightHandMiddle1/i),
-    fingerBones,
-  };
-}
-
-/**
- * Barrier-clamped 2-bone arm IK for breaching monsters (rear steel door, front glass, side glass).
- * Pins BOTH clawed palms flat & upward against the OUTSIDE face of the barrier with elbows pulled
- * downward and outward away from the wall so long Hollow Walker claws NEVER phase through walls!
- */
-export function poseMonsterAgainstBarrier(
-  cache: MonsterBarrierRigCache,
-  params: MonsterBarrierPoseParams,
-): void {
-  const { rig, targetHandL, targetHandR, outwardNormal, headRoll = 0, headPitch = 0 } = params;
-  rig.updateMatrixWorld(true);
-
-  if (cache.head && (Math.abs(headRoll) > 1e-4 || Math.abs(headPitch) > 1e-4)) {
-    if (Math.abs(headPitch) > 1e-4) applyRigSpaceRotation(cache.head, rig, AXIS_X, headPitch);
-    if (Math.abs(headRoll) > 1e-4) applyRigSpaceRotation(cache.head, rig, AXIS_Z, headRoll);
-  }
-
-  // Lateral axis parallel to the barrier wall: outwardNormal x Up
-  _barrierSide.crossVectors(outwardNormal, _barrierUp);
-  if (_barrierSide.lengthSq() < 1e-6) _barrierSide.set(1, 0, 0);
-  else _barrierSide.normalize();
-
-  if (cache.upperArmL && cache.forearmL && cache.handL) {
-    cache.upperArmL.getWorldPosition(_pA);
-    // Keep elbow strictly downward & OUTWARD on the exterior side of the barrier (never penetrating wall!)
-    _barrierPoleL
-      .copy(_pA)
-      .addScaledVector(outwardNormal, 0.36)
-      .addScaledVector(_barrierUp, -0.44)
-      .addScaledVector(_barrierSide, -0.18);
-    solveTwoBoneArmIK(cache.upperArmL, cache.forearmL, cache.handL, targetHandL, _barrierPoleL);
-    // Aim splayed clawed hand FLAT UPWARD along the outside of the barrier glass/steel (zero penetration!)
-    if (cache.handTipL) {
-      cache.handL.getWorldPosition(_pA);
-      _barrierPalmTarget.copy(_pA).addScaledVector(_barrierUp, 0.96).addScaledVector(outwardNormal, 0.22);
-      aimBoneToWorldTarget(cache.handL, cache.handTipL, _barrierPalmTarget, 1.0);
-    }
-  }
-
-  if (cache.upperArmR && cache.forearmR && cache.handR) {
-    cache.upperArmR.getWorldPosition(_pA);
-    _barrierPoleR
-      .copy(_pA)
-      .addScaledVector(outwardNormal, 0.36)
-      .addScaledVector(_barrierUp, -0.44)
-      .addScaledVector(_barrierSide, 0.18);
-    solveTwoBoneArmIK(cache.upperArmR, cache.forearmR, cache.handR, targetHandR, _barrierPoleR);
-    if (cache.handTipR) {
-      cache.handR.getWorldPosition(_pA);
-      _barrierPalmTarget.copy(_pA).addScaledVector(_barrierUp, 0.96).addScaledVector(outwardNormal, 0.22);
-      aimBoneToWorldTarget(cache.handR, cache.handTipR, _barrierPalmTarget, 1.0);
-    }
-  }
-  rig.updateMatrixWorld(true);
 }

@@ -119,7 +119,6 @@ export interface EncounterSpec {
   preDispatch?: {
     audio: string;
     subtitle: string;
-    ruleAdd?: string;
     boloEntry?: ShiftRuleEntry;
   };
   /** Spoken intercom greeting when car stops at window */
