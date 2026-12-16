@@ -42,7 +42,19 @@
         <div class="title-actions">
           <button id="play-btn" class="btn-primary" disabled>BEGIN NIGHT SHIFT (GUIDED)</button>
           <button id="play-direct-btn" class="btn-secondary">SKIP TRAINING</button>
+          <button id="nightmare-btn" class="btn-danger">NIGHTMARE SHIFT</button>
           <button id="endless-btn" class="btn-secondary">ENDLESS NIGHT</button>
+        </div>
+        <div class="seed-row">
+          <label for="shift-seed-input">SHIFT CODE</label>
+          <input
+            id="shift-seed-input"
+            type="text"
+            maxlength="16"
+            placeholder="RANDOM (e.g. B9-47A9)"
+            autocomplete="off"
+            spellcheck="false"
+          />
         </div>
       </div>
       <div class="title-footer">
@@ -50,6 +62,7 @@
         <span><b>A / W / D / TAB</b> LOOK AROUND</span>
         <span><b>C</b> SHIFT RULES</span>
         <span><b>1 / 2 / 3</b> FLIR / REAR / PLATE</span>
+        <span><b>V</b> STREAM HUD</span>
         <span><b>SPACE</b> STEEL SHUTTER</span>
       </div>
     </div>
@@ -58,6 +71,7 @@
       <div class="hud-top">
         <div class="status-strip">
           <div class="clock-readout" id="hud-clock">12:00 AM</div>
+          <div class="mode-badge hidden" id="hud-mode-badge">NIGHTMARE</div>
           <div class="meter-pill" id="hud-veh">VEH 0/9</div>
           <div class="meter-pill">
             <span>BAT</span>
@@ -73,14 +87,39 @@
             <div class="mini-bar"><div id="bar-bolt"></div></div>
           </div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div class="hud-top-right">
           <div class="cam-badge">
             <div class="rec-dot"></div>
             <span id="hud-cam-label">CAM-01 &middot; FLIR THERMAL</span>
           </div>
+          <button class="hud-chip-btn" id="btn-stream-hud">[V] HUD: FULL</button>
           <button class="hud-chip-btn" id="btn-help">[H] GUIDE</button>
+          <button class="hud-chip-btn" id="btn-mixer">MIXER</button>
           <button class="hud-chip-btn" id="btn-mute">AUDIO: ON</button>
         </div>
+      </div>
+
+      <!-- Compact Stream Audio Mixer Popover -->
+      <div id="audio-mixer-popover" class="audio-mixer hidden">
+        <div class="mixer-head">
+          <span>STREAM AUDIO MIXER</span>
+          <button class="mixer-close" id="mixer-close">&times;</button>
+        </div>
+        <label class="mixer-row">
+          <span>VOICES</span>
+          <input id="vol-voice" type="range" min="0" max="100" value="100" />
+          <strong id="vol-voice-val">100%</strong>
+        </label>
+        <label class="mixer-row">
+          <span>HORROR SFX</span>
+          <input id="vol-sfx" type="range" min="0" max="100" value="85" />
+          <strong id="vol-sfx-val">85%</strong>
+        </label>
+        <label class="mixer-row">
+          <span>STORM / BUZZ</span>
+          <input id="vol-ambience" type="range" min="0" max="100" value="78" />
+          <strong id="vol-ambience-val">78%</strong>
+        </label>
       </div>
 
       <!-- Compact Live Per-Car Inspection Checklist -->
@@ -186,6 +225,7 @@
             <div><b>[F] FLOODLIGHT</b> - Illuminate driver &amp; backseat (cools when off)</div>
             <div><b>[D] CRT / MIRROR</b> - Inspect Exterior Convex Mirror reflection</div>
             <div><b>[E] INTERCOM</b> - Question driver for dispatch contradictions</div>
+            <div><b>[V] STREAM HUD</b> - Toggle clean minimal HUD for streaming</div>
           </div>
           <div class="help-box danger">
             <h4>DECISION &amp; BREACH SURVIVAL</h4>
@@ -202,10 +242,19 @@
       </div>
     </div>
 
-    <!-- End-of-Shift / Breach Incident Report -->
+    <!-- End-of-Shift / Breach Incident Report & Black Box Autopsy -->
     <div id="report-overlay" class="hidden">
       <div class="report-card">
-        <div class="report-stamp fatal" id="report-stamp">INCIDENT REPORT #09</div>
+        <div class="report-head-row">
+          <div class="report-stamp fatal" id="report-stamp">INCIDENT REPORT #09</div>
+          <div class="report-head-meta">
+            <div class="report-seed-chip">
+              <span id="report-seed-code">B9-2222</span>
+              <button id="copy-seed-btn" class="copy-seed-btn">COPY</button>
+            </div>
+            <div class="grade-badge grade-f" id="report-grade-badge">F</div>
+          </div>
+        </div>
         <h2 class="report-title" id="report-title">SHIFT TERMINATED</h2>
         <p class="report-detail" id="report-detail"></p>
         <div class="report-grid">
@@ -213,8 +262,13 @@
           <div class="stat-cell"><span>ANOMALIES DENIED</span><strong id="st-den">0</strong></div>
           <div class="stat-cell"><span>BREACHES HELD</span><strong id="st-br">0</strong></div>
         </div>
+        <div class="autopsy-wrap" id="report-autopsy-wrap">
+          <div class="autopsy-head">BLACK BOX INCIDENT AUTOPSY</div>
+          <div class="autopsy-list" id="report-autopsy"></div>
+        </div>
         <div class="title-actions">
           <button class="btn-primary" id="retry-btn">RETRY NIGHT SHIFT [R]</button>
+          <button class="btn-danger" id="report-nightmare-btn">NIGHTMARE SHIFT</button>
           <button class="btn-secondary" id="report-endless-btn">ENDLESS NIGHT</button>
         </div>
       </div>

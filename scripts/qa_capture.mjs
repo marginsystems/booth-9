@@ -85,6 +85,8 @@ const SHOTS = [
   'shutter_3sided_left', // Wave 7: 3-sided armored blast shutter sealing left + front glass
   'front_breach_open', // Wave 7: front Hollow Walker claws pinned cleanly outside open front glass
   'side_knocker', // Wave 7: Dead-Air side-window knocker outside left side glass
+  'stream_hud', // Wave 8: Minimal Stream HUD, Nightmare badge, 3D Intercom VU LEDs & BOLO sticky note
+  'autopsy_report', // Wave 8: Post-shift Black Box Autopsy report, letter grade & shareable shift code
   'jumpscare',
   'cover',
 ];

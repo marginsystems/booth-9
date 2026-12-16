@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { BoothAudioEngine } from './audio/audio-engine.ts';
+import { BoothAudioEngine, computeStereoPan } from './audio/audio-engine.ts';
 import { createBoothInputController, STATION_ANGLES } from './game/input-controller.ts';
 import {
   computeShiftScore,
@@ -24,10 +24,20 @@ import {
 } from './render/vehicle-controller.ts';
 import { createWetHighwaySystem } from './render/wet-highway.ts';
 import { SHIFT_ENCOUNTERS } from './sim/encounters.ts';
-import { generateShiftDeck } from './sim/shift-deck.ts';
+import { SHIFT_CONFIG } from './sim/shift-config.ts';
+import { generateShiftDeck, resolveShiftSeed } from './sim/shift-deck.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
 import type { BoothManifest } from './sim/types.ts';
-import { BoothHud } from './ui/hud.ts';
+import { BoothHud, type StartShiftRequest } from './ui/hud.ts';
+
+const EXTERIOR_SFX = new Set([
+  'car_approach_wet',
+  'car_depart_wet',
+  'thunder_coastal',
+  'glass_scratch',
+  'wet_footsteps_prowl',
+  'door_pound_steel',
+]);
 
 declare global {
   interface Window {
@@ -79,14 +89,24 @@ async function boot(): Promise<void> {
 
   let activeStationAction: ((a: InteractAction) => void) | null = null;
   let activeBreakerHold: ((holding: boolean) => void) | null = null;
+  let frostLevel = 0;
+
+  const launchShift = (req: StartShiftRequest) => {
+    void audio.unlock();
+    resetOwaReporter();
+    frostLevel = 0;
+    const { seed, shiftCode } = resolveShiftSeed(req.seedCode);
+    const guided = req.guidedTutorial && !req.nightmare && !req.endless;
+    const deck = generateShiftDeck({ guidedTutorial: guided, endless: req.endless, seed });
+    sim.startShift(req.endless, guided, deck, {
+      nightmare: req.nightmare,
+      seed,
+      shiftCode,
+    });
+  };
 
   const hud = new BoothHud({
-    onStart: (endless, guidedTutorial) => {
-      void audio.unlock();
-      resetOwaReporter();
-      const deck = generateShiftDeck({ guidedTutorial, endless });
-      sim.startShift(endless, guidedTutorial, deck);
-    },
+    onStart: launchShift,
     onStation: (st) => {
       sim.setStation(st);
     },
@@ -101,6 +121,10 @@ async function boot(): Promise<void> {
     onToggleMute: () => {
       audio.setMuted(!audio.muted);
       return audio.muted;
+    },
+    onGetAudioVolumes: () => audio.getVolumes(),
+    onSetAudioVolume: (bus, value) => {
+      audio.setBusVolume(bus, value);
     },
     onSkipTutorial: () => {
       sim.skipTutorial();
@@ -193,6 +217,14 @@ async function boot(): Promise<void> {
     audio,
     hud,
     interactMeshes: hardware.interactables.map((t) => t.mesh),
+    onRetryShift: () => {
+      launchShift({
+        endless: sim.endless,
+        guidedTutorial: false,
+        nightmare: sim.nightmare,
+        seedCode: sim.shiftCode,
+      });
+    },
   });
   activeStationAction = input.executeAction;
   activeBreakerHold = input.setPointerBreakerHold;
@@ -224,9 +256,7 @@ async function boot(): Promise<void> {
   window.__BOOTH9__ = {
     sim,
     startShift: (endless = false, guidedTutorial = true) => {
-      void audio.unlock();
-      const deck = generateShiftDeck({ guidedTutorial, endless });
-      sim.startShift(endless, guidedTutorial, deck);
+      launchShift({ endless, guidedTutorial, nightmare: false });
     },
     stageShot,
     bounceStats: bounceStats
@@ -252,7 +282,16 @@ async function boot(): Promise<void> {
       const ang = STATION_ANGLES[st];
       camera.position.set(eyeX, eyeY, st === 'rear' ? -0.18 : eyeZ);
       camera.rotation.set(ang.pitch, ang.yaw, 0);
-      post.render({ time: 0.1, dread: 0.2, scare: 0, lightning: 0, blackout: st === 'rear' ? 1.0 : 0.0, exposure: 1.18 });
+      post.render({
+        time: 0.1,
+        dread: 0.2,
+        scare: st === 'rear' ? 0.5 : 0,
+        lightning: 0.2,
+        blackout: st === 'rear' ? 1.0 : 0.0,
+        strobe: st === 'rear' ? 0.2 : 0.0,
+        signalLoss: st === 'rear' ? 0.2 : 0.0,
+        exposure: 1.18,
+      });
     }
     camera.position.set(eyeX, eyeY, eyeZ);
     camera.rotation.set(curPitch, curYaw, 0);
@@ -285,12 +324,16 @@ async function boot(): Promise<void> {
     for (const ev of sim.drainEvents()) {
       if (ev.type === 'sfx' && ev.id) {
         const vol = ev.id === 'breach_jumpscare' ? 0.98 : ev.id === 'shutter_slam' ? 0.92 : 0.72;
-        audio.playSfx(ev.id, vol);
+        const pan = ev.spatial ? computeStereoPan(ev.spatial, sim.station) : 0;
+        const exterior = EXTERIOR_SFX.has(ev.id);
+        audio.playSfx(ev.id, vol, 1.0, { pan, exterior });
       } else if (ev.type === 'dispatch_voice' && ev.id) {
-        audio.playVoice(ev.id, 'dispatch', false);
+        const pan = computeStereoPan('left', sim.station) * 0.42;
+        audio.playVoice(ev.id, 'dispatch', false, 1.0, pan);
         dispatchVoiceActiveTimer = 7.5;
       } else if (ev.type === 'driver_voice' && ev.id) {
-        audio.playVoice(ev.id, 'intercom', !!ev.distorted, sim.currentEncounter?.voiceRate ?? 1.0);
+        const pan = computeStereoPan('front', sim.station) * 0.48;
+        audio.playVoice(ev.id, 'intercom', !!ev.distorted, sim.currentEncounter?.voiceRate ?? 1.0, pan);
       } else if (ev.type === 'horror_sting') {
         audio.playSfx('horror_reveal_sting', 0.88);
       } else if (ev.type === 'toast' && ev.text) {
@@ -391,6 +434,9 @@ async function boot(): Promise<void> {
       breakerTripped: sim.breakerTripped,
     });
 
+    // Smooth cold frost creep across booth glass while booth heater is dead during power blackouts
+    const targetFrost = sim.breakerTripped ? 1.0 : 0.0;
+    frostLevel += (targetFrost - frostLevel) * Math.min(1, dt * (sim.breakerTripped ? 0.45 : 1.55));
     for (const gm of boothRefs.rainGlassMats) {
       gm.uniforms.uTime.value = sim.elapsed;
       gm.uniforms.uHeadlightGlow.value = vehState.headlightFactor;
@@ -398,6 +444,7 @@ async function boot(): Promise<void> {
       gm.uniforms.uLightning.value = sim.lightning;
       gm.uniforms.uEmergencyRed.value = vehState.emergencyRed;
       gm.uniforms.uEmergencyBlue.value = vehState.emergencyBlue;
+      gm.uniforms.uFrost.value = frostLevel;
     }
 
     if (boothRefs.fluorTubeMat) {
@@ -410,6 +457,13 @@ async function boot(): Promise<void> {
     for (const m of boothRefs.interiorLightmappedMats) {
       m.lightMapIntensity = lmScaleTarget;
     }
+
+    const liveVoiceLevel = audio.getVoiceLevel();
+    const fallbackVoiceLevel =
+      sim.subtitleTimer > 0 && sim.mode === 'playing'
+        ? 0.24 + 0.54 * Math.abs(Math.sin(sim.elapsed * 14.3) * Math.cos(sim.elapsed * 6.7))
+        : 0;
+    const boloRules = sim.structuredRules.filter((r) => r.isBolo);
 
     hardware.update({
       time: sim.elapsed,
@@ -427,7 +481,9 @@ async function boot(): Promise<void> {
       breakerTripped: sim.breakerTripped,
       breakerResetProgress: sim.breakerResetProgress,
       breachActive: sim.breachPhase !== 'none' && sim.breachPhase !== 'retreating',
-      boloCount: Math.max(0, sim.structuredRules.filter((r) => r.isBolo).length),
+      boloCount: boloRules.length,
+      boloNotes: boloRules.map((r) => r.title),
+      voiceLevel: liveVoiceLevel > 0.01 ? liveVoiceLevel : fallbackVoiceLevel,
       fluorFlicker: sim.fluorFlicker,
       dispatchActive: dispatchVoiceActiveTimer > 0,
       hoveredAction,
@@ -458,6 +514,7 @@ async function boot(): Promise<void> {
       const score = computeShiftScore({
         ...sim.stats,
         survived: sim.mode === 'victory',
+        nightmare: sim.nightmare,
       });
       reportShiftScore(score);
       if (sim.endless && sim.stats.vehiclesProcessed > 0) {
@@ -466,12 +523,27 @@ async function boot(): Promise<void> {
     }
     hud.sync(sim, dt);
 
+    let scareStrobe = 0;
+    let signalLoss = 0;
+    if (sim.mode === 'jumpscare') {
+      const elapsedScare = Math.max(0, SHIFT_CONFIG.jumpscareDurationSec - sim.jumpscareTimer);
+      if (elapsedScare < SHIFT_CONFIG.jumpscareStrobeSec) {
+        const decay = 1 - elapsedScare / SHIFT_CONFIG.jumpscareStrobeSec;
+        scareStrobe = decay * (Math.sin(elapsedScare * 95) > -0.2 ? 1.0 : 0.25);
+      }
+      if (sim.jumpscareTimer < SHIFT_CONFIG.jumpscareSignalLossSec) {
+        signalLoss = Math.max(0, Math.min(1, 1 - sim.jumpscareTimer / SHIFT_CONFIG.jumpscareSignalLossSec));
+      }
+    }
+
     post.render({
       time: sim.elapsed,
       dread: sim.dread,
       scare: sim.scareIntensity,
       lightning: sim.lightning,
       blackout: sim.breakerTripped ? 1.0 : 0.0,
+      strobe: scareStrobe,
+      signalLoss,
       exposure: 1.18,
     });
   }

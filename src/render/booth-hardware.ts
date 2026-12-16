@@ -59,6 +59,8 @@ interface BoothHardwareSystem {
     breakerResetProgress: number;
     breachActive: boolean;
     boloCount: number;
+    boloNotes?: string[];
+    voiceLevel?: number;
     fluorFlicker: number;
     dispatchActive: boolean;
     hoveredAction: InteractAction | null;
@@ -191,6 +193,108 @@ export function createBoothHardware(
   const heatBarMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.008, 0.012), heatBarMat);
   heatBarMesh.position.set(-0.24, 0.032, -0.094);
   consoleGroup.add(heatBarMesh);
+
+  // Live 6-segment 3D Intercom Audio VU LED Bar above center Intercom button (0 Three.js lights!)
+  const vuSegments: Array<{ mat: THREE.MeshBasicMaterial; threshold: number; color: [number, number, number] }> = [];
+  const vuGeo = new THREE.BoxGeometry(0.022, 0.008, 0.012);
+  for (let i = 0; i < 6; i++) {
+    const color: [number, number, number] =
+      i < 3 ? [0.22, 2.2, 1.05] : i < 5 ? [2.6, 1.55, 0.2] : [3.1, 0.25, 0.16];
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.06, 0.09, 0.08) });
+    const seg = new THREE.Mesh(vuGeo, mat);
+    seg.position.set(-0.0675 + i * 0.027, 0.032, -0.094);
+    consoleGroup.add(seg);
+    vuSegments.push({ mat, threshold: 0.06 + i * 0.15, color });
+  }
+
+  // Diegetic 3D BOLO Sticky Note taped onto the upper-left booth window frame!
+  const stickyCanvas = document.createElement('canvas');
+  stickyCanvas.width = 256;
+  stickyCanvas.height = 256;
+  const stickyCtx = getCanvas2d(stickyCanvas);
+  const stickyTex = new THREE.CanvasTexture(stickyCanvas);
+  stickyTex.colorSpace = THREE.SRGBColorSpace;
+  let lastStickyKey = '';
+  const redrawStickyNote = (notes: string[]) => {
+    const key = notes.join('|');
+    if (key === lastStickyKey) return;
+    lastStickyKey = key;
+    const ctx = stickyCtx;
+    ctx.fillStyle = '#e7cf6e';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, 0, 256, 26);
+    ctx.fillStyle = '#1d1c16';
+    ctx.font = '900 20px monospace';
+    ctx.fillText('BOOTH 9 BOLO', 18, 52);
+    ctx.fillRect(18, 60, 220, 3);
+    ctx.font = '700 16px monospace';
+    ctx.fillText('MILE 52+ CLOSED', 18, 86);
+    ctx.fillText('HARBOR COVE ONLY', 18, 108);
+    if (notes.length === 0) {
+      ctx.fillStyle = '#474332';
+      ctx.font = '700 15px monospace';
+      ctx.fillText('NO ACTIVE BOLOS', 18, 152);
+      ctx.fillText('[C] FULL MANUAL', 18, 228);
+    } else {
+      ctx.fillStyle = '#9e1110';
+      ctx.font = '900 16px monospace';
+      notes.slice(0, 2).forEach((line, idx) => {
+        const y = 144 + idx * 46;
+        const compact = line
+          .replace(/^BOLO:\s*/i, '')
+          .replace(/ABANDONED WHITE VAN/i, 'WHITE VAN 4KX-809')
+          .replace(/NO POLICE UNITS.*/i, 'NO CHP ON ROUTE 1')
+          .toUpperCase();
+        const words = compact.split(/\s+/);
+        let l1 = '';
+        let l2 = '';
+        for (const w of words) {
+          if ((l1 ? `${l1} ${w}` : w).length <= 18) {
+            l1 = l1 ? `${l1} ${w}` : w;
+          } else if ((l2 ? `${l2} ${w}` : w).length <= 18) {
+            l2 = l2 ? `${l2} ${w}` : w;
+          }
+        }
+        ctx.fillText(`! ${l1}`, 14, y);
+        if (l2) ctx.fillText(`  ${l2}`, 14, y + 18);
+        ctx.fillRect(14, y + (l2 ? 23 : 7), 224, 2);
+      });
+      ctx.fillStyle = '#2d281e';
+      ctx.font = '700 14px monospace';
+      ctx.fillText('CLICK / [C] DETAILS', 18, 240);
+    }
+    stickyTex.needsUpdate = true;
+  };
+  redrawStickyNote([]);
+
+  const stickyGroup = new THREE.Group();
+  stickyGroup.position.set(-0.78, 1.66, -0.84);
+  stickyGroup.rotation.set(0.02, 0.34, -0.04);
+  const stickyMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.21, 0.21),
+    new THREE.MeshStandardMaterial({
+      map: stickyTex,
+      roughness: 0.88,
+      metalness: 0.02,
+      emissive: new THREE.Color(0x282008),
+      emissiveIntensity: 0.18,
+    }),
+  );
+  const tapeMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.085, 0.028),
+    new THREE.MeshStandardMaterial({
+      color: 0xd8dfd4,
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.4,
+    }),
+  );
+  tapeMesh.position.set(0, 0.102, 0.002);
+  tapeMesh.rotation.z = 0.08;
+  stickyGroup.add(stickyMesh, tapeMesh);
+  group.add(stickyGroup);
+  register(stickyMesh, 'clipboard', 'READ SHIFT RULES & BOLO LOG', 'C');
 
   // Dispatch Radio Glowing TX LED perched beside Prop_DispatchRadio
   const radioLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 0.04, 0.03) });
@@ -363,11 +467,14 @@ export function createBoothHardware(
       breakerResetProgress,
       breachActive,
       boloCount,
+      boloNotes,
+      voiceLevel = 0,
       fluorFlicker,
       dispatchActive,
       hoveredAction,
     }) {
       redrawClipPaper(boloCount);
+      redrawStickyNote(boloNotes ?? []);
 
       // Subtle interactive interior accents (Cycles lightmap + bounce-light carry primary booth GI)
       void fluorFlicker;
@@ -434,6 +541,16 @@ export function createBoothHardware(
       // Dispatch radio blinking TX LED
       const radioBlink = dispatchActive && Math.sin(time * 14) > 0;
       radioLedMat.color.setRGB(radioBlink ? 3.2 : 0.25, radioBlink ? 0.28 : 0.04, 0.04);
+
+      // 6-segment 3D Intercom Audio VU LED Bar synced to live voice RMS amplitude
+      const activeLevel = breakerTripped ? 0 : Math.max(0, Math.min(1, voiceLevel));
+      for (const seg of vuSegments) {
+        if (activeLevel >= seg.threshold) {
+          seg.mat.color.setRGB(seg.color[0], seg.color[1], seg.color[2]);
+        } else {
+          seg.mat.color.setRGB(0.05, 0.08, 0.07);
+        }
+      }
 
       // Transit Pass slides smoothly into tray
       passCardMesh.visible = passInTray;

@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import type { BoothAudioEngine } from '../audio/audio-engine.ts';
 import type { InteractAction } from '../render/booth-hardware.ts';
-import { generateShiftDeck } from '../sim/shift-deck.ts';
 import type { ShiftSim } from '../sim/shift-sim.ts';
 import type { CameraStation } from '../sim/types.ts';
 import type { BoothHud } from '../ui/hud.ts';
-import { resetOwaReporter } from './owa-bridge.ts';
 
 export const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number }> = {
   center: { yaw: 0.0, pitch: -0.15 },
@@ -28,8 +26,9 @@ export function createBoothInputController(params: {
   audio: BoothAudioEngine;
   hud: BoothHud;
   interactMeshes: THREE.Object3D[];
+  onRetryShift: () => void;
 }): BoothInputController {
-  const { canvas, sim, audio, hud, interactMeshes } = params;
+  const { canvas, sim, audio, hud, interactMeshes, onRetryShift } = params;
 
   const raycaster = new THREE.Raycaster();
   const pointerVec = new THREE.Vector2();
@@ -126,6 +125,15 @@ export function createBoothInputController(params: {
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    // Ignore global hotkeys while typing in the Title screen Shift Code input or any editable field
+    const target = e.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      return;
+    }
     if (e.code === 'KeyM') {
       audio.setMuted(!audio.muted);
       const b = document.getElementById('btn-mute');
@@ -133,10 +141,7 @@ export function createBoothInputController(params: {
       return;
     }
     if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
-      void audio.unlock();
-      resetOwaReporter();
-      const deck = generateShiftDeck({ guidedTutorial: false, endless: sim.endless });
-      sim.startShift(sim.endless, false, deck);
+      onRetryShift();
       return;
     }
     if (sim.mode !== 'playing') return;
@@ -198,6 +203,11 @@ export function createBoothInputController(params: {
       case 'KeyL':
         sim.toggleRearDeadbolt();
         break;
+      case 'KeyV': {
+        const streamOn = hud.toggleStreamHud();
+        hud.showToast(streamOn ? 'STREAM HUD ON - PRESS [V] FOR FULL DOCK' : 'FULL HUD RESTORED');
+        break;
+      }
       case 'KeyB':
         bKeyHeld = true;
         sim.setBreakerResetHolding(true);
@@ -206,6 +216,7 @@ export function createBoothInputController(params: {
         sim.togglePassInspect(false);
         sim.toggleClipboard(false);
         sim.toggleHelp(false);
+        hud.closeAudioMixer();
         break;
     }
   });

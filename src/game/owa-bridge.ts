@@ -16,6 +16,7 @@ export function computeShiftScore(stats: {
   anomaliesMissed: number;
   civiliansDenied: number;
   survived: boolean;
+  nightmare?: boolean;
 }): number {
   const raw =
     stats.correctApprovals * 150 +
@@ -24,7 +25,8 @@ export function computeShiftScore(stats: {
     (stats.survived ? 1000 : 0) -
     stats.anomaliesMissed * 300 -
     stats.civiliansDenied * 100;
-  return Math.max(0, raw);
+  const clamped = Math.max(0, raw);
+  return stats.nightmare ? Math.round(clamped * 1.5) : clamped;
 }
 
 export function reportShiftScore(score: number): void {

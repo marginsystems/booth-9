@@ -40,6 +40,58 @@ const VEHICLE_LABELS: Record<EncounterSpec['vehicle'], string> = {
 };
 
 const RESERVED_BOLO_PREFIXES = new Set(['4KX', 'COP', 'EMS']);
+const SHIFT_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const SHIFT_CODE_MASK = 0xfffff; // 20-bit seed -> exact 4-char Base32 code (1,048,576 shifts)
+
+/**
+ * Formats a numeric shift seed into a short, stream-readable share code (e.g. `B9-47A9`).
+ */
+export function formatShiftCode(seed: number): string {
+  const n = (seed >>> 0) & SHIFT_CODE_MASK;
+  const c0 = SHIFT_CODE_ALPHABET[(n >>> 15) & 31];
+  const c1 = SHIFT_CODE_ALPHABET[(n >>> 10) & 31];
+  const c2 = SHIFT_CODE_ALPHABET[(n >>> 5) & 31];
+  const c3 = SHIFT_CODE_ALPHABET[n & 31];
+  return `B9-${c0}${c1}${c2}${c3}`;
+}
+
+/**
+ * Parses a user-entered shift code (`B9-XXXX`, `SHIFT-XXXX`, or any custom phrase) into a
+ * deterministic 20-bit seed that round-trips cleanly through `formatShiftCode()`.
+ */
+export function parseShiftCode(raw: string): number | null {
+  const cleaned = raw.trim().toUpperCase();
+  if (!cleaned) return null;
+
+  const exactMatch = /^(?:B9-|SHIFT-)?([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4})$/.exec(cleaned);
+  if (exactMatch) {
+    const chars = exactMatch[1];
+    let val = 0;
+    for (let i = 0; i < 4; i++) {
+      const idx = SHIFT_CODE_ALPHABET.indexOf(chars[i]);
+      if (idx < 0) return null;
+      val = (val << 5) | idx;
+    }
+    return val & SHIFT_CODE_MASK;
+  }
+
+  // Deterministic FNV-1a 32-bit hash folded into 20-bit space for arbitrary stream phrases
+  let h = 2166136261;
+  for (let i = 0; i < cleaned.length; i++) {
+    h ^= cleaned.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return ((h ^ (h >>> 12)) >>> 0) & SHIFT_CODE_MASK;
+}
+
+/**
+ * Resolves an optional shift code string into a deterministic seed and canonical `B9-XXXX` code.
+ */
+export function resolveShiftSeed(rawCode?: string): { seed: number; shiftCode: string } {
+  const parsed = rawCode ? parseShiftCode(rawCode) : null;
+  const seed = parsed !== null ? parsed : Math.floor(Math.random() * (SHIFT_CODE_MASK + 1)) & SHIFT_CODE_MASK;
+  return { seed, shiftCode: formatShiftCode(seed) };
+}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

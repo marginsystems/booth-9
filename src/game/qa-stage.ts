@@ -24,7 +24,10 @@ export function createStageShot(
   return (preset: string) => {
     cam.setOverride(false);
     hud.setHudVisibleForCover(true);
+    hud.toggleStreamHud(false);
+    hud.closeAudioMixer();
     hud.clearToast();
+    sim.nightmare = false;
     sim.subtitleText = '';
     sim.subtitleTimer = 0;
     sim.passInspected = false;
@@ -349,6 +352,74 @@ export function createStageShot(
       sim.floodlightOn = false;
       sim.dread = 0.38;
       cam.setAngles(-0.22, -0.09);
+      return;
+    }
+
+    if (preset === 'stream_hud') {
+      loadCar(2);
+      sim.nightmare = true;
+      sim.station = 'center';
+      sim.crtChannel = 'thermal';
+      sim.floodlightOn = true;
+      sim.setSubtitle('MAYA LIN: "No! I am alone! Please just open the gate!"', 10);
+      const bolo1 = SHIFT_ENCOUNTERS[4].preDispatch?.boloEntry;
+      const bolo2 = SHIFT_ENCOUNTERS[5].preDispatch?.boloEntry;
+      if (bolo1 && !sim.structuredRules.some((r) => r.id === bolo1.id)) sim.structuredRules.push(bolo1);
+      if (bolo2 && !sim.structuredRules.some((r) => r.id === bolo2.id)) sim.structuredRules.push(bolo2);
+      hud.toggleStreamHud(true);
+      cam.setAngles(0.06, -0.10);
+      return;
+    }
+
+    if (preset === 'autopsy_report') {
+      sim.mode = 'victory';
+      sim.nightmare = true;
+      sim.shiftCode = 'B9-47A9';
+      sim.stats = {
+        vehiclesProcessed: 9,
+        correctApprovals: 4,
+        correctDenials: 4,
+        anomaliesMissed: 1,
+        civiliansDenied: 0,
+        breachesSurvived: 3,
+        anomaliesSpottedThermal: 3,
+        anomaliesSpottedFlood: 2,
+      };
+      sim.decisionLog = [
+        {
+          index: 1,
+          hourLabel: '12:14 AM',
+          driverName: 'Clara Reyes',
+          vehicle: 'wagon',
+          actualPlate: '7TR-418',
+          isAnomaly: false,
+          decision: 'approved',
+          correct: true,
+          summary: 'Passed all 5 rules',
+        },
+        {
+          index: 2,
+          hourLabel: '01:15 AM',
+          driverName: 'Maya Lin',
+          vehicle: 'sedan',
+          actualPlate: '5MB-902',
+          isAnomaly: true,
+          decision: 'denied',
+          correct: true,
+          summary: 'RULE 3: 3 scorching backseat stowaways on FLIR',
+        },
+        {
+          index: 3,
+          hourLabel: '02:24 AM',
+          driverName: 'Officer Miller',
+          vehicle: 'police',
+          actualPlate: 'COP-409',
+          isAnomaly: true,
+          decision: 'approved',
+          correct: false,
+          summary: 'Zero body heat on FLIR and CHP confirmed no patrols on Route 1',
+        },
+      ];
       return;
     }
 

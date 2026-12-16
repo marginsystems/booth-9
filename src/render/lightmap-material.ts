@@ -19,6 +19,7 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
       uLightning: { value: 0 },
       uEmergencyRed: { value: 0 },
       uEmergencyBlue: { value: 0 },
+      uFrost: { value: 0 },
       uFrosted: { value: frostedWire ? 1.0 : 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -40,6 +41,7 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
       uniform float uLightning;
       uniform float uEmergencyRed;
       uniform float uEmergencyBlue;
+      uniform float uFrost;
       uniform float uFrosted;
       varying vec2 vUv;
       varying vec3 vWorldPos;
@@ -120,10 +122,22 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
           return;
         }
 
+        // Cold condensation & frost creeping inward from mullions when booth heater dies during blackout
+        float frostMask = 0.0;
+        if (uFrost > 0.01) {
+          float frostNoise =
+            hash21(floor(vUv * 36.0)) * 0.55 +
+            hash21(floor(vUv * 82.0 + vec2(3.1, 7.4))) * 0.45;
+          float rimDist = max(edge.x, edge.y);
+          float creep = smoothstep(0.96 - uFrost * 0.54, 1.02, rimDist + (frostNoise - 0.5) * 0.16);
+          frostMask = clamp(creep * uFrost, 0.0, 0.85);
+          col = mix(col, vec3(0.42, 0.58, 0.72) * (0.28 + uLightning * 0.55 + uHeadlightGlow * 0.35), frostMask * 0.72);
+        }
+
         float alpha = clamp(
-          0.010 + fresnel * 0.10 + borderFog * 0.10 + dropMask * (0.07 + glint * 0.16),
+          0.010 + fresnel * 0.10 + borderFog * 0.10 + dropMask * (0.07 + glint * 0.16) + frostMask * 0.28,
           0.008,
-          0.22
+          0.44
         );
         gl_FragColor = vec4(col, alpha);
       }

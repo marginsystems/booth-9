@@ -1,7 +1,11 @@
+import type { CameraStation, SpatialOrigin } from '../sim/types.ts';
+
 /**
- * BOOTH 9 - ElevenLabs Horror Soundscape & Intercom/Radio DSP Audio Engine.
- * Loads real ElevenLabs SFX & spoken voice MP3s from ./audio/ and routes intercom/radio
- * speech through a live WebAudio bandpass + soft-saturation + faint static carrier chain.
+ * BOOTH 9 - ElevenLabs Horror Soundscape & Directional Stereo Intercom/Radio DSP Audio Engine.
+ * Loads real ElevenLabs SFX & spoken voice MP3s from ./audio/, routes speech through
+ * VHF/intercom bandpass + waveshaper DSP with live AnalyserNode VU metering, applies
+ * directional stereo panning relative to the player's facing station, muffles exterior
+ * storm audio behind the 3-sided steel shutter, and ducks ambience while voices speak.
  */
 const SFX_FILES = [
   'rain_booth_loop',
@@ -41,9 +45,80 @@ const VOICE_FILES = [
   'c9_greet', 'c9_ask',
 ] as const;
 
+export type AudioBusName = 'voice' | 'sfx' | 'ambience';
+
+export interface AudioMixerVolumes {
+  voice: number;
+  sfx: number;
+  ambience: number;
+}
+
+const AUDIO_STORAGE_KEY = 'booth9.audio';
+
+const STATION_YAWS: Record<CameraStation, number> = {
+  center: 0.0,
+  left: 0.62,
+  right: -0.60,
+  rear: Math.PI,
+};
+
+const SOURCE_VECTORS: Record<SpatialOrigin, readonly [number, number]> = {
+  center: [0, 0],
+  front: [0, -1],
+  rear: [0, 1],
+  left: [-1, 0],
+  right: [1, 0],
+};
+
+/**
+ * Computes headphone stereo pan (`-0.85..+0.85`) for a world sound source relative to the
+ * player's current facing booth station (`center` looks along -Z, `+X` is right).
+ */
+export function computeStereoPan(source: SpatialOrigin, station: CameraStation): number {
+  if (source === 'center') return 0;
+  const [sx, sz] = SOURCE_VECTORS[source];
+  const yaw = STATION_YAWS[station];
+  // Three.js camera right vector for Y-rotation `yaw` is (+cos(yaw), -sin(yaw))
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+  const dot = sx * rightX + sz * rightZ;
+  return Math.max(-0.85, Math.min(0.85, Number((dot * 0.85).toFixed(3))));
+}
+
+function clampUnit(v: number): number {
+  if (!Number.isFinite(v)) return 1;
+  return Math.max(0, Math.min(1, v));
+}
+
+function loadStoredVolumes(): AudioMixerVolumes {
+  const defaults: AudioMixerVolumes = { voice: 1.0, sfx: 0.85, ambience: 0.78 };
+  if (typeof localStorage === 'undefined') return defaults;
+  try {
+    const raw = localStorage.getItem(AUDIO_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AudioMixerVolumes>;
+    return {
+      voice: parsed.voice !== undefined ? clampUnit(parsed.voice) : defaults.voice,
+      sfx: parsed.sfx !== undefined ? clampUnit(parsed.sfx) : defaults.sfx,
+      ambience: parsed.ambience !== undefined ? clampUnit(parsed.ambience) : defaults.ambience,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export class BoothAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private voiceBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
+  private ambienceDuckGain: GainNode | null = null;
+  private rainMuffleFilter: BiquadFilterNode | null = null;
+  private exteriorSfxMuffle: BiquadFilterNode | null = null;
+  private voiceAnalyser: AnalyserNode | null = null;
+  private readonly voiceSamples = new Uint8Array(128);
+
   private buffers = new Map<string, AudioBuffer>();
   private loadingPromise: Promise<void> | null = null;
 
@@ -53,6 +128,7 @@ export class BoothAudioEngine {
   private loopsStarted = false;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
 
+  private volumes: AudioMixerVolumes = loadStoredVolumes();
   muted = false;
   loadedCount = 0;
 
@@ -62,15 +138,72 @@ export class BoothAudioEngine {
     return this.loadingPromise;
   }
 
+  getVolumes(): AudioMixerVolumes {
+    return { ...this.volumes };
+  }
+
+  setBusVolume(bus: AudioBusName, value: number): void {
+    const clamped = clampUnit(value);
+    this.volumes[bus] = clamped;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      const target =
+        bus === 'voice' ? this.voiceBus : bus === 'sfx' ? this.sfxBus : this.ambienceBus;
+      target?.gain.setTargetAtTime(clamped, now, 0.03);
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(this.volumes));
+      } catch {
+        // Ignore quota/private-mode storage errors
+      }
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 0.92;
       this.masterGain.connect(this.ctx.destination);
+
+      this.voiceBus = this.ctx.createGain();
+      this.voiceBus.gain.value = this.volumes.voice;
+      this.voiceAnalyser = this.ctx.createAnalyser();
+      this.voiceAnalyser.fftSize = 256;
+      this.voiceAnalyser.smoothingTimeConstant = 0.72;
+      this.voiceBus.connect(this.voiceAnalyser);
+      this.voiceAnalyser.connect(this.masterGain);
+
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = this.volumes.sfx;
+      this.sfxBus.connect(this.masterGain);
+
+      this.exteriorSfxMuffle = this.ctx.createBiquadFilter();
+      this.exteriorSfxMuffle.type = 'lowpass';
+      this.exteriorSfxMuffle.frequency.value = 18000;
+      this.exteriorSfxMuffle.Q.value = 0.7;
+      this.exteriorSfxMuffle.connect(this.sfxBus);
+
+      this.ambienceBus = this.ctx.createGain();
+      this.ambienceBus.gain.value = this.volumes.ambience;
+      this.ambienceBus.connect(this.masterGain);
+
+      this.ambienceDuckGain = this.ctx.createGain();
+      this.ambienceDuckGain.gain.value = 1.0;
+      this.ambienceDuckGain.connect(this.ambienceBus);
+
+      this.rainMuffleFilter = this.ctx.createBiquadFilter();
+      this.rainMuffleFilter.type = 'lowpass';
+      this.rainMuffleFilter.frequency.value = 18000;
+      this.rainMuffleFilter.Q.value = 0.7;
+      this.rainMuffleFilter.connect(this.ambienceDuckGain);
     }
     return this.ctx;
   }
@@ -118,26 +251,34 @@ export class BoothAudioEngine {
   }
 
   private startAmbientLoops(): void {
-    if (this.loopsStarted || !this.ctx || !this.masterGain) return;
+    if (
+      this.loopsStarted ||
+      !this.ctx ||
+      !this.rainMuffleFilter ||
+      !this.ambienceDuckGain ||
+      !this.sfxBus
+    ) {
+      return;
+    }
     this.loopsStarted = true;
 
-    const makeLoop = (key: string, initVol: number): GainNode | null => {
+    const makeLoop = (key: string, initVol: number, dest: AudioNode): GainNode | null => {
       const buf = this.buffers.get(key);
-      if (!buf || !this.ctx || !this.masterGain) return null;
+      if (!buf || !this.ctx) return null;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
       const gain = this.ctx.createGain();
       gain.gain.value = initVol;
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(dest);
       src.start();
       return gain;
     };
 
-    this.rainGain = makeLoop('sfx:rain_booth_loop', 0.34);
-    this.fluorGain = makeLoop('sfx:fluor_buzz_loop', 0.14);
-    this.heartGain = makeLoop('sfx:heartbeat_dread', 0.0);
+    this.rainGain = makeLoop('sfx:rain_booth_loop', 0.34, this.rainMuffleFilter);
+    this.fluorGain = makeLoop('sfx:fluor_buzz_loop', 0.14, this.ambienceDuckGain);
+    this.heartGain = makeLoop('sfx:heartbeat_dread', 0.0, this.sfxBus);
   }
 
   updateAtmosphere(params: {
@@ -148,10 +289,25 @@ export class BoothAudioEngine {
   }): void {
     if (!this.ctx || !this.loopsStarted) return;
     const now = this.ctx.currentTime;
+    const shut = Math.max(0, Math.min(1, params.shutterPos));
+
     if (this.rainGain) {
-      // Muffling rain slightly when the heavy steel shutter drops adds huge tactile presence!
-      const targetRain = 0.36 - params.shutterPos * 0.14;
+      const targetRain = 0.36 - shut * 0.15;
       this.rainGain.gain.setTargetAtTime(targetRain, now, 0.12);
+    }
+    if (this.rainMuffleFilter) {
+      // Slamming the 3-sided steel blast shutter audibly muffles rain/storm outside!
+      const targetHz = 18000 * Math.pow(620 / 18000, shut);
+      this.rainMuffleFilter.frequency.setTargetAtTime(targetHz, now, 0.08);
+    }
+    if (this.exteriorSfxMuffle) {
+      const extHz = 18000 * Math.pow(980 / 18000, shut);
+      this.exteriorSfxMuffle.frequency.setTargetAtTime(extHz, now, 0.08);
+    }
+    if (this.ambienceDuckGain) {
+      // Automatically duck rain & hum while ElevenLabs voices speak so stream audio stays crisp
+      const targetDuck = this.activeVoiceSource ? 0.62 : 1.0;
+      this.ambienceDuckGain.gain.setTargetAtTime(targetDuck, now, 0.14);
     }
     if (this.fluorGain) {
       const targetFluor = params.breakerTripped ? 0.0 : 0.12 + (1 - params.fluorFlicker) * 0.16;
@@ -163,8 +319,29 @@ export class BoothAudioEngine {
     }
   }
 
-  playSfx(id: string, volume = 0.75, rate = 1.0): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+  /**
+   * Returns normalized live voice amplitude (`0..1`) from the voice AnalyserNode for the 3D
+   * booth intercom VU LED bar (zero per-frame heap allocations).
+   */
+  getVoiceLevel(): number {
+    if (!this.voiceAnalyser || !this.activeVoiceSource || this.muted) return 0;
+    this.voiceAnalyser.getByteTimeDomainData(this.voiceSamples);
+    let sumSq = 0;
+    for (let i = 0; i < this.voiceSamples.length; i++) {
+      const sample = (this.voiceSamples[i] - 128) / 128;
+      sumSq += sample * sample;
+    }
+    const rms = Math.sqrt(sumSq / this.voiceSamples.length);
+    return Math.min(1, rms * 4.4);
+  }
+
+  playSfx(
+    id: string,
+    volume = 0.75,
+    rate = 1.0,
+    options?: { pan?: number; exterior?: boolean },
+  ): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
     const buf = this.buffers.get(`sfx:${id}`);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -173,7 +350,18 @@ export class BoothAudioEngine {
     const g = this.ctx.createGain();
     g.gain.value = volume;
     src.connect(g);
-    g.connect(this.masterGain);
+
+    const dest: AudioNode =
+      options?.exterior && this.exteriorSfxMuffle ? this.exteriorSfxMuffle : this.sfxBus;
+    const pan = options?.pan ?? 0;
+    if (Math.abs(pan) > 0.01 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+      g.connect(panner);
+      panner.connect(dest);
+    } else {
+      g.connect(dest);
+    }
     src.start();
   }
 
@@ -197,12 +385,17 @@ export class BoothAudioEngine {
    * Plays an ElevenLabs spoken line routed through authentic VHF dispatch radio or
    * weather-beaten tollbooth speaker intercom DSP (bandpass + soft clip + optional mimic pitch creep!).
    */
-  playVoice(id: string, mode: 'dispatch' | 'intercom', distorted = false, rate = 1.0): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+  playVoice(
+    id: string,
+    mode: 'dispatch' | 'intercom',
+    distorted = false,
+    rate = 1.0,
+    pan = 0,
+  ): void {
+    if (!this.ctx || !this.voiceBus || this.muted) return;
     const buf = this.buffers.get(`voice:${id}`);
     if (!buf) return;
 
-    // Stop any previous overlapping voice cleanly
     if (this.activeVoiceSource) {
       try {
         this.activeVoiceSource.stop();
@@ -216,7 +409,6 @@ export class BoothAudioEngine {
     src.buffer = buf;
     src.playbackRate.value = distorted ? Math.min(0.91, rate * 0.91) : rate;
 
-    // Bandpass telephone/intercom EQ (crisp voice intelligibility + authentic hardware grit!)
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = mode === 'dispatch' ? 420 : 280;
@@ -231,7 +423,6 @@ export class BoothAudioEngine {
     midPeak.Q.value = 1.6;
     midPeak.gain.value = mode === 'dispatch' ? 5.5 : 3.2;
 
-    // Cached analog speaker overdrive waveshaper (zero per-call Float32Array allocation!)
     const shaper = this.ctx.createWaveShaper();
     shaper.curve = this.getShaperCurve(mode, distorted);
 
@@ -243,7 +434,14 @@ export class BoothAudioEngine {
     lp.connect(midPeak);
     midPeak.connect(shaper);
     shaper.connect(outGain);
-    outGain.connect(this.masterGain);
+    if (Math.abs(pan) > 0.01 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+      outGain.connect(panner);
+      panner.connect(this.voiceBus);
+    } else {
+      outGain.connect(this.voiceBus);
+    }
 
     this.activeVoiceSource = src;
     src.addEventListener('ended', () => {

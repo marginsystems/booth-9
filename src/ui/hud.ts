@@ -1,15 +1,54 @@
-import type { ShiftSim } from '../sim/shift-sim.ts';
-import type { CameraStation, ShiftRuleEntry, TutorialStepId } from '../sim/types.ts';
+import type { AudioBusName, AudioMixerVolumes } from '../audio/audio-engine.ts';
 import type { InteractAction } from '../render/booth-hardware.ts';
+import { computeShiftGrade, type ShiftSim } from '../sim/shift-sim.ts';
+import type { CameraStation, ShiftDecisionRecord, ShiftRuleEntry, TutorialStepId } from '../sim/types.ts';
+
+export interface StartShiftRequest {
+  endless: boolean;
+  guidedTutorial: boolean;
+  nightmare: boolean;
+  seedCode?: string;
+}
 
 export interface HudCallbacks {
-  onStart: (endless: boolean, guidedTutorial: boolean) => void;
+  onStart: (req: StartShiftRequest) => void;
   onStation: (station: CameraStation) => void;
   onAction: (action: InteractAction) => void;
   onBreakerHold: (holding: boolean) => void;
   onToggleMute: () => boolean;
+  onGetAudioVolumes: () => AudioMixerVolumes;
+  onSetAudioVolume: (bus: AudioBusName, value: number) => void;
   onSkipTutorial: () => void;
   onToggleHelp: () => void;
+}
+
+const STREAM_HUD_STORAGE_KEY = 'booth9.streamHud';
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function renderAutopsyRowHtml(rec: ShiftDecisionRecord): string {
+  const pillText = rec.correct
+    ? rec.decision === 'approved'
+      ? 'CLEAR'
+      : 'CAUGHT'
+    : rec.isAnomaly
+      ? rec.decision === 'approved'
+        ? 'MISSED'
+        : 'TIMEOUT'
+      : 'CITATION';
+  const pillCls = rec.correct ? 'ok' : 'bad';
+  return `<div class="autopsy-row">
+    <span class="autopsy-time">${escapeHtml(rec.hourLabel)}</span>
+    <span class="autopsy-plate">${escapeHtml(rec.actualPlate)}</span>
+    <div class="autopsy-info">${escapeHtml(rec.driverName)}<small>${escapeHtml(rec.summary)}</small></div>
+    <span class="autopsy-pill ${pillCls}">${pillText}</span>
+  </div>`;
 }
 
 interface TutorialCopy {
@@ -99,10 +138,13 @@ export class BoothHud {
   private readonly titleEl = mustEl('title-overlay');
   private readonly playBtn = mustEl<HTMLButtonElement>('play-btn');
   private readonly playDirectBtn = mustEl<HTMLButtonElement>('play-direct-btn');
+  private readonly nightmareBtn = mustEl<HTMLButtonElement>('nightmare-btn');
   private readonly endlessBtn = mustEl<HTMLButtonElement>('endless-btn');
+  private readonly seedInput = mustEl<HTMLInputElement>('shift-seed-input');
 
   private readonly hudEl = mustEl('hud');
   private readonly clockEl = mustEl('hud-clock');
+  private readonly modeBadge = mustEl('hud-mode-badge');
   private readonly vehEl = mustEl('hud-veh');
   private readonly barBat = mustEl('bar-bat');
   private readonly txtBat = mustEl('txt-bat');
@@ -113,7 +155,16 @@ export class BoothHud {
   private readonly breakerHoldLabel = mustEl('breaker-hold-label');
   private readonly barBreakerReset = mustEl('bar-breaker-reset');
   private readonly camLabel = mustEl('hud-cam-label');
+  private readonly streamHudBtn = mustEl<HTMLButtonElement>('btn-stream-hud');
   private readonly helpBtn = mustEl<HTMLButtonElement>('btn-help');
+  private readonly mixerBtn = mustEl<HTMLButtonElement>('btn-mixer');
+  private readonly mixerPopover = mustEl('audio-mixer-popover');
+  private readonly volVoiceInput = mustEl<HTMLInputElement>('vol-voice');
+  private readonly volVoiceVal = mustEl('vol-voice-val');
+  private readonly volSfxInput = mustEl<HTMLInputElement>('vol-sfx');
+  private readonly volSfxVal = mustEl('vol-sfx-val');
+  private readonly volAmbInput = mustEl<HTMLInputElement>('vol-ambience');
+  private readonly volAmbVal = mustEl('vol-ambience-val');
   private readonly muteBtn = mustEl<HTMLButtonElement>('btn-mute');
   private readonly toastEl = mustEl('toast-bar');
   private readonly subEl = mustEl('subtitle-box');
@@ -154,8 +205,13 @@ export class BoothHud {
 
   private readonly reportEl = mustEl('report-overlay');
   private readonly reportStamp = mustEl('report-stamp');
+  private readonly reportGradeBadge = mustEl('report-grade-badge');
+  private readonly reportSeedCode = mustEl('report-seed-code');
+  private readonly copySeedBtn = mustEl<HTMLButtonElement>('copy-seed-btn');
   private readonly reportTitle = mustEl('report-title');
   private readonly reportDetail = mustEl('report-detail');
+  private readonly reportAutopsyWrap = mustEl('report-autopsy-wrap');
+  private readonly reportAutopsy = mustEl('report-autopsy');
   private readonly stProc = mustEl('st-proc');
   private readonly stDen = mustEl('st-den');
   private readonly stBr = mustEl('st-br');
@@ -167,20 +223,105 @@ export class BoothHud {
   private toastTimer = 0;
   private lastRulesCount = -1;
   private lastPassId = '';
+  private lastReportSig = '';
+  private activeShiftCode = 'B9-2222';
+  private copyResetTimer: number | null = null;
+  private streamHud = false;
 
   constructor(cb: HudCallbacks) {
     this.dockButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#hud-dock .dock-btn'));
     this.stationButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-station]'));
     this.actionButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-action]'));
-    this.playBtn.addEventListener('click', () => cb.onStart(false, true));
-    this.playDirectBtn.addEventListener('click', () => cb.onStart(false, false));
-    this.endlessBtn.addEventListener('click', () => cb.onStart(true, false));
-    mustEl('retry-btn').addEventListener('click', () => cb.onStart(false, false));
-    mustEl('report-endless-btn').addEventListener('click', () => cb.onStart(true, false));
+
+    const readSeed = () => this.seedInput.value.trim() || undefined;
+    this.playBtn.addEventListener('click', () =>
+      cb.onStart({ endless: false, guidedTutorial: true, nightmare: false, seedCode: readSeed() }),
+    );
+    this.playDirectBtn.addEventListener('click', () =>
+      cb.onStart({ endless: false, guidedTutorial: false, nightmare: false, seedCode: readSeed() }),
+    );
+    this.nightmareBtn.addEventListener('click', () =>
+      cb.onStart({ endless: false, guidedTutorial: false, nightmare: true, seedCode: readSeed() }),
+    );
+    this.endlessBtn.addEventListener('click', () =>
+      cb.onStart({ endless: true, guidedTutorial: false, nightmare: false, seedCode: readSeed() }),
+    );
+    mustEl('retry-btn').addEventListener('click', () =>
+      cb.onStart({ endless: false, guidedTutorial: false, nightmare: false, seedCode: this.activeShiftCode }),
+    );
+    mustEl('report-nightmare-btn').addEventListener('click', () =>
+      cb.onStart({ endless: false, guidedTutorial: false, nightmare: true, seedCode: this.activeShiftCode }),
+    );
+    mustEl('report-endless-btn').addEventListener('click', () =>
+      cb.onStart({ endless: true, guidedTutorial: false, nightmare: false, seedCode: this.activeShiftCode }),
+    );
     mustEl('tut-skip-btn').addEventListener('click', () => cb.onSkipTutorial());
 
-    this.helpBtn.addEventListener('click', () => cb.onToggleHelp());
+    // Stream HUD toggle persisted cleanly in localStorage
+    try {
+      this.streamHud = localStorage.getItem(STREAM_HUD_STORAGE_KEY) === '1';
+    } catch {
+      this.streamHud = false;
+    }
+    this.applyStreamHudClass();
+    this.streamHudBtn.addEventListener('click', () => {
+      this.toggleStreamHud();
+    });
+
+    this.helpBtn.addEventListener('click', () => {
+      this.closeAudioMixer();
+      cb.onToggleHelp();
+    });
     mustEl('help-close').addEventListener('click', () => cb.onToggleHelp());
+
+    // Stream Audio Mixer Popover
+    const initVols = cb.onGetAudioVolumes();
+    const bindSlider = (
+      input: HTMLInputElement,
+      valEl: HTMLElement,
+      bus: AudioBusName,
+      initial: number,
+    ) => {
+      const pct = Math.round(initial * 100);
+      input.value = String(pct);
+      valEl.textContent = `${pct}%`;
+      input.addEventListener('input', () => {
+        const nextPct = Number.parseInt(input.value, 10);
+        valEl.textContent = `${nextPct}%`;
+        cb.onSetAudioVolume(bus, nextPct / 100);
+      });
+    };
+    bindSlider(this.volVoiceInput, this.volVoiceVal, 'voice', initVols.voice);
+    bindSlider(this.volSfxInput, this.volSfxVal, 'sfx', initVols.sfx);
+    bindSlider(this.volAmbInput, this.volAmbVal, 'ambience', initVols.ambience);
+
+    this.mixerBtn.addEventListener('click', () => {
+      this.mixerPopover.classList.toggle('hidden');
+    });
+    mustEl('mixer-close').addEventListener('click', () => this.closeAudioMixer());
+
+    const setCopyFeedback = (label: string) => {
+      this.copySeedBtn.textContent = label;
+      if (this.copyResetTimer !== null) {
+        window.clearTimeout(this.copyResetTimer);
+      }
+      this.copyResetTimer = window.setTimeout(() => {
+        this.copySeedBtn.textContent = 'COPY';
+        this.copyResetTimer = null;
+      }, 1500);
+    };
+
+    this.copySeedBtn.addEventListener('click', () => {
+      const code = this.activeShiftCode;
+      if (!navigator.clipboard?.writeText) {
+        setCopyFeedback('FAILED');
+        return;
+      }
+      navigator.clipboard
+        .writeText(code)
+        .then(() => setCopyFeedback('COPIED'))
+        .catch(() => setCopyFeedback('FAILED'));
+    });
 
     this.muteBtn.addEventListener('click', () => {
       const muted = cb.onToggleMute();
@@ -249,6 +390,26 @@ export class BoothHud {
     this.hoverTip.classList.add('visible');
   }
 
+  private applyStreamHudClass(): void {
+    this.hudEl.classList.toggle('stream-hud', this.streamHud);
+    this.streamHudBtn.textContent = this.streamHud ? '[V] HUD: STREAM' : '[V] HUD: FULL';
+  }
+
+  toggleStreamHud(force?: boolean): boolean {
+    this.streamHud = force !== undefined ? force : !this.streamHud;
+    this.applyStreamHudClass();
+    try {
+      localStorage.setItem(STREAM_HUD_STORAGE_KEY, this.streamHud ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    return this.streamHud;
+  }
+
+  closeAudioMixer(): void {
+    this.mixerPopover.classList.add('hidden');
+  }
+
   setHudVisibleForCover(visible: boolean): void {
     this.hudEl.style.display = visible ? '' : 'none';
     this.titleEl.style.display = visible ? '' : 'none';
@@ -256,6 +417,7 @@ export class BoothHud {
     this.passModal.style.display = visible ? '' : 'none';
     this.clipModal.style.display = visible ? '' : 'none';
     this.helpModal.style.display = visible ? '' : 'none';
+    if (!visible) this.closeAudioMixer();
   }
 
   sync(sim: ShiftSim, dt: number): void {
@@ -272,24 +434,36 @@ export class BoothHud {
 
     if (sim.mode === 'gameover' || sim.mode === 'victory') {
       this.reportEl.classList.remove('hidden');
-      const win = sim.mode === 'victory';
-      this.reportStamp.className = `report-stamp ${win ? 'clear' : 'fatal'}`;
-      this.reportStamp.textContent = win ? '05:00 AM - SHIFT RELIEF COMPLETE' : 'INCIDENT REPORT #09 - FATAL BREACH';
-      this.reportTitle.textContent = win ? 'YOU SURVIVED BOOTH 9' : sim.deathCause || 'BOOTH BREACHED';
-      const grade =
-        sim.stats.anomaliesMissed === 0 && sim.stats.civiliansDenied === 0
-          ? 'GRADE S - FLAWLESS NIGHT WATCH'
-          : sim.stats.anomaliesMissed === 0
-            ? 'GRADE A - ZERO ANOMALIES CLEARED'
-            : 'GRADE B - SURVIVED WITH VIOLATIONS';
-      this.reportDetail.textContent = win
-        ? `${grade}. Morning coastal patrol relieved Booth 9 at 05:00 AM. Correct approvals: ${sim.stats.correctApprovals}, anomalies caught: ${sim.stats.correctDenials}, citations: ${sim.stats.civiliansDenied}.`
-        : sim.deathDetail;
-      this.stProc.textContent = String(sim.stats.vehiclesProcessed);
-      this.stDen.textContent = String(sim.stats.correctDenials);
-      this.stBr.textContent = String(sim.stats.breachesSurvived);
+      this.closeAudioMixer();
+      const reportSig = `${sim.mode}:${sim.shiftCode}:${sim.decisionLog.length}:${sim.stats.breachesSurvived}:${sim.deathCause}`;
+      if (reportSig !== this.lastReportSig) {
+        this.lastReportSig = reportSig;
+        const win = sim.mode === 'victory';
+        const grade = computeShiftGrade(sim.stats, win);
+        this.activeShiftCode = sim.shiftCode;
+        this.reportSeedCode.textContent = sim.shiftCode;
+        this.reportGradeBadge.textContent = grade.letter;
+        this.reportGradeBadge.className = `grade-badge grade-${grade.letter.toLowerCase()}`;
+        this.reportStamp.className = `report-stamp ${win ? 'clear' : 'fatal'}`;
+        this.reportStamp.textContent = win
+          ? `${sim.nightmare ? 'NIGHTMARE ' : ''}05:00 AM - SHIFT RELIEF COMPLETE`
+          : `${sim.nightmare ? 'NIGHTMARE ' : ''}INCIDENT REPORT #09 - FATAL BREACH`;
+        this.reportTitle.textContent = win ? 'YOU SURVIVED BOOTH 9' : sim.deathCause || 'BOOTH BREACHED';
+        this.reportDetail.textContent = win
+          ? `GRADE ${grade.letter} - ${grade.label}. Morning coastal patrol relieved Booth 9 at 05:00 AM. Correct approvals: ${sim.stats.correctApprovals}, anomalies caught: ${sim.stats.correctDenials}, citations: ${sim.stats.civiliansDenied}.`
+          : sim.deathDetail;
+        this.stProc.textContent = String(sim.stats.vehiclesProcessed);
+        this.stDen.textContent = String(sim.stats.correctDenials);
+        this.stBr.textContent = String(sim.stats.breachesSurvived);
+        const hasLog = sim.decisionLog.length > 0;
+        this.reportAutopsyWrap.classList.toggle('hidden', !hasLog);
+        if (hasLog) {
+          this.reportAutopsy.innerHTML = sim.decisionLog.map(renderAutopsyRowHtml).join('');
+        }
+      }
     } else {
       this.reportEl.classList.add('hidden');
+      this.lastReportSig = '';
     }
 
     if (!playing) {
@@ -298,11 +472,13 @@ export class BoothHud {
       this.helpModal.classList.add('hidden');
       this.tutCard.classList.add('hidden');
       this.checkStrip.classList.remove('visible');
+      this.closeAudioMixer();
       return;
     }
 
     // Status meters
     this.clockEl.textContent = sim.getClockDisplay();
+    this.modeBadge.classList.toggle('hidden', !sim.nightmare);
     const curNum = Math.max(0, sim.encounterIndex + 1);
     const total = sim.getDeckLength();
     const inLane = sim.carPhase === 'approaching' || sim.carPhase === 'stopped';

@@ -42,7 +42,19 @@ export const SHIFT_CONFIG = {
   batteryActionMin: 1,
 
   jumpscareDurationSec: 1.65,
+  jumpscareStrobeSec: 0.22,
+  jumpscareSignalLossSec: 0.38,
+  lightningDoubleDelaySec: 0.14,
+  lightningDoublePeak: 0.68,
   denyLampDurationSec: 3.2,
+
+  nightmare: {
+    batteryDrainMult: 1.35,
+    breachTimeMult: 0.78,
+    patienceMult: 0.80,
+    deadAirTwistSlots: [1, 2, 4, 6] as readonly number[],
+    scoreMult: 1.5,
+  },
 
   breach: {
     frontScratchSec: 3.2,

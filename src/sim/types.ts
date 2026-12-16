@@ -14,6 +14,27 @@ export type CrtChannel = 'thermal' | 'rear' | 'approach';
 
 export type CameraStation = 'center' | 'left' | 'right' | 'rear';
 
+export type SpatialOrigin = 'center' | 'front' | 'rear' | 'left' | 'right';
+
+export type ShiftGradeLetter = 'S' | 'A' | 'B' | 'C' | 'F';
+
+export interface ShiftGrade {
+  letter: ShiftGradeLetter;
+  label: string;
+}
+
+export interface ShiftDecisionRecord {
+  index: number;
+  hourLabel: string;
+  driverName: string;
+  vehicle: VehicleModelId;
+  actualPlate: string;
+  isAnomaly: boolean;
+  decision: 'approved' | 'denied';
+  correct: boolean;
+  summary: string;
+}
+
 export type AnomalyKind =
   | 'none'
   | 'backseat_stowaways'   // 3 searing white-hot crouched figures behind headrests, driver denies it
@@ -208,4 +229,5 @@ export interface SimEvent {
   text?: string;
   speaker?: string;
   distorted?: boolean;
+  spatial?: SpatialOrigin;
 }

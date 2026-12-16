@@ -48,6 +48,7 @@ tests/
   bounce-light.test.ts         Shader anchors, bounce-light bake/sample/suspend, dark-light skip & terrain
   assets.test.ts               Guardrails: zero dead `public/` files, `ASSETS.md` parity, relative `./` URLs
   architecture.test.ts         Guardrails: pure `src/sim/`, zero `/Users/` paths, muted browser scripts
+  stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
   qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (28 shots + tutorial E2E + breach bench)
   playtest_e2e.mjs             Muted Chrome Metal WebGL2 interactive playtest script

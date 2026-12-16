@@ -28,6 +28,8 @@ class BoothFilmPass extends Pass {
         uScare: { value: 0 },
         uLightning: { value: 0 },
         uBlackout: { value: 0 },
+        uStrobe: { value: 0 },
+        uSignalLoss: { value: 0 },
         uGrain: { value: 0.030 },
       },
       vertexShader: /* glsl */ `
@@ -45,6 +47,8 @@ class BoothFilmPass extends Pass {
         uniform float uScare;
         uniform float uLightning;
         uniform float uBlackout;
+        uniform float uStrobe;
+        uniform float uSignalLoss;
         uniform float uGrain;
         varying vec2 vUv;
 
@@ -100,25 +104,27 @@ class BoothFilmPass extends Pass {
         void main() {
           vec2 uv = vUv;
 
-          // Visceral horizontal analog glitch tear during jumpscare (crisp enough to see the horror face!)
-          if (uScare > 0.01) {
+          // Visceral horizontal analog glitch tear during jumpscare + impact strobe
+          if (uScare > 0.01 || uSignalLoss > 0.01) {
             float band = floor(uv.y * 54.0);
-            float tear = (hash12(vec2(band, floor(uTime * 38.0))) - 0.5) * 0.016 * uScare;
+            float tearAmp = 0.016 * uScare + 0.032 * uStrobe + 0.055 * uSignalLoss;
+            float tear = (hash12(vec2(band, floor(uTime * 42.0))) - 0.5) * tearAmp;
             uv.x = clamp(uv.x + tear, 0.001, 0.999);
           }
 
           vec2 fromCenter = uv - 0.5;
           float r2 = dot(fromCenter, fromCenter);
 
-          float caAmount = 0.0014 + uDread * 0.0075 + uScare * 0.024;
+          float caAmount = 0.0014 + uDread * 0.0075 + uScare * 0.024 + uStrobe * 0.028;
           vec2 caOff = fromCenter * r2 * caAmount * 3.4;
           float r = texture2D(tDiffuse, clamp(uv + caOff, 0.001, 0.999)).r;
           float g = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).g;
           float b = texture2D(tDiffuse, clamp(uv - caOff, 0.001, 0.999)).b;
 
-          float expMult = uExposure * mix(1.0, 0.72, uBlackout) + uLightning * 0.28;
+          float expMult = uExposure * mix(1.0, 0.72, uBlackout) + uLightning * 0.34;
           vec3 hdr = vec3(r, g, b) * expMult;
-          hdr += vec3(0.05, 0.09, 0.19) * uLightning * 0.34;
+          hdr += vec3(0.05, 0.10, 0.22) * uLightning * 0.42;
+          hdr += vec3(0.92, 0.26, 0.20) * uStrobe * 1.05;
           vec3 col = agxToneMapping(hdr);
 
           // Claustrophobic darkroom vignette tightening with dread
@@ -136,6 +142,18 @@ class BoothFilmPass extends Pass {
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
           float gw = (uGrain + uDread * 0.028 + uScare * 0.075) * (1.0 - smoothstep(0.68, 1.0, luma));
           col = clamp(col + n * gw, 0.0, 1.0);
+
+          // CRT "NO SIGNAL" static collapse cut at the tail of a fatal jumpscare
+          if (uSignalLoss > 0.01) {
+            float snow = hash12(floor(gl_FragCoord.xy * 0.5) + fract(uTime * 53.7) * 190.0);
+            float scan = 0.78 + 0.22 * sin(vUv.y * 420.0 + uTime * 35.0);
+            float rollBar = smoothstep(0.09, 0.0, abs(fract(vUv.y - uTime * 1.9) - 0.5));
+            vec3 staticCol = vec3(snow * 0.52 * scan + rollBar * 0.22) * vec3(0.86, 0.96, 0.92);
+            float collapse = smoothstep(0.62, 1.0, uSignalLoss);
+            float bandMask = smoothstep(0.015, 0.002, abs(vUv.y - 0.5) - (1.0 - collapse) * 0.52);
+            col = mix(col, staticCol, smoothstep(0.0, 0.68, uSignalLoss));
+            col *= mix(1.0, bandMask * 0.45, collapse);
+          }
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -167,6 +185,8 @@ export interface BoothPostPipeline {
     scare: number;
     lightning: number;
     blackout: number;
+    strobe?: number;
+    signalLoss?: number;
     exposure?: number;
   }) => void;
   setSize: (w: number, h: number, pr: number) => void;
@@ -205,12 +225,14 @@ export function createBoothPostPipeline(
   composer.addPass(filmPass);
 
   return {
-    render({ time, dread, scare, lightning, blackout, exposure = 1.15 }) {
+    render({ time, dread, scare, lightning, blackout, strobe = 0, signalLoss = 0, exposure = 1.15 }) {
       filmPass.material.uniforms.uTime.value = time;
       filmPass.material.uniforms.uDread.value = dread;
       filmPass.material.uniforms.uScare.value = scare;
       filmPass.material.uniforms.uLightning.value = lightning;
       filmPass.material.uniforms.uBlackout.value = blackout;
+      filmPass.material.uniforms.uStrobe.value = strobe;
+      filmPass.material.uniforms.uSignalLoss.value = signalLoss;
       filmPass.material.uniforms.uExposure.value = exposure;
       composer.render();
     },
