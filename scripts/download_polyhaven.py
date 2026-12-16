@@ -35,6 +35,12 @@ MODELS = [
     "korean_fire_extinguisher_01",
     "binder_notebook",
     "metal_toolbox",
+    "coastal_cliff_01",
+    "rock_moss_set_01",
+    "fern_02",
+    "shrub_02",
+    "fir_sapling",
+    "modular_electricity_poles",
 ]
 
 TEXTURES = [

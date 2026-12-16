@@ -154,13 +154,13 @@ export async function createWetHighwaySystem(
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // Weathered concrete highway shoulder curb & dark wet drainage gravel border along z = -5.65
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0x25282b, roughness: 0.78, metalness: 0.06 });
-  const farCurb = new THREE.Mesh(new THREE.BoxGeometry(92, 0.20, 0.32), curbMat);
-  farCurb.position.set(0, 0.04, -5.68);
+  // Weathered concrete highway shoulder curb & wet drainage border flush against retaining wall gutter
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x202428, roughness: 0.68, metalness: 0.08 });
+  const farCurb = new THREE.Mesh(new THREE.BoxGeometry(92, 0.18, 0.28), curbMat);
+  farCurb.position.set(0, 0.02, -5.52);
   group.add(farCurb);
 
-  // Continuous sculpted coastal forest hillside & mossy cliff embankment (front & rear - zero floating trees)
+  // Continuous sculpted coastal hillside behind the Cycles-baked concrete retaining wall (high-detail wet basalt/earth!)
   if (forestDiff) {
     forestDiff.colorSpace = THREE.SRGBColorSpace;
     forestDiff.wrapS = THREE.RepeatWrapping;
@@ -175,14 +175,14 @@ export async function createWetHighwaySystem(
   const hillsideMat = new THREE.MeshStandardMaterial({
     map: forestDiff ?? undefined,
     normalMap: forestNor ?? undefined,
-    normalScale: new THREE.Vector2(1.4, 1.4),
-    color: new THREE.Color(0x3a4239),
-    roughness: 0.86,
-    metalness: 0.02,
+    normalScale: new THREE.Vector2(1.85, 1.85),
+    color: new THREE.Color(0x28302a),
+    roughness: 0.64,
+    metalness: 0.06,
     vertexColors: true,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.46,
   });
-  const frontHill = buildEmbankmentMesh(-46, 46, -34, -5.65, 96, 42, hillsideMat);
+  const frontHill = buildEmbankmentMesh(-46, 46, -34, -5.95, 96, 42, hillsideMat);
   const rearHill = buildEmbankmentMesh(-26, 26, 4.65, 22, 48, 20, hillsideMat);
   group.add(frontHill, rearHill);
 
@@ -363,7 +363,7 @@ export async function createWetHighwaySystem(
   sideRailRR.position.set(1.115, 1.54, 0.22);
   group.add(sideShutterRightMesh, sideHousingR, sideRailRF, sideRailRR);
 
-  // 5. Dense Grounded Coastal Pine Forest, Wet Cliff Faces, 1K Root Clusters & Gnarled Dead Horror Trees!
+  // 5. High-Fidelity Photogrammetry Coastal Basalt Cliffs, Sword Ferns, Mossy Boulders, Poly Haven Firs & Utility Poles!
   const loadScenery = async (url: string) => {
     try {
       const g = await loader.loadAsync(url);
@@ -375,61 +375,61 @@ export async function createWetHighwaySystem(
   const [
     pineProto,
     pondProto,
+    firProto,
     coneProto,
     delinProto,
-    outcropProto,
     logProto,
     barrelProto,
     binProto,
+    coastalCliff,
     rockFaceA,
     rockFaceB,
     boulderLarge,
-    boulderMossA,
-    boulderMossB,
+    rockMossSet,
+    coastalFern,
+    coastalShrub,
     earthRootsA,
     earthRootsB,
-    mossBankA,
     deadTreeA,
-    deadTreeLarge,
-    deadTreeMed,
+    utilityPole,
   ] = await Promise.all([
     loadScenery('./models/scenery/pine.glb'),
     loadScenery('./models/scenery/ponderosa-mature.glb'),
+    loadScenery('./models/scenery/coastal_fir.glb'),
     loadScenery('./models/scenery/cone.glb'),
     loadScenery('./models/scenery/delineator.glb'),
-    loadScenery('./models/scenery/hill-outcrop.glb'),
     loadScenery('./models/scenery/fallen-log.glb'),
     loadScenery('./models/scenery/trash-barrel.glb'),
     loadScenery('./models/scenery/refuse-bin.glb'),
+    loadScenery('./models/scenery/coastal_cliff.glb'),
     loadScenery('./models/scenery/rock_face_a.glb'),
     loadScenery('./models/scenery/rock_face_b.glb'),
     loadScenery('./models/scenery/boulder_large.glb'),
-    loadScenery('./models/scenery/boulder_mossy_a.glb'),
-    loadScenery('./models/scenery/boulder_mossy_b.glb'),
+    loadScenery('./models/scenery/rock_moss_set.glb'),
+    loadScenery('./models/scenery/coastal_fern.glb'),
+    loadScenery('./models/scenery/coastal_shrub.glb'),
     loadScenery('./models/scenery/earth_roots_a.glb'),
     loadScenery('./models/scenery/earth_roots_b.glb'),
-    loadScenery('./models/scenery/moss_bank_a.glb'),
     loadScenery('./models/scenery/dead_tree_a.glb'),
-    loadScenery('./models/scenery/dead_tree_large.glb'),
-    loadScenery('./models/scenery/dead_tree_medium.glb'),
+    loadScenery('./models/scenery/utility_pole.glb'),
   ]);
 
-  // Mood-tune all exterior rocks, roots & forest foliage so rain-soaked PNW woods look dark, wet & menacing!
-  tuneMoodyScenery(pineProto, 0.56, 0.72, 0.42);
-  tuneMoodyScenery(pondProto, 0.54, 0.74, 0.40);
-  tuneMoodyScenery(outcropProto, 0.46, 0.50, 0.55);
-  tuneMoodyScenery(rockFaceA, 0.50, 0.48, 0.58);
-  tuneMoodyScenery(rockFaceB, 0.50, 0.48, 0.58);
-  tuneMoodyScenery(boulderLarge, 0.52, 0.50, 0.56);
-  tuneMoodyScenery(boulderMossA, 0.50, 0.54, 0.48);
-  tuneMoodyScenery(boulderMossB, 0.50, 0.54, 0.48);
-  tuneMoodyScenery(earthRootsA, 0.58, 0.68, 0.44);
-  tuneMoodyScenery(earthRootsB, 0.58, 0.68, 0.44);
-  tuneMoodyScenery(mossBankA, 0.52, 0.78, 0.36);
-  tuneMoodyScenery(logProto, 0.54, 0.64, 0.44);
-  tuneMoodyScenery(deadTreeA, 0.52, 0.66, 0.44);
-  tuneMoodyScenery(deadTreeLarge, 0.50, 0.68, 0.42);
-  tuneMoodyScenery(deadTreeMed, 0.50, 0.68, 0.42);
+  // Mood-tune all photogrammetry cliffs, rocks, ferns, shrubs & coastal firs for rain-slicked nocturnal atmosphere!
+  tuneMoodyScenery(pineProto, 0.42, 0.72, 0.42, true);
+  tuneMoodyScenery(pondProto, 0.40, 0.74, 0.40, true);
+  tuneMoodyScenery(firProto, 0.48, 0.68, 0.46, true);
+  tuneMoodyScenery(coastalFern, 0.58, 0.50, 0.64, true);
+  tuneMoodyScenery(coastalShrub, 0.48, 0.60, 0.50, true);
+  tuneMoodyScenery(coastalCliff, 0.46, 0.40, 0.84);
+  tuneMoodyScenery(rockFaceA, 0.48, 0.42, 0.80);
+  tuneMoodyScenery(rockFaceB, 0.48, 0.42, 0.80);
+  tuneMoodyScenery(boulderLarge, 0.48, 0.44, 0.74);
+  tuneMoodyScenery(rockMossSet, 0.52, 0.46, 0.72);
+  tuneMoodyScenery(earthRootsA, 0.52, 0.64, 0.44);
+  tuneMoodyScenery(earthRootsB, 0.52, 0.64, 0.44);
+  tuneMoodyScenery(logProto, 0.50, 0.62, 0.42);
+  tuneMoodyScenery(deadTreeA, 0.48, 0.64, 0.42);
+  tuneMoodyScenery(utilityPole, 0.62, 0.72, 0.44);
 
   const placeClone = (
     proto: THREE.Object3D | null,
@@ -449,101 +449,166 @@ export async function createWetHighwaySystem(
     group.add(c);
   };
 
-  // A. Towering Wet Mossy Cliff Wall lining the highway embankment right behind the guardrail (z = -7.0 .. -10.4)
-  const cliffRockA = rockFaceA ?? outcropProto;
-  const cliffRockB = rockFaceB ?? outcropProto;
+  // A. Continuous Photogrammetry Coastal Basalt Road-Cut Cliff Wall cleanly behind the Route 1 concrete retaining wall!
+  //    Single seamless 48 m hero cliff centered at x=0, z=-10.6 (frontmost edge z=-8.2 > 2.2 m behind retaining wall z=-5.92 -> ZERO clipping!)
+  //    Natural road-cut height (crest ~y=4.2 m) so utility poles, sagging power lines & dense misty evergreens tower cleanly above!
+  if (coastalCliff) {
+    const heroCliff = coastalCliff.clone(true);
+    heroCliff.position.set(0.0, 0.58, -10.6);
+    heroCliff.scale.set(1.12, 0.74, 0.92);
+    group.add(heroCliff);
+
+    const upperCliffL = coastalCliff.clone(true);
+    upperCliffL.position.set(-14.0, 1.65, -15.4);
+    upperCliffL.scale.set(0.95, 0.95, 0.95);
+    upperCliffL.rotation.y = 0.06;
+    group.add(upperCliffL);
+
+    const upperCliffR = coastalCliff.clone(true);
+    upperCliffR.position.set(16.0, 1.55, -15.8);
+    upperCliffR.scale.set(0.95, 0.95, 0.95);
+    upperCliffR.rotation.y = -0.05;
+    group.add(upperCliffR);
+
+    // Rear alley cliff framing CAM-02 & rear door peephole
+    placeClone(coastalCliff, 0.0, 0.25, 11.4, 0.78, Math.PI, 0.0, 0.0);
+  }
+  // Secondary staggered outer cliff crags tucked well behind retaining wall (z <= -9.8, zero protrusion!)
   const cliffPlacements: Array<[THREE.Object3D | null, number, number, number, number]> = [
-    [cliffRockA, -18.5, -9.4, 1.35, 0.25],
-    [cliffRockB, -12.6, -8.8, 1.55, 1.45],
-    [outcropProto, -7.8, -8.2, 1.65, 2.20],
-    [cliffRockA, -3.4, -11.4, 1.05, -0.55],
-    [outcropProto, 0.2, -9.8, 1.45, 1.15],
-    [cliffRockB, 3.8, -9.6, 1.32, 0.65],
-    [outcropProto, 8.6, -8.4, 1.75, 2.80],
-    [cliffRockA, 14.5, -9.2, 1.42, 0.90],
-    [cliffRockB, 21.0, -9.5, 1.60, 3.60],
-    // Rear alley cliff ledges framing the prowler approach
-    [cliffRockB, -6.2, 7.6, 1.40, 2.80],
-    [outcropProto, -2.6, 8.2, 1.45, 0.85],
-    [cliffRockB, 4.8, 7.8, 1.45, 3.40],
+    [rockFaceA, -15.2, -10.4, 1.15, 0.22],
+    [rockFaceB, -7.8, -9.8, 1.12, 1.15],
+    [rockFaceB, 7.6, -9.9, 1.12, 0.65],
+    [rockFaceA, 15.6, -10.5, 1.18, 2.50],
+    // Rear alley scanned cliff ledges framing CAM-02 & barred rear door peephole
+    [rockFaceB, -5.8, 7.6, 1.30, 2.80],
+    [rockFaceA, 5.2, 7.8, 1.30, 3.40],
   ];
   for (const [proto, rx, rz, sc, yaw] of cliffPlacements) {
-    placeClone(proto, rx, embankmentHeight(rx, rz) - 0.55, rz, sc, yaw);
+    placeClone(proto, rx, embankmentHeight(rx, rz) + (rz < 0 ? 0.35 : -0.45), rz, sc, yaw);
   }
 
-  // B. Foreground Mossy Boulders, 1K Earth Root Clusters & Moss Mounds anchoring the ditch & tree bases!
-  const groundDressings: Array<[THREE.Object3D | null, number, number, number, number]> = [
-    [earthRootsA ?? boulderLarge, -5.2, -7.4, 1.05, 0.45],
-    [earthRootsB ?? mossBankA, -0.8, -7.6, 1.35, 1.80],
-    [earthRootsA ?? boulderLarge, 4.6, -7.5, 1.10, -0.60],
-    [earthRootsB ?? mossBankA, 10.2, -7.3, 1.25, 2.40],
-    [boulderMossA ?? boulderLarge, -9.4, -7.1, 0.72, 0.95],
-    [boulderMossB ?? boulderLarge, -3.4, -6.9, 0.65, 2.15],
-    [boulderLarge ?? outcropProto, 1.8, -7.0, 1.05, 1.15],
-    [boulderMossA ?? boulderLarge, 6.2, -7.1, 0.78, 3.20],
-    [mossBankA, -1.8, -6.6, 1.65, 0.30],
-    [mossBankA, 2.8, -6.5, 1.55, 2.10],
-    [mossBankA, -6.2, -6.7, 1.45, 1.20],
-    [logProto, -8.8, -6.9, 1.35, 0.32],
-    [deadTreeA ?? logProto, 7.6, -7.1, 1.15, -0.45],
-    [logProto, 4.2, 6.4, 1.15, 0.85],
-    [earthRootsA ?? boulderLarge, -3.4, 6.6, 0.95, 2.95],
-    [boulderMossB ?? boulderLarge, 3.4, 6.8, 0.72, 1.55],
+  // B. Lush Photogrammetry Mossy Boulders, Cascading Pacific Northwest Sword Ferns, Coastal Shrubs & Gnarled Roots
+  //    grounded directly onto the retained embankmentHeight(x, z) shelf strictly behind the retaining wall coping!
+  const ledgeBoulders: Array<[THREE.Object3D | null, number, number, number, number, number]> = [
+    [rockMossSet, -7.8, -0.22, -7.35, 0.88, 0.45],
+    [rockMossSet, -3.9, -0.20, -7.25, 0.76, 2.15],
+    [rockMossSet, 0.6, -0.22, -7.35, 0.80, 1.10],
+    [rockMossSet, 4.8, -0.20, -7.28, 0.84, 3.05],
+    [rockMossSet, 9.6, -0.22, -7.40, 0.92, 0.85],
+    [boulderLarge, -11.4, -0.26, -7.65, 1.05, 1.60],
+    [boulderLarge, 14.2, -0.26, -7.75, 1.08, 2.40],
+    [earthRootsA, -5.8, -0.24, -7.95, 0.92, 0.35],
+    [earthRootsB, 2.9, -0.18, -7.85, 0.95, 1.95],
+    [earthRootsA, 8.6, -0.24, -8.10, 0.92, -0.55],
+    [logProto, -8.6, -0.10, -7.25, 1.18, 0.28],
+    [deadTreeA, 7.4, -0.24, -8.45, 0.95, -0.48],
+    // Rear alley ground dressings
+    [rockMossSet, -3.4, -0.12, 6.6, 0.92, 2.85],
+    [rockMossSet, 3.6, -0.12, 6.8, 0.88, 1.45],
+    [logProto, 4.4, -0.15, 6.4, 1.10, 0.85],
   ];
-  for (const [proto, dx, dz, sc, yaw] of groundDressings) {
-    placeClone(proto, dx, embankmentHeight(dx, dz) - 0.16, dz, sc, yaw);
+  for (const [proto, bx, yOff, bz, sc, yaw] of ledgeBoulders) {
+    placeClone(proto, bx, embankmentHeight(bx, bz) + yOff, bz, sc, yaw);
   }
 
-  // C. Dense 3-Tier Pacific Northwest Coastal Forest Wall (EVERY trunk sunk deep into embankmentHeight(x,z)!)
-  const frontTrees: Array<[number, number, number, boolean]> = [
-    // Tier 1: Front embankment treeline (z = -8.6..-11.2) anchored in boulders & root clusters!
-    [-19.5, -9.6, 6.2, true], [-14.2, -9.4, 6.8, false], [-9.4, -9.2, 5.8, true],
-    [-5.0, -9.5, 6.4, false], [-2.2, -9.4, 6.2, false], [0.4, -10.2, 6.8, true], [2.8, -9.4, 6.2, false],
-    [6.6, -9.6, 6.5, true], [11.0, -9.3, 6.9, false], [15.4, -9.8, 6.1, true],
-    [20.2, -9.6, 6.7, false], [-24.5, -10.2, 7.0, false], [25.0, -10.4, 6.8, true],
-    // Tier 2: Dense mid-slope towering forest filling every sightline gap (z = -12.6..-16.2)
-    [-21.5, -13.6, 7.8, false], [-16.4, -13.2, 7.4, true], [-11.8, -14.0, 8.2, false],
-    [-7.2, -13.1, 7.6, true], [-3.2, -13.8, 8.4, false], [0.8, -13.4, 7.9, true],
-    [4.6, -14.2, 8.3, false], [8.8, -13.5, 7.7, true], [13.2, -14.1, 8.5, false],
-    [17.8, -13.6, 7.8, true], [22.6, -14.4, 8.4, false],
-    // Tier 3: Towering dark silhouette ridgeline framing lightning flashes (z = -18.0..-23.0)
-    [-18.0, -19.5, 9.6, true], [-10.0, -19.2, 10.2, false], [-2.5, -20.0, 9.8, true],
-    [4.5, -19.4, 10.4, false], [12.0, -20.2, 9.8, true], [19.5, -19.6, 10.2, false],
+  // Dense lush Pacific Northwest sword ferns gently cascading along the retaining wall coping & cliff edge!
+  const fernSpots: Array<[number, number, number, number, number]> = [
+    [-9.6, 0.02, -6.42, 1.28, 0.4], [-7.8, 0.02, -6.38, 1.20, 1.7], [-6.1, 0.02, -6.35, 1.32, 2.8],
+    [-4.5, 0.02, -6.38, 1.22, 0.9], [-2.9, 0.02, -6.36, 1.34, 2.1], [-1.4, 0.02, -6.38, 1.26, 3.6],
+    [0.1, 0.02, -6.35, 1.38, 1.1], [1.6, 0.02, -6.38, 1.24, 2.4], [3.1, 0.02, -6.36, 1.32, 0.5],
+    [4.6, 0.02, -6.38, 1.28, 1.9], [6.2, 0.02, -6.40, 1.34, 3.1], [8.1, 0.02, -6.42, 1.26, 0.8],
+    [10.2, 0.02, -6.45, 1.36, 2.5], [12.4, 0.02, -6.48, 1.28, 1.3],
+    // Mid-slope cliff-ledge fern clusters
+    [-4.2, 0.16, -8.35, 1.45, 1.4], [-0.4, 0.18, -8.45, 1.52, 2.9], [3.4, 0.16, -8.40, 1.45, 0.6],
+    [7.2, 0.16, -8.50, 1.42, 2.2],
   ];
-  for (let i = 0; i < frontTrees.length; i++) {
-    const [tx, tz, sc, usePine] = frontTrees[i];
-    const ty = embankmentHeight(tx, tz) - 0.55;
-    placeClone(usePine ? pineProto : pondProto, tx, ty, tz, sc, i * 1.37, 0.02 * Math.sin(i), 0.02 * Math.cos(i));
-    // Anchor foreground Tier 1 trunks with moss/root collars so base silhouette is 100% grounded!
-    if (tz > -11.5 && i % 2 === 0) {
-      placeClone(mossBankA ?? boulderLarge, tx + 0.25, embankmentHeight(tx, tz) - 0.12, tz + 0.35, 1.35, i * 0.9);
+  for (const [fx, yOff, fz, sc, yaw] of fernSpots) {
+    placeClone(coastalFern, fx, embankmentHeight(fx, fz) + yOff, fz, sc, yaw, 0.12);
+  }
+
+  // Dense wet coastal shrubs framing the cliff shoulder & highway flanks
+  const shrubSpots: Array<[number, number, number, number, number]> = [
+    [-11.2, -0.14, -7.15, 1.20, 0.7], [-6.8, -0.12, -7.10, 1.10, 2.2], [-3.8, -0.12, -7.25, 1.02, 1.3],
+    [-0.9, -0.12, -7.35, 1.08, 3.1], [2.4, -0.12, -7.25, 1.12, 0.4], [5.4, -0.12, -7.15, 1.08, 2.6],
+    [9.4, -0.14, -7.20, 1.22, 1.8], [13.8, -0.14, -7.30, 1.26, 0.9],
+    [-4.2, -0.10, 6.9, 1.15, 1.5],
+    [3.8, -0.10, 7.1, 1.20, 2.8],
+  ];
+  for (const [sx, yOff, sz, sc, yaw] of shrubSpots) {
+    placeClone(coastalShrub, sx, embankmentHeight(sx, sz) + yOff, sz, sc, yaw);
+  }
+
+  // C. Weathered Coastal Wooden Highway Utility Poles + Sagging Catenary Wet Power Lines framed cleanly in upper window mist!
+  const poleXs = [-14.2, -3.55, 4.95, 15.2];
+  const poleZ = -7.05;
+  const poleScale = 0.62;
+  const poleBaseYs = poleXs.map((px) => embankmentHeight(px, poleZ) - 0.36);
+  for (let i = 0; i < poleXs.length; i++) {
+    placeClone(utilityPole, poleXs[i], poleBaseYs[i], poleZ, poleScale, i % 2 === 0 ? 0.03 : -0.03);
+  }
+  const wireMat = new THREE.MeshBasicMaterial({ color: 0x090e14 });
+  for (let i = 0; i < poleXs.length - 1; i++) {
+    const x0 = poleXs[i];
+    const x1 = poleXs[i + 1];
+    const y0 = poleBaseYs[i];
+    const y1 = poleBaseYs[i + 1];
+    for (const [dz, dy, sag] of [[-0.44, 3.96, 0.44], [0.0, 4.08, 0.38], [0.44, 3.96, 0.46]] as const) {
+      const midX = (x0 + x1) * 0.5;
+      const midY = (y0 + y1) * 0.5 + dy - sag;
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(x0, y0 + dy, poleZ + dz),
+        new THREE.Vector3(midX, midY, poleZ + dz),
+        new THREE.Vector3(x1, y1 + dy, poleZ + dz),
+      );
+      const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.015, 4, false), wireMat);
+      group.add(wireMesh);
     }
   }
 
-  // D. Twisted Gnarled Dead Horror Trees leaning ominously out of the hillside into the coastal fog!
-  const deadTreeSpots: Array<[THREE.Object3D | null, number, number, number, number]> = [
-    [deadTreeMed, -4.1, -8.4, 0.92, 0.65],
-    [deadTreeLarge, 4.9, -10.2, 0.88, -1.15],
-    [deadTreeMed, 13.4, -8.8, 0.95, 2.25],
-    [deadTreeLarge, -12.8, -10.6, 0.90, 0.30],
-    // Rear alley gnarled silhouettes visible on CAM-02 & barred rear door!
-    [deadTreeMed, -4.4, 7.2, 0.84, 1.95],
-    [deadTreeLarge, 3.8, 8.6, 0.82, -0.75],
+  // D. Dense 3-Tier Pacific Northwest Evergreen Wall (Poly Haven Volumetric Coastal Firs + Tall Mist Silhouettes!)
+  const frontFirs: Array<[number, number, number, number]> = [
+    // Tier 1: Hero volumetric Poly Haven coastal firs crowning the basalt cliff crest (z = -9.6..-11.6)
+    [-17.5, -10.2, 6.2, 0.4], [-13.0, -9.8, 6.8, 1.9], [-8.8, -10.0, 6.4, 3.1],
+    [-5.0, -9.9, 6.6, 0.8], [-2.2, -10.2, 7.0, 2.3], [0.8, -10.4, 7.2, 1.2],
+    [3.8, -10.0, 6.5, 2.9], [7.2, -10.1, 7.0, 0.5], [11.2, -10.2, 6.8, 2.1],
+    [15.4, -10.4, 6.6, 3.5], [20.0, -10.5, 7.0, 1.4],
+    // Tier 2: Dense mid-canyon coastal fir & pine canopy wall silhouetted cleanly in luminous coastal mist (z = -13.2..-16.2)
+    [-20.5, -13.8, 8.2, 1.1], [-15.5, -13.5, 8.8, 2.7], [-11.0, -14.0, 8.4, 0.6],
+    [-6.8, -13.6, 9.0, 2.0], [-3.2, -14.2, 9.2, 3.3], [0.4, -13.8, 8.8, 1.5],
+    [3.9, -14.3, 9.0, 0.3], [7.5, -13.7, 8.5, 2.4], [11.5, -14.1, 8.9, 1.0],
+    [16.0, -13.9, 8.4, 2.8], [21.0, -14.4, 8.8, 0.9],
   ];
-  for (const [proto, dx, dz, sc, yaw] of deadTreeSpots) {
-    placeClone(proto, dx, embankmentHeight(dx, dz) - 0.42, dz, sc, yaw);
+  for (let i = 0; i < frontFirs.length; i++) {
+    const [tx, tz, sc, yaw] = frontFirs[i];
+    const ty = embankmentHeight(tx, tz) - 0.35;
+    const useFir = tz > -12.0 || i % 2 === 0;
+    const proto = useFir ? (firProto ?? pondProto) : (pondProto ?? pineProto);
+    // Normalize ponderosa (1.47 m native) vs coastal_fir (1.0 m native) so canopy crown heights interlock naturally
+    const adjScale = useFir ? sc : sc * 0.72;
+    placeClone(proto, tx, ty, tz, adjScale, yaw, 0.015 * Math.sin(i), 0.015 * Math.cos(i));
   }
 
-  // E. Dense Grounded Rear Alley Pine Wall (framing CAM-02 & Rear Door Peephole!)
+  // Tier 3: Towering dark coastal ridge treeline looming out of storm fog behind lightning flashes (z = -18.5..-22.0)
+  const ridgeTrees: Array<[number, number, number, boolean]> = [
+    [-19.0, -19.0, 7.6, true], [-12.5, -18.6, 8.4, false], [-6.2, -19.2, 8.0, true],
+    [-0.8, -18.8, 8.6, false], [5.0, -19.4, 8.2, true], [11.2, -19.0, 8.4, false],
+    [17.8, -19.6, 7.8, true],
+  ];
+  for (let i = 0; i < ridgeTrees.length; i++) {
+    const [tx, tz, sc, usePine] = ridgeTrees[i];
+    placeClone(usePine ? (pineProto ?? firProto) : (pondProto ?? firProto), tx, embankmentHeight(tx, tz) - 0.45, tz, sc, i * 1.43);
+  }
+
+  // E. Dense Grounded Rear Alley Evergreen Wall (framing CAM-02 & Rear Door Peephole!)
   const rearTrees: Array<[number, number, number, boolean]> = [
-    [-10.2, 8.4, 6.0, true], [-6.8, 8.0, 6.4, false], [-3.2, 9.2, 6.8, true],
-    [0.6, 9.8, 7.0, false], [3.6, 9.0, 6.5, true], [7.2, 8.6, 6.6, false],
-    [10.8, 9.4, 6.2, true], [-8.4, 13.0, 7.8, false], [-2.0, 13.8, 8.2, true],
-    [4.4, 13.4, 8.0, false], [9.2, 13.6, 7.6, true],
+    [-10.2, 8.4, 6.4, false], [-6.4, 8.2, 6.8, true], [-2.8, 8.8, 7.2, false],
+    [0.8, 9.4, 7.4, true], [3.8, 8.8, 6.8, false], [7.4, 8.6, 6.9, true],
+    [10.8, 9.2, 6.5, false], [-7.8, 13.0, 8.2, true], [-1.8, 13.6, 8.6, false],
+    [4.4, 13.4, 8.4, true], [9.2, 13.6, 7.9, false],
   ];
   for (let i = 0; i < rearTrees.length; i++) {
-    const [tx, tz, sc, usePine] = rearTrees[i];
-    placeClone(usePine ? pineProto : pondProto, tx, embankmentHeight(tx, tz) - 0.55, tz, sc, i * 1.61);
+    const [tx, tz, sc, useFir] = rearTrees[i];
+    placeClone(useFir ? (firProto ?? pondProto) : (pondProto ?? pineProto), tx, embankmentHeight(tx, tz) - 0.50, tz, sc, i * 1.61);
   }
 
   // Weathered 2K toll-plaza utility drums & refuse bin grounding Booth 9 exterior & rear alley!
@@ -578,7 +643,7 @@ export async function createWetHighwaySystem(
   towerBeacon.position.set(14, 22.4, -28);
   group.add(towerBeacon);
 
-  // Single lightning flash DirectionalLight (intensity === 0 normally -> skipped cleanly by dark-light-skip!)
+  // Single lightning flash DirectionalLight (intensity === 0 normally -> skipped cleanly by installDarkLightSkip!)
   const stormFlashLight = new THREE.DirectionalLight(0x88b4ff, 0.0);
   stormFlashLight.position.set(8, 16, -20);
   group.add(stormFlashLight);

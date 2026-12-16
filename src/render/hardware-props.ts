@@ -128,23 +128,192 @@ export interface AnalogGaugeBinnacle {
 }
 
 /**
- * Tilted cast-steel upper instrument binnacle mounted behind the console switches,
- * housing 3 live backlit analog dial gauges (BATTERY V, FLOOD C, MAG COIL) with rotating needles.
+ * Brushed dark-anodized silkscreened industrial faceplate + auxiliary chrome toggle switches,
+ * perforated speaker louver & serial tag mounted flush onto the 32.8-degree sloped console deck.
+ */
+export function createConsoleFaceplateDeck(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'ConsoleFaceplateDeck';
+
+  const c = document.createElement('canvas');
+  // 1024x316 matches PlaneGeometry(0.752, 0.232) at exact 3.24:1 aspect (zero horizontal stretch!)
+  c.width = 1024;
+  c.height = 316;
+  const ctx = getCanvas2d(c);
+
+  // Brushed dark charcoal anodized-aluminum base
+  const bg = ctx.createLinearGradient(0, 0, 0, 316);
+  bg.addColorStop(0, '#22282d');
+  bg.addColorStop(0.5, '#191e22');
+  bg.addColorStop(1, '#13171a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1024, 316);
+
+  // Subtle horizontal brushed-metal grain lines
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
+  for (let y = 0; y < 316; y += 2) {
+    ctx.fillRect(0, y, 1024, 1);
+  }
+
+  // Machined outer panel border & recessed technical section frames
+  ctx.strokeStyle = 'rgba(180, 194, 202, 0.28)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, 1004, 296);
+
+  // Left-margin perforated intercom speaker grille slots
+  ctx.fillStyle = '#090c0e';
+  for (let row = 0; row < 9; row++) {
+    ctx.fillRect(34, 112 + row * 10, 62, 4);
+  }
+  ctx.fillStyle = 'rgba(210, 222, 226, 0.55)';
+  ctx.font = '700 12px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('SPKR', 65, 104);
+
+  // Riveted brushed-aluminum CALTRANS serial badge on upper-right flank
+  ctx.fillStyle = '#8b949b';
+  ctx.fillRect(904, 106, 88, 44);
+  ctx.fillStyle = '#14181b';
+  ctx.fillRect(908, 110, 80, 36);
+  ctx.fillStyle = '#d7e0e4';
+  ctx.font = '800 12px monospace';
+  ctx.fillText('BOOTH 09', 948, 125);
+  ctx.fillStyle = '#e69b28';
+  ctx.font = '700 11px monospace';
+  ctx.fillText('TB-94', 948, 140);
+
+  // Silkscreened section labels separating telemetry, auxiliary switches, and lane disposition
+  ctx.strokeStyle = 'rgba(210, 220, 224, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(116, 94);
+  ctx.lineTo(892, 94);
+  ctx.moveTo(116, 208);
+  ctx.lineTo(892, 208);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(222, 232, 228, 0.62)';
+  ctx.font = '800 13px monospace';
+  ctx.fillText('FLOOD TEMP', 228, 84);
+  ctx.fillText('INTERCOM VU', 512, 84);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillText('LOCKDOWN GUARD', 792, 84);
+
+  // Diagonal hazard caution border framing the [SPACE] SHUTTER switch bay!
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(658, 102, 240, 96);
+  ctx.clip();
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 8;
+  for (let x = 630; x < 1010; x += 22) {
+    ctx.beginPath();
+    ctx.moveTo(x, 96);
+    ctx.lineTo(x - 104, 204);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#181c20';
+  ctx.fillRect(668, 110, 220, 80);
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(218, 226, 222, 0.56)';
+  ctx.font = '800 12px monospace';
+  ctx.fillText('ROUTE 1 · LANE DISPOSITION', 512, 223);
+
+  // Auxiliary toggle labels on right lower flank
+  ctx.font = '700 11px monospace';
+  ctx.fillText('HEAT', 948, 188);
+  ctx.fillText('AUX', 948, 244);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.752, 0.232),
+    new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.44,
+      metalness: 0.64,
+    }),
+  );
+  plate.rotation.x = -Math.PI / 2;
+  plate.position.set(0, 0.002, 0);
+  group.add(plate);
+
+  // 2 physical brushed-chrome toggle switches & glowing amber 24V bus pilot jewel on console right flank
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0x9aa4ac, roughness: 0.22, metalness: 0.94 });
+  const nutGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.005, 6);
+  const stalkGeo = new THREE.CylinderGeometry(0.0024, 0.0032, 0.020, 8);
+  const tipGeo = new THREE.SphereGeometry(0.0042, 8, 8);
+  for (const [tz, tilt] of [[0.012, -0.32], [0.056, 0.28]] as const) {
+    const tg = new THREE.Group();
+    tg.position.set(0.326, 0.004, tz);
+    const nut = new THREE.Mesh(nutGeo, chromeMat);
+    const lever = new THREE.Group();
+    lever.rotation.x = tilt;
+    const stalk = new THREE.Mesh(stalkGeo, chromeMat);
+    stalk.position.y = 0.010;
+    const tip = new THREE.Mesh(tipGeo, chromeMat);
+    tip.position.y = 0.020;
+    lever.add(stalk, tip);
+    tg.add(nut, lever);
+    group.add(tg);
+  }
+
+  // Amber 24V power pilot jewel & 6 brushed stainless panel fasteners
+  const pilotRing = new THREE.Mesh(new THREE.TorusGeometry(0.007, 0.0018, 8, 12), chromeMat);
+  pilotRing.rotation.x = Math.PI / 2;
+  pilotRing.position.set(-0.326, 0.005, 0.072);
+  const pilotLens = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0055, 10, 8),
+    new THREE.MeshStandardMaterial({
+      color: 0x5c3608,
+      emissive: new THREE.Color(0xffaa2b),
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    }),
+  );
+  pilotLens.position.set(-0.326, 0.004, 0.072);
+  group.add(pilotRing, pilotLens);
+
+  const screwGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 0.004, 6);
+  for (const sx of [-0.362, 0.0, 0.362]) {
+    for (const sz of [-0.106, 0.106]) {
+      const sc = new THREE.Mesh(screwGeo, chromeMat);
+      sc.position.set(sx, 0.004, sz);
+      group.add(sc);
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Tilted cast-steel upper instrument binnacle integrated cleanly at the top brow of the
+ * 32.8-degree sloped console (100% unobstructed above all switches!), housing 3 live backlit
+ * analog dial gauges (BATTERY 24V, FLOOD C, MAG COIL) with rotating needles.
  */
 export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
   const group = new THREE.Group();
-  group.position.set(0.0, 0.046, -0.108);
-  group.rotation.x = 0.24;
+  // Sleek low-profile instrument pod tucked seamlessly along the upper console brow (leaves pass slot 100% visible!)
+  group.position.set(0.0, 0.024, -0.095);
+  group.rotation.x = -0.26;
 
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x161a1d,
-    roughness: 0.44,
-    metalness: 0.78,
+    color: 0x1b2126,
+    roughness: 0.38,
+    metalness: 0.84,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x4b555d,
+    roughness: 0.26,
+    metalness: 0.90,
   });
   const bezelMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5258,
-    roughness: 0.28,
-    metalness: 0.88,
+    color: 0x6c7780,
+    roughness: 0.22,
+    metalness: 0.92,
   });
   const needleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.36, 0.14) });
   const glassMat = new THREE.MeshStandardMaterial({
@@ -155,36 +324,38 @@ export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
     opacity: 0.16,
   });
 
-  // Main angled metal instrument hood + side wings + visor lip
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.095, 0.052), steelMat);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.008, 0.072), steelMat);
-  visor.position.set(0, 0.048, 0.012);
-  group.add(body, visor);
+  // Compact factory-integrated metal instrument pod + machined brushed top trim & anti-glare visor
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.326, 0.060, 0.038), steelMat);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.336, 0.005, 0.052), steelMat);
+  visor.position.set(0, 0.031, 0.008);
+  const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(0.336, 0.0028, 0.004), trimMat);
+  frontTrim.position.set(0, 0.031, 0.034);
+  group.add(body, visor, frontTrim);
 
   const specs: Array<{ x: number; title: string; unit: string; inv: boolean }> = [
-    { x: -0.145, title: 'BATT', unit: '24V DC', inv: true },
+    { x: -0.104, title: 'BATT', unit: '24V DC', inv: true },
     { x: 0.0, title: 'FLOOD', unit: 'TEMP C', inv: false },
-    { x: 0.145, title: 'COIL', unit: 'MAG C', inv: false },
+    { x: 0.104, title: 'COIL', unit: 'MAG C', inv: false },
   ];
 
   const dials: Array<{ needlePivot: THREE.Group; faceMat: THREE.MeshStandardMaterial; curAngle: number }> = [];
-  const bezelGeo = new THREE.TorusGeometry(0.036, 0.0045, 10, 24);
-  const faceGeo = new THREE.CircleGeometry(0.034, 24);
-  const glassGeo = new THREE.CircleGeometry(0.035, 20);
-  const pinGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.006, 10);
-  const needleGeo = new THREE.BoxGeometry(0.0026, 0.026, 0.0018);
+  const bezelGeo = new THREE.TorusGeometry(0.0255, 0.0035, 10, 24);
+  const faceGeo = new THREE.CircleGeometry(0.0242, 24);
+  const glassGeo = new THREE.CircleGeometry(0.0252, 20);
+  const pinGeo = new THREE.CylinderGeometry(0.0034, 0.0034, 0.005, 10);
+  const needleGeo = new THREE.BoxGeometry(0.0020, 0.018, 0.0016);
 
   for (const sp of specs) {
     const dialGroup = new THREE.Group();
-    dialGroup.position.set(sp.x, 0.0, 0.027);
+    dialGroup.position.set(sp.x, 0.0, 0.022);
 
     const tex = makeGaugeDialTexture(sp.title, sp.unit, sp.inv);
     const faceMat = new THREE.MeshStandardMaterial({
       map: tex,
       emissiveMap: tex,
       emissive: new THREE.Color(0xffbe66),
-      emissiveIntensity: 0.52,
-      roughness: 0.6,
+      emissiveIntensity: 0.56,
+      roughness: 0.58,
       metalness: 0.05,
     });
     const face = new THREE.Mesh(faceGeo, faceMat);
@@ -194,7 +365,7 @@ export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
     const needlePivot = new THREE.Group();
     needlePivot.position.z = 0.004;
     const needle = new THREE.Mesh(needleGeo, needleMat);
-    needle.position.y = 0.011;
+    needle.position.y = 0.0085;
     needlePivot.add(needle);
 
     const pin = new THREE.Mesh(pinGeo, bezelMat);
@@ -202,7 +373,7 @@ export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
     pin.position.z = 0.005;
 
     const glass = new THREE.Mesh(glassGeo, glassMat);
-    glass.position.z = 0.007;
+    glass.position.z = 0.0065;
 
     dialGroup.add(face, bezel, needlePivot, pin, glass);
     group.add(dialGroup);
@@ -223,20 +394,20 @@ export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
         const target = THREE.MathUtils.lerp(2.25, -2.25, vals[i]);
         d.curAngle = THREE.MathUtils.lerp(d.curAngle, target, 0.18);
         d.needlePivot.rotation.z = d.curAngle;
-        d.faceMat.emissiveIntensity = breakerTripped ? 0.04 : 0.56;
+        d.faceMat.emissiveIntensity = breakerTripped ? 0.04 : 0.60;
       }
     },
   };
 }
 
 /**
- * Builds a tactile 3D helical coiled black rubber handset cord snaking from the desk
+ * Builds a tactile 3D helical coiled black rubber handset cord snaking from the sloped
  * control console's left cheek across the counter to the vintage VHF dispatch radio.
  */
 export function createCoiledHandsetCord(): THREE.Mesh {
   const pts: THREE.Vector3[] = [];
-  const start = new THREE.Vector3(-0.39, 0.942, -0.45);
-  const mid = new THREE.Vector3(-0.56, 0.916, -0.35);
+  const start = new THREE.Vector3(-0.408, 0.962, -0.39);
+  const mid = new THREE.Vector3(-0.57, 0.918, -0.32);
   const end = new THREE.Vector3(-0.73, 0.945, -0.28);
   const spine = new THREE.QuadraticBezierCurve3(start, mid, end);
 

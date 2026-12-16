@@ -44,27 +44,63 @@ export interface BoothLiveFeedsSystem {
 
 export function makeButtonLabelTexture(text: string, sub: string, accent: string, fg: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = 512;
+  c.height = 256;
   const ctx = getCanvas2d(c);
-  const grad = ctx.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0, '#1c2124');
-  grad.addColorStop(1, '#101315');
+
+  // Sculpted backlit industrial acrylic lens cap base gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#272e34');
+  grad.addColorStop(0.18, '#1a2025');
+  grad.addColorStop(0.84, '#111519');
+  grad.addColorStop(1, '#090c0e');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.strokeStyle = '#333b40';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Inner machined chamfer bevel highlight
+  ctx.strokeStyle = 'rgba(220, 232, 238, 0.22)';
   ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, 248, 120);
+  ctx.strokeRect(10, 10, 492, 236);
+  ctx.strokeStyle = '#07090b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(4, 4, 504, 248);
+
+  // Glowing top LED diffuser light-pipe bar with soft bloom halo
+  ctx.save();
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 22;
   ctx.fillStyle = accent;
-  ctx.fillRect(24, 16, 208, 12);
+  ctx.fillRect(42, 26, 428, 22);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.fillRect(48, 29, 416, 6);
+
+  // Subtle translucent acrylic radial backlight pool behind legend
+  const pool = ctx.createRadialGradient(256, 134, 18, 256, 134, 210);
+  pool.addColorStop(0, `${accent}30`);
+  pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = pool;
+  ctx.fillRect(16, 52, 480, 184);
+
+  // High-contrast engraved legend text
   ctx.fillStyle = fg;
-  ctx.font = '800 32px "Courier New", monospace';
+  ctx.font = '900 58px "Courier New", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 66);
-  ctx.font = '700 20px "Courier New", monospace';
-  ctx.fillStyle = 'rgba(214,224,220,0.62)';
-  ctx.fillText(sub, 128, 102);
+  ctx.fillText(text, 256, 128);
+
+  // Crisp pill-framed hotkey badge along lower deck
+  const badgeW = Math.max(138, sub.length * 24 + 44);
+  const bx = 256 - badgeW * 0.5;
+  ctx.fillStyle = 'rgba(8, 11, 14, 0.82)';
+  ctx.fillRect(bx, 174, badgeW, 46);
+  ctx.strokeStyle = `${accent}cc`;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(bx, 174, badgeW, 46);
+  ctx.font = '800 30px "Courier New", monospace';
+  ctx.fillStyle = accent;
+  ctx.fillText(sub, 256, 198);
+
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

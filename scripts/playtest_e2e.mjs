@@ -151,12 +151,13 @@ try {
   await page.waitForTimeout(400);
 
   const hoverChecks = [
-    ['Floodlight 3D btn', 475, 535],
-    ['Intercom 3D btn', 640, 535],
-    ['Open Gate 3D btn', 535, 575],
-    ['Deny 3D btn', 735, 575],
-    ['Pass in Tray', 640, 495],
-    ['CRT Thermal btn', 1055, 628],
+    ['Floodlight 3D btn', 498, 565],
+    ['Intercom 3D btn', 640, 565],
+    ['Shutter 3D btn', 762, 565],
+    ['Open Gate 3D btn', 540, 622],
+    ['Deny 3D btn', 735, 622],
+    ['Pass in Tray', 486, 466],
+    ['CRT Thermal btn', 1126, 658],
   ];
   for (const [name, x, y] of hoverChecks) {
     await page.mouse.move(x, y);

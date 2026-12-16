@@ -9,6 +9,7 @@ import {
 import {
   createAnalogGaugeBinnacle,
   createCoiledHandsetCord,
+  createConsoleFaceplateDeck,
   createMachinedBreakerAssembly,
   createMachinedMagLockAssembly,
   createRearDoorSignage,
@@ -141,21 +142,24 @@ export function createBoothHardware(
   const { crtButtonMeshes } = liveFeeds;
 
   // ===========================================================================
-  // 4. MACHINED INDUSTRIAL 3D DESK CONTROL CONSOLE (Backlit Switches + Live Gauges + Coiled Cord!)
+  // 4. MACHINED 32.8-DEG SLOPED INDUSTRIAL 3D CONTROL CONSOLE (Backlit Keys + Gauges + Coiled Cord!)
   // ===========================================================================
   const consoleGroup = new THREE.Group();
-  consoleGroup.position.set(0.0, 0.995, -0.45);
+  // Centered flush on the 32.8-degree sloped Blender wedge deck (y=0.928..1.062, z=-0.282..-0.490)
+  consoleGroup.position.set(0.0, 0.996, -0.386);
+  consoleGroup.rotation.x = 0.573;
   group.add(consoleGroup);
 
-  // Live 3-dial analog gauge binnacle (BATTERY 24V, FLOOD C, MAG COIL C) & helical coiled cord!
+  // Silkscreened brushed-anodized faceplate, unobstructed upper analog gauge pod & coiled handset cord!
+  consoleGroup.add(createConsoleFaceplateDeck());
   const gaugeBinnacle = createAnalogGaugeBinnacle();
   consoleGroup.add(gaugeBinnacle.group);
   group.add(createCoiledHandsetCord());
 
   const consoleBtns = new Map<InteractAction, { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; baseY: number }>();
-  const bezelCollarMat = new THREE.MeshStandardMaterial({ color: 0x0f1316, roughness: 0.44, metalness: 0.84 });
-  const screwMat = new THREE.MeshStandardMaterial({ color: 0x7a838a, roughness: 0.28, metalness: 0.92 });
-  const screwGeo = new THREE.CylinderGeometry(0.0038, 0.0038, 0.004, 6);
+  const bezelCollarMat = new THREE.MeshStandardMaterial({ color: 0x0f1317, roughness: 0.38, metalness: 0.86 });
+  const screwMat = new THREE.MeshStandardMaterial({ color: 0x828c94, roughness: 0.24, metalness: 0.94 });
+  const screwGeo = new THREE.CylinderGeometry(0.0034, 0.0034, 0.004, 6);
 
   const addConsoleButton = (
     action: InteractAction,
@@ -170,85 +174,87 @@ export function createBoothHardware(
     fullName: string,
     hotkey: string,
   ) => {
-    const tex = makeButtonLabelTexture(label, sub, accentHex, '#e4ece8');
+    const tex = makeButtonLabelTexture(label, sub, accentHex, '#eef5f1');
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       emissiveMap: tex,
       emissive: new THREE.Color(emissiveHex),
-      emissiveIntensity: 0.26,
-      roughness: 0.28,
-      metalness: 0.24,
+      emissiveIntensity: 0.34,
+      roughness: 0.22,
+      metalness: 0.18,
     });
     const moduleGroup = new THREE.Group();
     moduleGroup.position.set(x, 0.004, z);
-    moduleGroup.rotation.x = 0.14;
+    // Strict flush alignment with consoleGroup (0.573 rad) - zero stacked switch tilt!
+    moduleGroup.rotation.x = 0;
     consoleGroup.add(moduleGroup);
 
-    // Cast-aluminum recessed switch collar bezel + 4 stainless corner hex screws
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.022, 0.016, d + 0.018), bezelCollarMat);
+    // Cast-aluminum recessed switch collar bezel + brushed inner trim lip + 4 stainless corner hex screws
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.018, 0.014, d + 0.016), bezelCollarMat);
     moduleGroup.add(housing);
-    for (const sx of [-(w * 0.5 + 0.005), w * 0.5 + 0.005]) {
-      for (const sz of [-(d * 0.5 + 0.004), d * 0.5 + 0.004]) {
+    for (const sx of [-(w * 0.5 + 0.0045), w * 0.5 + 0.0045]) {
+      for (const sz of [-(d * 0.5 + 0.0038), d * 0.5 + 0.0038]) {
         const sc = new THREE.Mesh(screwGeo, screwMat);
-        sc.position.set(sx, 0.009, sz);
+        sc.position.set(sx, 0.0085, sz);
         moduleGroup.add(sc);
       }
     }
 
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.018, d), mat);
-    mesh.position.set(0, 0.010, 0);
+    // Sculpted backlit acrylic push-switch plunger cap
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.019, d), mat);
+    mesh.position.set(0, 0.011, 0);
     moduleGroup.add(mesh);
-    consoleBtns.set(action, { mesh, mat, baseY: 0.010 });
+    consoleBtns.set(action, { mesh, mat, baseY: 0.011 });
     register(mesh, action, fullName, hotkey);
   };
 
-  // Row 1 (Back of console): FLOODLIGHT | INTERCOM | STEEL SHUTTER
-  addConsoleButton('floodlight', -0.235, -0.046, 0.182, 0.064, 'FLOOD', '[F]', '#e69b28', 0xffaa33, 'TOGGLE FLOODLIGHT', 'F');
-  addConsoleButton('intercom', 0.0, -0.046, 0.182, 0.064, 'INTERCOM', '[E]', '#38bdf8', 0x38bdf8, 'QUESTION DRIVER (INTERCOM)', 'E');
-  addConsoleButton('shutter', 0.235, -0.046, 0.182, 0.064, 'SHUTTER', '[SPACE]', '#e02d24', 0xff2b22, 'EMERGENCY STEEL SHUTTER', 'SPACE');
+  // Row 1 (Mid sloped deck): FLOODLIGHT | INTERCOM | EMERGENCY STEEL SHUTTER
+  addConsoleButton('floodlight', -0.205, -0.002, 0.162, 0.056, 'FLOOD', '[F]', '#f59e0b', 0xffaa33, 'TOGGLE FLOODLIGHT', 'F');
+  addConsoleButton('intercom', 0.0, -0.002, 0.162, 0.056, 'INTERCOM', '[E]', '#38bdf8', 0x38bdf8, 'QUESTION DRIVER (INTERCOM)', 'E');
+  addConsoleButton('shutter', 0.205, -0.002, 0.162, 0.056, 'SHUTTER', '[SPACE]', '#ef4444', 0xff2b22, 'EMERGENCY STEEL SHUTTER', 'SPACE');
 
   // Hinged translucent crimson acrylic safety flip-cover guarding the [SPACE] SHUTTER switch!
   const shutterGuardPivot = new THREE.Group();
-  shutterGuardPivot.position.set(0.235, 0.020, -0.082);
+  shutterGuardPivot.position.set(0.205, 0.018, -0.036);
   consoleGroup.add(shutterGuardPivot);
   const guardLidMat = new THREE.MeshStandardMaterial({
-    color: 0xd92620,
-    emissive: new THREE.Color(0x550806),
-    emissiveIntensity: 0.25,
-    roughness: 0.16,
+    color: 0xe12d24,
+    emissive: new THREE.Color(0x5a0806),
+    emissiveIntensity: 0.28,
+    roughness: 0.14,
     metalness: 0.10,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.42,
   });
-  const guardTop = new THREE.Mesh(new THREE.BoxGeometry(0.194, 0.004, 0.072), guardLidMat);
-  guardTop.position.set(0, 0.014, 0.036);
-  const guardSideL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.072), guardLidMat);
-  guardSideL.position.set(-0.095, 0.006, 0.036);
-  const guardSideR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.072), guardLidMat);
-  guardSideR.position.set(0.095, 0.006, 0.036);
-  const guardHinge = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.198, 10), screwMat);
+  const guardTop = new THREE.Mesh(new THREE.BoxGeometry(0.174, 0.004, 0.066), guardLidMat);
+  guardTop.position.set(0, 0.014, 0.033);
+  const guardSideL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.066), guardLidMat);
+  guardSideL.position.set(-0.085, 0.006, 0.033);
+  const guardSideR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.066), guardLidMat);
+  guardSideR.position.set(0.085, 0.006, 0.033);
+  const guardHinge = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.178, 10), screwMat);
   guardHinge.rotation.z = Math.PI / 2;
   shutterGuardPivot.add(guardTop, guardSideL, guardSideR, guardHinge);
 
-  // Row 2 (Front of console): APPROVE / LIFT GATE (Green) | DENY / TURNBACK (Amber-Red)
-  addConsoleButton('approve', -0.145, 0.048, 0.252, 0.066, 'OPEN GATE', '[G]', '#22c55e', 0x22c55e, 'APPROVE & LIFT GATE', 'G');
-  addConsoleButton('deny', 0.145, 0.048, 0.252, 0.066, 'DENY LANE', '[X]', '#ea580c', 0xf97316, 'DENY & TURN BACK', 'X');
+  // Row 2 (Lower sloped deck - primary lane disposition pads): APPROVE / OPEN GATE | DENY LANE
+  addConsoleButton('approve', -0.132, 0.072, 0.236, 0.060, 'OPEN GATE', '[G]', '#22c55e', 0x22c55e, 'APPROVE & LIFT GATE', 'G');
+  addConsoleButton('deny', 0.132, 0.072, 0.236, 0.060, 'DENY LANE', '[X]', '#f97316', 0xf97316, 'DENY & TURN BACK', 'X');
 
-  // Physical Floodlight Heat Bar LED strip along console top rim
+  // Physical Floodlight Heat Bar LED strip cleanly framed above [F] FLOOD
   const heatBarMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.9, 0.35) });
-  const heatBarMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.008, 0.012), heatBarMat);
-  heatBarMesh.position.set(-0.24, 0.032, -0.094);
+  const heatBarMesh = new THREE.Mesh(new THREE.BoxGeometry(0.156, 0.007, 0.009), heatBarMat);
+  heatBarMesh.position.set(-0.205, 0.008, -0.048);
   consoleGroup.add(heatBarMesh);
 
-  // Live 6-segment 3D Intercom Audio VU LED Bar cleanly framed in front of gauge binnacle above INTERCOM key!
+  // Live 6-segment 3D Intercom Audio VU LED Bar cleanly framed above [E] INTERCOM!
   const vuSegments: Array<{ mat: THREE.MeshBasicMaterial; threshold: number; color: [number, number, number] }> = [];
-  const vuGeo = new THREE.BoxGeometry(0.022, 0.008, 0.011);
+  const vuGeo = new THREE.BoxGeometry(0.020, 0.007, 0.009);
   for (let i = 0; i < 6; i++) {
     const color: [number, number, number] =
       i < 3 ? [0.22, 2.2, 1.05] : i < 5 ? [2.6, 1.55, 0.2] : [3.1, 0.25, 0.16];
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.06, 0.09, 0.08) });
     const seg = new THREE.Mesh(vuGeo, mat);
-    seg.position.set(-0.0675 + i * 0.027, 0.025, -0.083);
+    seg.position.set(-0.0625 + i * 0.025, 0.008, -0.048);
     consoleGroup.add(seg);
     vuSegments.push({ mat, threshold: 0.06 + i * 0.15, color });
   }
@@ -350,20 +356,58 @@ export function createBoothHardware(
   group.add(radioLed);
 
   // ===========================================================================
-  // 5. CLICKABLE TRANSIT PASS IN STAINLESS TRAY + CLIPBOARD HITBOX
+  // 5. CLICKABLE TRANSIT PASS IN STAINLESS WINDOW RECEIVER SLOT + CLIPBOARD HITBOX
   // ===========================================================================
-  const passTex = makeButtonLabelTexture('TRANSIT PASS', 'CLICK [Q]', '#d8d2be', '#18242e');
+  const passCanvas = document.createElement('canvas');
+  passCanvas.width = 512;
+  passCanvas.height = 320;
+  const pCtx = getCanvas2d(passCanvas);
+  pCtx.fillStyle = '#ece3c8';
+  pCtx.fillRect(0, 0, 512, 320);
+  pCtx.fillStyle = '#18364a';
+  pCtx.fillRect(0, 0, 512, 82);
+  pCtx.fillStyle = '#f2c14e';
+  pCtx.fillRect(0, 82, 512, 10);
+  pCtx.strokeStyle = '#18364a';
+  pCtx.lineWidth = 10;
+  pCtx.strokeRect(8, 8, 496, 304);
+  pCtx.fillStyle = '#f8f5ea';
+  pCtx.font = '800 38px monospace';
+  pCtx.textAlign = 'center';
+  pCtx.fillText('ROUTE 1 PASS', 256, 54);
+  pCtx.fillStyle = '#1b2833';
+  pCtx.font = '900 44px monospace';
+  pCtx.fillText('TRANSIT PASS', 256, 174);
+  pCtx.fillStyle = '#c4581a';
+  pCtx.fillRect(118, 210, 276, 62);
+  pCtx.fillStyle = '#fff9ee';
+  pCtx.font = '800 34px monospace';
+  pCtx.fillText('CLICK [Q]', 256, 253);
+  const passTex = new THREE.CanvasTexture(passCanvas);
+  passTex.colorSpace = THREE.SRGBColorSpace;
+  passTex.anisotropy = 8;
   const passMat = new THREE.MeshStandardMaterial({
     map: passTex,
-    roughness: 0.72,
+    emissiveMap: passTex,
+    roughness: 0.42,
     metalness: 0.04,
-    emissive: new THREE.Color(0xffe8b0),
-    emissiveIntensity: 0.14,
+    emissive: new THREE.Color(0xfff1cc),
+    emissiveIntensity: 0.24,
   });
-  const passCardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.008, 0.105), passMat);
   const [px, py, pz] = manifest.anchors.passTrayPos;
-  passCardMesh.position.set(px, py + 0.008, pz + 0.02);
-  passCardMesh.rotation.y = 0.08;
+  // Brushed stainless angled pass-receiver caddy + upright easel clip on window sill left of the gauge pod
+  const caddyMat = new THREE.MeshStandardMaterial({ color: 0x7e8890, roughness: 0.28, metalness: 0.88 });
+  const passCaddy = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.016, 0.115), caddyMat);
+  passCaddy.position.set(px - 0.305, py + 0.008, pz + 0.075);
+  passCaddy.rotation.set(0.14, 0.16, 0);
+  const passClip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.008), caddyMat);
+  passClip.position.set(px - 0.308, py + 0.038, pz + 0.048);
+  passClip.rotation.set(-0.26, 0.16, 0);
+  group.add(passCaddy, passClip);
+
+  const passCardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.008, 0.098), passMat);
+  passCardMesh.position.set(px - 0.302, py + 0.072, pz + 0.068);
+  passCardMesh.rotation.set(1.22, 0.16, 0);
   passCardMesh.visible = false;
   group.add(passCardMesh);
   register(passCardMesh, 'pass', 'INSPECT TRANSIT PASS', 'Q');

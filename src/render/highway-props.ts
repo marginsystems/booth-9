@@ -9,13 +9,15 @@ import { getCanvas2d } from './canvas-utils.ts';
 export function embankmentHeight(x: number, z: number): number {
   if (z < -5.8) {
     const d = -(z + 5.8);
-    const slope = Math.min(4.8, Math.pow(d * 0.24, 1.16) * 1.55);
+    // Retained coastal earth shelf behind Route 1 concrete retaining wall (z = -5.92, coping y = 1.68 m)
+    const baseShelf = 1.46;
+    const slope = Math.min(3.8, Math.pow(d * 0.20, 1.12) * 1.15);
     const ridge =
-      0.38 * Math.sin(x * 0.16 + z * 0.14) +
-      0.22 * Math.cos(x * 0.37 - z * 0.27) +
-      0.11 * Math.sin(x * 0.72 + z * 0.52);
-    const blend = Math.min(1.0, d / 2.2);
-    return -0.05 + (slope + ridge * blend) * blend;
+      0.24 * Math.sin(x * 0.16 + z * 0.14) +
+      0.14 * Math.cos(x * 0.37 - z * 0.27) +
+      0.08 * Math.sin(x * 0.72 + z * 0.52);
+    const blend = Math.min(1.0, d / 2.6);
+    return baseShelf + slope + ridge * blend;
   }
   if (z > 4.8) {
     const d = z - 4.8;
@@ -189,14 +191,14 @@ export function buildEmbankmentMesh(
     const wz = pos.getZ(i) + cz;
     const wy = embankmentHeight(wx, wz);
     pos.setXYZ(i, wx, wy, wz);
-    uv.setXY(i, wx * 0.22, wz * 0.22);
+    uv.setXY(i, wx * 0.48, wz * 0.48);
 
     const edgeDist = wz < 0 ? Math.max(0, -(wz + 5.8)) : Math.max(0, wz - 4.8);
-    const ditchAo = THREE.MathUtils.clamp(0.28 + edgeDist * 0.16, 0.28, 0.92);
+    const ditchAo = THREE.MathUtils.clamp(0.22 + edgeDist * 0.14, 0.22, 0.82);
     const mossMix = THREE.MathUtils.clamp((wy - 0.35) * 0.28, 0, 1);
-    const r = THREE.MathUtils.lerp(0.54, 0.42, mossMix) * ditchAo;
-    const g = THREE.MathUtils.lerp(0.56, 0.54, mossMix) * ditchAo;
-    const b = THREE.MathUtils.lerp(0.52, 0.46, mossMix) * ditchAo;
+    const r = THREE.MathUtils.lerp(0.42, 0.30, mossMix) * ditchAo;
+    const g = THREE.MathUtils.lerp(0.44, 0.38, mossMix) * ditchAo;
+    const b = THREE.MathUtils.lerp(0.42, 0.34, mossMix) * ditchAo;
     colors[i * 3 + 0] = r;
     colors[i * 3 + 1] = g;
     colors[i * 3 + 2] = b;
@@ -214,6 +216,7 @@ export function tuneMoodyScenery(
   colorScale: number,
   roughnessOverride: number,
   envScale = 0.55,
+  isFoliage = false,
 ): void {
   if (!root) return;
   root.traverse((o) => {
@@ -225,6 +228,14 @@ export function tuneMoodyScenery(
         raw.roughness = Math.min(raw.roughness, roughnessOverride);
         raw.metalness = Math.min(raw.metalness, 0.08);
         raw.envMapIntensity = envScale;
+        if (isFoliage) {
+          raw.side = THREE.DoubleSide;
+          if (raw.transparent || raw.alphaMap || raw.map) {
+            raw.alphaTest = Math.max(raw.alphaTest, 0.42);
+            raw.transparent = false;
+            raw.depthWrite = true;
+          }
+        }
       }
     }
   });
@@ -283,22 +294,23 @@ export function createStormSkyDome(): {
 
       void main() {
         float elev = clamp(vDir.y, 0.0, 1.0);
-        vec3 horizon = vec3(0.032, 0.048, 0.072);
-        vec3 zenith = vec3(0.006, 0.012, 0.022);
-        vec3 col = mix(horizon, zenith, pow(elev, 0.55));
+        // Luminous linear-HDR nocturnal slate horizon backdrop so distant evergreen silhouettes & power lines pop!
+        vec3 horizon = vec3(0.052, 0.082, 0.118);
+        vec3 zenith = vec3(0.010, 0.018, 0.032);
+        vec3 col = mix(horizon, zenith, pow(elev, 0.56));
 
         vec2 cloudUv = vDir.xz / (elev + 0.24) * 1.45 + vec2(uTime * 0.014, uTime * 0.006);
         float c1 = fbm(cloudUv);
         float c2 = fbm(cloudUv * 2.1 - vec2(uTime * 0.022, 0.0));
-        float clouds = smoothstep(0.32, 0.84, c1 * 0.68 + c2 * 0.32);
-        float cloudVis = smoothstep(0.02, 0.26, elev);
+        float clouds = smoothstep(0.28, 0.82, c1 * 0.68 + c2 * 0.32);
+        float cloudVis = smoothstep(0.02, 0.24, elev);
 
-        col += vec3(0.028, 0.044, 0.068) * clouds * cloudVis;
-        float flashMask = smoothstep(0.38, 0.85, c1) * cloudVis;
-        col += vec3(0.45, 0.62, 0.96) * flashMask * uLightning * 0.95;
+        col += vec3(0.048, 0.074, 0.112) * clouds * cloudVis;
+        float flashMask = smoothstep(0.36, 0.84, c1) * cloudVis;
+        col += vec3(0.48, 0.66, 0.98) * flashMask * uLightning * 0.98;
 
-        float plazaGlow = exp(-pow(elev * 5.8, 2.0)) * 0.35;
-        col += vec3(0.08, 0.042, 0.016) * plazaGlow;
+        float plazaGlow = exp(-pow(elev * 5.2, 2.0)) * 0.42;
+        col += vec3(0.095, 0.056, 0.024) * plazaGlow;
 
         gl_FragColor = vec4(col, 1.0);
       }

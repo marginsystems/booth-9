@@ -84,8 +84,9 @@ async function boot(): Promise<void> {
   const lowPowerSoftwareGl = /swiftshader|llvmpipe|software/i.test(gpuStr);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x03060a);
-  scene.fog = new THREE.FogExp2(0x05090f, 0.048);
+  // Brooding midnight-slate coastal mist matching highway-props.ts horizon & issue #19 spec
+  scene.background = new THREE.Color(0x101c29);
+  scene.fog = new THREE.FogExp2(0x142333, 0.056);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
   camera.layers.enable(LAYER_MAIN);

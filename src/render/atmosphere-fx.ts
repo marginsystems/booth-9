@@ -47,9 +47,9 @@ export function createAtmosphereFxSystem(
   };
 
   // ===========================================================================
-  // 1. DRIFTING VOLUMETRIC COASTAL FOG BANKS (Instanced Soft Billboards!)
+  // 1. DRIFTING VOLUMETRIC COASTAL FOG BANKS (Brooding Multi-Layer Storm Mist!)
   // ===========================================================================
-  const fogCount = lowPowerSoftwareGl ? 18 : 54;
+  const fogCount = lowPowerSoftwareGl ? 22 : 78;
   const fogBaseGeo = new THREE.PlaneGeometry(1, 1);
   const fogGeo = new THREE.InstancedBufferGeometry();
   fogGeo.index = fogBaseGeo.index;
@@ -78,22 +78,21 @@ export function createAtmosphereFxSystem(
       fh = 1.9 + rand() * 1.2;
       alpha = 0.10 + rand() * 0.06;
     } else {
-      // Layered low-lying road wisps & deep pine-treeline coastal fog banks (keeps wet black asphalt visible!)
+      // 3-tier brooding Pacific Northwest fog curtains:
+      //  - Band 0: Low sodium-lit shoulder mist rolling directly over the Route 1 retaining wall & ferns (z = -6.1..-8.3)
+      //  - Band 1: Dense mid-canyon mist separating basalt cliff crags from evergreen boughs (z = -8.6..-13.2)
+      //  - Band 2: Luminous brooding storm fog wall framing distant evergreen silhouettes & power lines (z = -13.5..-20.2)
       const band = i % 3;
       fx = (rand() - 0.5) * 44.0;
       fz = band === 0
-        ? laneZ - 1.2 - rand() * 2.2
+        ? -6.15 - rand() * 2.25
         : band === 1
-          ? laneZ - 3.8 - rand() * 4.5
-          : laneZ - 7.4 - rand() * 6.5;
-      // Keep direct booth-window sightline & foreground wet asphalt crisp (frame approach from flanks/distance!)
-      if (Math.abs(fx) < 4.5 && fz > laneZ - 2.6) {
-        fx = fx >= 0 ? 4.8 + rand() * 9.0 : -4.8 - rand() * 9.0;
-      }
-      fy = band === 0 ? 0.45 + rand() * 0.65 : 1.05 + rand() * 1.95;
-      fw = band === 0 ? 4.4 + rand() * 4.2 : 5.6 + rand() * 6.0;
-      fh = band === 0 ? 1.35 + rand() * 0.85 : 2.3 + rand() * 1.9;
-      alpha = band === 0 ? 0.055 + rand() * 0.035 : 0.085 + rand() * 0.055;
+          ? -8.6 - rand() * 4.6
+          : -13.5 - rand() * 6.8;
+      fy = band === 0 ? 1.45 + rand() * 1.35 : band === 1 ? 2.45 + rand() * 2.40 : 3.6 + rand() * 3.8;
+      fw = band === 0 ? 6.0 + rand() * 4.4 : band === 1 ? 7.8 + rand() * 5.8 : 10.2 + rand() * 7.2;
+      fh = band === 0 ? 2.2 + rand() * 1.3 : band === 1 ? 3.5 + rand() * 2.2 : 5.2 + rand() * 3.0;
+      alpha = band === 0 ? 0.14 + rand() * 0.07 : band === 1 ? 0.22 + rand() * 0.09 : 0.28 + rand() * 0.10;
     }
     fogCenters[i * 3 + 0] = fx;
     fogCenters[i * 3 + 1] = fy;
@@ -212,27 +211,27 @@ export function createAtmosphereFxSystem(
         float density = smoothstep(0.24, 0.86, wisp) * radial * groundFade * nearFade;
         if (density < 0.004) discard;
 
-        // Base nocturnal storm mist color (deep coastal slate-indigo, never milky gray wash!)
-        vec3 col = vec3(0.035, 0.065, 0.11) * (0.85 + uLightning * 2.0);
+        // Base nocturnal storm mist color (luminous coastal slate-blue catching moonlight & lightning so trees/poles pop!)
+        vec3 col = vec3(0.115, 0.175, 0.255) * (0.98 + uLightning * 2.3);
 
         // Overhead sodium canopy pool + approach/exit streetlamp volumetric glow
-        float dCanopy = length(vec2(vWorldPos.x * 0.24, (vWorldPos.z - uLaneZ) * 0.42));
-        float sodiumGlow = exp(-dCanopy * dCanopy * 0.72);
+        float dCanopy = length(vec2(vWorldPos.x * 0.22, (vWorldPos.z - uLaneZ) * 0.34));
+        float sodiumGlow = exp(-dCanopy * dCanopy * 0.55);
         float dLampR = length(vWorldPos.xz - vec2(9.2, -4.3));
         float dLampL = length(vWorldPos.xz - vec2(-9.8, -4.3));
         float dRear = length(vWorldPos.xz - vec2(0.0, 2.2));
-        sodiumGlow += exp(-dLampR * dLampR * 0.038) * 0.78 + exp(-dLampL * dLampL * 0.038) * 0.72 + exp(-dRear * dRear * 0.09) * 0.45;
-        col += vec3(0.84, 0.42, 0.12) * sodiumGlow * 0.30;
+        sodiumGlow += exp(-dLampR * dLampR * 0.032) * 0.88 + exp(-dLampL * dLampL * 0.032) * 0.82 + exp(-dRear * dRear * 0.085) * 0.48;
+        col += vec3(0.92, 0.48, 0.14) * sodiumGlow * 0.34;
 
         // Dynamic oncoming car headlight forward-scatter cone illuminating fog banks!
         float ahead = (uCarX - 2.1) - vWorldPos.x;
         float beamLong = smoothstep(-0.6, 2.0, ahead) * exp(-max(0.0, ahead) * 0.14);
         float beamLat = exp(-pow((vWorldPos.z - uLaneZ) * 0.56, 2.0)) * exp(-pow((vWorldPos.y - 0.85) * 0.78, 2.0));
-        col += vec3(1.0, 0.90, 0.68) * beamLong * beamLat * uCarLights * 0.62;
+        col += vec3(1.0, 0.90, 0.68) * beamLong * beamLat * uCarLights * 0.68;
 
         // Booth 9 Overhead Floodlight scatter in wet fog
         float dFlood = length(vec3(vWorldPos.x - 0.2, (vWorldPos.y - 1.35) * 0.8, vWorldPos.z - uLaneZ));
-        col += vec3(0.76, 0.88, 1.0) * exp(-dFlood * dFlood * 0.20) * uFlood * 0.28;
+        col += vec3(0.76, 0.88, 1.0) * exp(-dFlood * dFlood * 0.18) * uFlood * 0.34;
 
         // Police / Emergency roof strobe volumetric fog wash!
         float dEmerg = length(vWorldPos.xz - vec2(uCarX, uLaneZ));
@@ -240,7 +239,7 @@ export function createAtmosphereFxSystem(
         col += vec3(1.0, 0.10, 0.08) * emergFall * uEmergRed * 0.52;
         col += vec3(0.12, 0.38, 1.0) * emergFall * uEmergBlue * 0.52;
 
-        gl_FragColor = vec4(col, clamp(density * vSeed.z, 0.0, 0.18));
+        gl_FragColor = vec4(col, clamp(density * vSeed.z, 0.0, 0.38));
       }
     `,
   });

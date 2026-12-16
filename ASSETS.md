@@ -30,14 +30,16 @@ Reused from `marginsystems/rainline`, `marginsystems/coastline`, and `marginsyst
 | `public/models/scenery/rock_face_a.glb` | Rock Face 01 (`rock_face_01`) by Dario Barresi (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
 | `public/models/scenery/rock_face_b.glb` | Rock Face 02 (`rock_face_02`) by Dario Barresi & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
 | `public/models/scenery/boulder_large.glb` | Boulder 01 (`boulder_01`) by Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
-| `public/models/scenery/boulder_mossy_a.glb`, `boulder_mossy_b.glb` | Rock Medium packs by Quaternius (Poly Pizza via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
+| `public/models/scenery/coastal_cliff.glb` | Coastal Cliff 01 (`coastal_cliff_01`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
+| `public/models/scenery/rock_moss_set.glb` | Rock Moss Set 01 (`rock_moss_set_01`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
+| `public/models/scenery/coastal_fern.glb` | Fern 02 (`fern_02`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
+| `public/models/scenery/coastal_shrub.glb` | Shrub 02 (`shrub_02`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
+| `public/models/scenery/coastal_fir.glb` | Fir Sapling (`fir_sapling`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
+| `public/models/scenery/utility_pole.glb` | Modular Electricity Poles (`modular_electricity_poles`, Poly Haven, optimized via `blender/optimize_scenery.py`) | CC0 1.0 |
 | `public/models/scenery/earth_roots_a.glb`, `earth_roots_b.glb` | Root Cluster 01 & 02 by Jenelle van Heerden & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
-| `public/models/scenery/moss_bank_a.glb` | Mossy turf mound (`marginsystems/the-lost-storm@2ead84dc`) | MIT |
 | `public/models/scenery/dead_tree_a.glb` | Dead Tree Trunk 02 by Jenelle van Heerden & Rico Cilliers (Poly Haven via `marginsystems/the-lost-storm@2ead84dc`) | CC0 1.0 |
-| `public/models/scenery/dead_tree_large.glb`, `dead_tree_medium.glb` | Gnarled coastal dead trees (`marginsystems/the-lost-storm@2ead84dc`) | MIT |
 | `public/models/scenery/cone.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
 | `public/models/scenery/refuse-bin.glb` | Street Asset Pack by vmatthew (Sketchfab, 2K KTX2 via `marginsystems/coastline`) | CC BY 4.0 |
-| `public/models/scenery/hill-outcrop.glb` | Namaqualand Boulder 03 by Jenelle van Heerden & Dario Barresi (Poly Haven, 2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
 | `public/models/scenery/fallen-log.glb` | Dead Tree Trunk by Rob Tuytel (Poly Haven, 2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
 | `public/models/scenery/trash-barrel.glb` | Dented 55-gallon drum (2K Cycles-baked KTX2 via `marginsystems/coastline`) | CC0 1.0 |
 | `public/models/scenery/delineator.glb` | Road delineator (`marginsystems/rainline`) | MIT |

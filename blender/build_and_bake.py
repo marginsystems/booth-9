@@ -235,6 +235,49 @@ def make_box_t(name, center_t, size_t, mat, bevel=0.006, uv_density=0.8, col=Non
     return obj
 
 
+def make_prism_x_t(name, x_center, width_x, profile_yz_t, mat, bevel=0.005, uv_density=1.2, col=None):
+    """Extrude a closed 2D (y, z) Three.js profile along X to craft authentic sloped consoles & buttresses."""
+    mesh = bpy.data.meshes.new(name)
+    obj = bpy.data.objects.new(name, mesh)
+    (col or bpy.context.scene.collection).objects.link(obj)
+
+    bm = bmesh.new()
+    hx = float(width_x) * 0.5
+    # Convert Three.js (y, z) profile vertices into Blender local (y_bl = -z_t, z_bl = y_t)
+    left_verts = [bm.verts.new((-hx, -float(z_t), float(y_t))) for (y_t, z_t) in profile_yz_t]
+    right_verts = [bm.verts.new((hx, -float(z_t), float(y_t))) for (y_t, z_t) in profile_yz_t]
+    bm.faces.new(list(reversed(left_verts)))
+    bm.faces.new(right_verts)
+    n = len(profile_yz_t)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((left_verts[i], left_verts[j], right_verts[j], right_verts[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    if bevel > 0.0:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=2, affect='EDGES', clamp_overlap=True)
+
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    for face in bm.faces:
+        fn = face.normal
+        ax, ay, az = abs(fn.x), abs(fn.y), abs(fn.z)
+        for loop in face.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                u, v = co.x * uv_density, co.y * uv_density
+            elif ax >= ay:
+                u, v = co.y * uv_density, co.z * uv_density
+            else:
+                u, v = co.x * uv_density, co.z * uv_density
+            loop[uv_layer].uv = (u, v)
+
+    bm.to_mesh(mesh)
+    bm.free()
+    obj.location = Vector((float(x_center), 0.0, 0.0))
+    if mat:
+        obj.data.materials.append(mat)
+    return obj
+
+
 def make_glass_pane_t(name, center_t, size_t, mat, col=None):
     """Create thin glass pane box with exact normalized [0,1] UVs on its primary faces."""
     mesh = bpy.data.meshes.new(name)
@@ -641,26 +684,48 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     int_objs.append(make_box_t("Desk_RightWing", (0.88, 0.885, -0.02), (0.50, 0.045, 0.58), m_counter, bevel=0.005, col=col_int))
     int_objs.append(make_box_t("Desk_RightCabinet", (0.92, 0.44, -0.02), (0.44, 0.86, 0.54), m_booth_wall, bevel=0.004, col=col_int))
 
-    # Recessed Stainless Steel Pass-Through Cash & ID Tray right under service glass!
-    int_objs.append(make_box_t("Desk_PassTrayBase", (0.0, 0.915, -0.78), (0.44, 0.018, 0.28), m_stainless, bevel=0.003, col=col_int))
-    int_objs.append(make_box_t("Desk_PassTrayRimL", (-0.22, 0.935, -0.78), (0.02, 0.036, 0.28), m_stainless, bevel=0.002, col=col_int))
-    int_objs.append(make_box_t("Desk_PassTrayRimR", (0.22, 0.935, -0.78), (0.02, 0.036, 0.28), m_stainless, bevel=0.002, col=col_int))
+    # Recessed Stainless Steel Pass-Through Cash & ID Tray mounted cleanly under front service window!
+    int_objs.append(make_box_t("Desk_PassTrayBase", (0.0, 0.935, -0.80), (0.46, 0.022, 0.28), m_stainless, bevel=0.003, col=col_int))
+    int_objs.append(make_box_t("Desk_PassTrayRimL", (-0.23, 0.955, -0.80), (0.02, 0.038, 0.28), m_stainless, bevel=0.002, col=col_int))
+    int_objs.append(make_box_t("Desk_PassTrayRimR", (0.23, 0.955, -0.80), (0.02, 0.038, 0.28), m_stainless, bevel=0.002, col=col_int))
 
-    # Sloped Multi-Piece Industrial Steel Control Switch Console right in front of the player!
-    int_objs.append(make_box_t("Desk_ControlPanelBody", (0.0, 0.945, -0.45), (0.78, 0.085, 0.22), m_canopy, bevel=0.007, col=col_int))
-    int_objs.append(make_box_t("Desk_ConsoleCheekL", (-0.398, 0.952, -0.45), (0.022, 0.102, 0.242), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("Desk_ConsoleCheekR", (0.398, 0.952, -0.45), (0.022, 0.102, 0.242), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("Desk_ConsoleBackHood", (0.0, 0.996, -0.558), (0.79, 0.036, 0.032), m_trim_dark, bevel=0.004, col=col_int))
-    int_objs.append(make_box_t("Desk_ConsoleFrontLip", (0.0, 0.916, -0.338), (0.81, 0.026, 0.024), m_rust, bevel=0.004, col=col_int))
-    # Console corner bolts, intercom speaker grille & gooseneck mic stalk
-    for bx, btag in [(-0.37, "L"), (0.37, "R")]:
-        for bz, ztag in [(-0.54, "F"), (-0.36, "B")]:
-            int_objs.append(make_cyl_t(f"Console_Bolt_{btag}_{ztag}", (bx, 0.990, bz), 0.007, 0.008, m_stainless, segs=8, axis='Y', col=col_int))
-    int_objs.append(make_box_t("Console_SpeakerGrille", (-0.34, 0.992, -0.45), (0.068, 0.012, 0.11), m_trim_dark, bevel=0.002, col=col_int))
-    int_objs.append(make_cyl_t("Console_MicBase", (-0.35, 1.008, -0.525), 0.016, 0.026, m_trim_dark, segs=12, axis='Y', col=col_int))
-    int_objs.append(make_cyl_t("Console_MicStalk", (-0.35, 1.065, -0.525), 0.0055, 0.105, m_stainless, segs=10, axis='Y', col=col_int))
-    int_objs.append(make_cyl_t("Console_MicHead", (-0.35, 1.115, -0.508), 0.013, 0.036, m_trim_dark, segs=12, axis='Z', col=col_int))
-    int_objs.append(make_cyl_t("Console_CableConduit", (0.28, 0.922, -0.60), 0.012, 0.14, m_trim_dark, segs=10, axis='Z', col=col_int))
+    # Sculpted 32.8-Degree Sloped Industrial Steel Operator Console Turret right in front of the player!
+    # Sloped deck rises cleanly from (y=0.928, z=-0.282) up to (y=1.062, z=-0.490) -> exact 32.8 deg (0.573 rad),
+    # keeping both the stainless pass-through tray (z=-0.80) and front service window 100% unobstructed!
+    console_profile = [
+        (0.908, -0.282),  # front bottom on desk
+        (0.928, -0.282),  # front wrist-lip top
+        (1.062, -0.490),  # sloped deck top (exact 32.8 deg = 0.573 rad!)
+        (1.062, -0.546),  # back deck cap
+        (0.908, -0.546),  # rear base on desk
+    ]
+    cheek_profile = [
+        (0.908, -0.276),
+        (0.936, -0.276),
+        (1.072, -0.494),
+        (1.072, -0.552),
+        (0.908, -0.552),
+    ]
+    brow_profile = [
+        (1.058, -0.490),
+        (1.072, -0.486),  # slim anti-glare upper visor lip
+        (1.074, -0.550),
+        (1.058, -0.550),
+    ]
+    int_objs.append(make_prism_x_t("Desk_ControlPanelBody", 0.0, 0.78, console_profile, m_gunmetal, bevel=0.005, col=col_int))
+    int_objs.append(make_prism_x_t("Desk_ConsoleCheekL", -0.402, 0.026, cheek_profile, m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_prism_x_t("Desk_ConsoleCheekR", 0.402, 0.026, cheek_profile, m_trim_dark, bevel=0.004, col=col_int))
+    int_objs.append(make_prism_x_t("Desk_ConsoleTopBrow", 0.0, 0.79, brow_profile, m_trim_dark, bevel=0.004, col=col_int))
+    # Ergonomic matte-rubber padded front wrist bolster along console lower edge
+    int_objs.append(make_box_t("Desk_ConsoleWristPad", (0.0, 0.919, -0.272), (0.82, 0.022, 0.024), m_rubber_mat, bevel=0.007, col=col_int))
+    # Side-cheek stainless recessed hex bolts & sleek gooseneck intercom mic on upper-left cheek!
+    for sx, stag in [(-0.416, "L"), (0.416, "R")]:
+        for (by, bz, btag) in [(0.926, -0.302, "F"), (1.044, -0.515, "B")]:
+            int_objs.append(make_cyl_t(f"Console_CheekBolt_{stag}_{btag}", (sx, by, bz), 0.0065, 0.008, m_stainless, segs=6, axis='X', col=col_int))
+    int_objs.append(make_cyl_t("Console_MicBase", (-0.365, 1.074, -0.518), 0.015, 0.024, m_trim_dark, segs=12, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Console_MicStalk", (-0.365, 1.124, -0.512), 0.005, 0.086, m_stainless, segs=10, axis='Y', col=col_int))
+    int_objs.append(make_cyl_t("Console_MicHead", (-0.365, 1.164, -0.492), 0.012, 0.034, m_trim_dark, segs=12, axis='Z', col=col_int))
+    int_objs.append(make_cyl_t("Console_CableConduit", (0.28, 0.922, -0.58), 0.012, 0.14, m_trim_dark, segs=10, axis='Z', col=col_int))
     # Protective steel counter bullnose molding along front edge of desk
     int_objs.append(make_box_t("Desk_FrontEdgeTrim", (0.0, 0.885, -0.268), (2.26, 0.050, 0.022), m_trim_dark, bevel=0.004, col=col_int))
 
@@ -772,6 +837,20 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
     for px in [-20.0, -16.5, -13.0, -9.5, 9.5, 13.0, 16.5, 20.0, 23.0]:
         ext_objs.append(make_box_t(f"Ext_GuardPost_{int(px)}", (px, 0.38, -5.02), (0.12, 0.80, 0.12), m_trim_dark, bevel=0.004, col=col_ext))
 
+    # Cycles-Baked Poured-Concrete Route 1 Coastal Cliff Retaining Wall, Buttress Piers & Storm Weep Drains (z = -5.92, buttresses z = -5.54..-5.92)!
+    ext_objs.append(make_box_t("Ext_RetainingWall_Main", (0.0, 0.78, -5.92), (48.0, 1.72, 0.44), m_concrete, bevel=0.016, uv_density=0.55, col=col_ext))
+    ext_objs.append(make_box_t("Ext_RetainingWall_Coping", (0.0, 1.68, -5.88), (48.2, 0.14, 0.56), m_concrete, bevel=0.014, uv_density=0.55, col=col_ext))
+    ext_objs.append(make_box_t("Ext_RetainingWall_Gutter", (0.0, 0.02, -5.56), (48.0, 0.10, 0.34), m_canopy, bevel=0.008, col=col_ext))
+    buttress_profile = [
+        (-0.08, -5.54),
+        (1.62, -5.66),
+        (1.62, -5.92),
+        (-0.08, -5.92),
+    ]
+    for bi, bx in enumerate((-20.25, -15.75, -11.25, -6.75, -2.25, 2.25, 6.75, 11.25, 15.75, 20.25)):
+        ext_objs.append(make_prism_x_t(f"Ext_RetainButtress_{bi}", bx, 0.42, buttress_profile, m_concrete, bevel=0.012, uv_density=0.65, col=col_ext))
+        ext_objs.append(make_cyl_t(f"Ext_RetainWeep_{bi}", (bx + 2.25, 0.28, -5.68), 0.055, 0.14, m_trim_dark, segs=10, axis='Z', col=col_ext))
+
     # Booth Exterior Roof Cap & Flashing
     ext_objs.append(make_box_t("Ext_BoothRoofCap", (0.0, 2.70, 0.05), (2.78, 0.16, 2.38), m_canopy, bevel=0.012, col=col_ext))
 
@@ -826,7 +905,7 @@ def build_world(cache, col_int, col_ext, col_glass, manifest):
         "floodlightPos": [-0.15, 2.28, -1.16],
         "deskLampPos": [-0.85, 1.45, -0.60],
         "fluorPos": [0.0, 2.42, -0.10],
-        "passTrayPos": [0.0, 0.935, -0.78],
+        "passTrayPos": [0.0, 0.955, -0.80],
         "rearDoorCenter": [0.0, 1.04, 1.04],
         "fuseBoxPos": [1.02, 1.34, 0.62],
     }
@@ -885,8 +964,8 @@ def setup_night_storm_lighting():
     # 4b. Cold midnight coastal storm-blue backlight pouring inward through the barred rear peephole window!
     add_area("L_RearWindowSpill", (0.0, 1.62, 1.14), (0.0, 1.32, 0.05), 5.2, (0.34, 0.56, 1.0), 0.42, 0.42)
 
-    # 5. Subtle warm backlit console instrument binnacle glow lifting switches & desk bullnose
-    add_point("L_ConsoleGlow", (0.0, 1.07, -0.46), 1.5, (1.0, 0.72, 0.36), radius=0.06)
+    # 5. Subtle warm backlit console instrument brow glow lifting sloped switches, side cheeks & desk bullnose
+    add_point("L_ConsoleGlow", (0.0, 1.11, -0.44), 2.4, (1.0, 0.68, 0.30), radius=0.05)
 
     # 4. Exterior Sodium-Vapor Canopy Soffit Floods (signature moody amber coastal toll glow!)
     add_area("L_CanopySodium_C", (0.0, 3.74, -2.55), (0.0, 0.0, -2.55), 320.0, (1.0, 0.58, 0.20), 0.65, 0.45)
