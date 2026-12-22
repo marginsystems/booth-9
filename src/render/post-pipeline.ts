@@ -178,6 +178,23 @@ class BoothFilmPass extends Pass {
   }
 }
 
+const BLOOM_INPUT_TAP = 'vec4 texel = texture2D( tDiffuse, vUv );';
+
+/**
+ * Bloom blurs its input over hundreds of pixels, so one NaN/Inf texel in the scene
+ * turns a window-sized block black. Drop invalid texels before the blur sees them.
+ */
+export function guardBloomInput(fragmentShader: string): string {
+  if (!fragmentShader.includes(BLOOM_INPUT_TAP)) {
+    throw new Error('Three.js bloom high-pass shader has no input tap to guard');
+  }
+  return fragmentShader.replace(
+    BLOOM_INPUT_TAP,
+    `${BLOOM_INPUT_TAP}
+			if ( any( isnan( texel ) ) || any( isinf( texel ) ) ) texel = vec4( 0.0 );`,
+  );
+}
+
 export interface BoothPostPipeline {
   render: (params: {
     time: number;
@@ -216,6 +233,9 @@ export function createBoothPostPipeline(
 
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = lowPowerSoftwareGl ? null : new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.42, 1.25);
+  if (bloomPass) {
+    bloomPass.materialHighPassFilter.fragmentShader = guardBloomInput(bloomPass.materialHighPassFilter.fragmentShader);
+  }
   const smaaPass = lowPowerSoftwareGl ? null : new SMAAPass();
   const filmPass = new BoothFilmPass();
 

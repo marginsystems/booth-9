@@ -66,7 +66,8 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
         float tt = t * (0.75 + 0.5 * n) + n * 6.2831;
         float w = uv.y * 8.5;
         float x = (n - 0.5) * 0.72;
-        x += (0.35 - abs(x)) * sin(3.0 * w) * pow(sin(w), 6.0) * 0.28;
+        float s3 = sin(w) * sin(w) * sin(w);
+        x += (0.35 - abs(x)) * sin(3.0 * w) * s3 * s3 * 0.28;
         float y = -sin(tt + sin(tt + sin(tt) * 0.5)) * 0.42;
         y -= (gv.x - x) * (gv.x - x);
 
@@ -100,7 +101,8 @@ function createRainGlassMaterial(frostedWire = false): THREE.ShaderMaterial {
         // Fresnel grazing sheen + subtle wet droplet rim specular glints!
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 N = normalize(vWorldNormal + vec3(dropN.x * 0.22, dropN.y * 0.22, 0.0));
-        float fresnel = pow(1.0 - abs(dot(V, N)), 4.2);
+        // Head-on, |dot| can round above 1.0; pow() of a negative base is NaN, so clamp it
+        float fresnel = pow(max(1.0 - abs(dot(V, N)), 0.0), 4.2);
         float glint = pow(clamp(length(dropN) * 0.80, 0.0, 1.0), 2.8);
 
         vec3 sodiumCol = vec3(1.0, 0.56, 0.20);
