@@ -4,6 +4,8 @@
 
 [![Listed on Open Web Arcade](https://openwebarcade.com/badge.svg)](https://openwebarcade.com/games/booth-9)
 
+Open Web Arcade also lists other [open-source horror games you can play in a browser](https://openwebarcade.com/collections/open-source-horror-games).
+
 **A Cycles-baked photorealistic first-person night-shift highway tollbooth horror game in Three.js - *Papers, Please* meets *Fears to Fathom*.**
 
 ![BOOTH 9 - Backseat Stowaways on Live Thermal FLIR](docs/cover.jpg)
