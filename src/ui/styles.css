@@ -1423,3 +1423,202 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     letter-spacing: 0;
   }
 }
+/* A game page on a phone gives the game a short box, about 366x229px: keep the start
+   button, every dock button and the driver in view without scrolling */
+@media (max-height: 300px) and (max-width: 699px) {
+  #title-overlay {
+    gap: 12px;
+    padding: 14px 20px 10px;
+  }
+  .title-badge {
+    display: none;
+  }
+  .title-hero {
+    margin: 0 0 4px;
+    font-size: 36px;
+  }
+  .title-tagline {
+    margin: 0 0 12px;
+    font-size: 12px;
+  }
+  #title-overlay #play-btn {
+    min-width: 100%;
+    margin-bottom: 8px;
+    padding: 12px;
+    font-size: 14px;
+  }
+  .title-main > .title-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .title-main > .title-actions button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .hud-top {
+    top: 4px;
+    right: 4px;
+  }
+  .status-strip {
+    height: 24px;
+  }
+  .hud-top-right {
+    display: none; /* The game page has its own mute; the rest is back in full screen */
+  }
+  #tutorial-card, #check-strip, .audio-mixer {
+    top: 32px;
+  }
+  #check-strip {
+    right: 4px;
+    padding: 2px 6px;
+    font-size: 9px;
+  }
+  /* The step becomes one line, so the driver stays visible under it */
+  #tutorial-card {
+    left: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100vw - 8px);
+    height: 24px;
+    padding: 0 0 0 8px;
+  }
+  .tut-head {
+    order: 1;
+    margin: 0 0 0 auto;
+  }
+  .tut-head > span {
+    display: none;
+  }
+  .touch .tut-skip, .tut-skip {
+    margin: 0;
+    padding: 6px 8px;
+    font-size: 9px;
+  }
+  #tut-content {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .tut-title {
+    overflow: hidden;
+    margin: 0;
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tut-body {
+    display: none;
+  }
+  .tut-action {
+    flex: none;
+    padding: 2px 6px;
+    font-size: 9.5px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  /* Over the clock row for a moment, so it never covers the step or the subtitle */
+  #toast-bar {
+    top: 4px;
+    padding: 5px 10px;
+    font-size: 10px;
+    line-height: 14px;
+    letter-spacing: 0.04em;
+  }
+  #hud.has-tut #toast-bar {
+    transform: none;
+  }
+  .hud-bottom {
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+  }
+  #subtitle-box {
+    bottom: calc(100% + 32px); /* Above the driver, not over them */
+    padding: 3px 8px;
+    font-size: 9.5px;
+    line-height: 1.35;
+    letter-spacing: 0;
+  }
+  #hud.blackout #subtitle-box {
+    transform: translateY(-46px);
+  }
+  #breaker-hold-box {
+    bottom: calc(100% + 4px);
+    height: 72px;
+    padding: 6px 10px;
+  }
+  #breaker-hold-label {
+    height: 16px;
+    font-size: 9px;
+    letter-spacing: 0.02em;
+  }
+  #breaker-hold-box .dock-btn {
+    margin-top: 6px;
+  }
+  .hud-dock {
+    gap: 3px;
+    padding: 3px;
+  }
+  .dock-group {
+    gap: 3px;
+  }
+  .dock-btn, #breaker-hold-box .dock-btn, .touch .dock-btn, .touch #breaker-hold-box .dock-btn {
+    height: 27px;
+    font-size: 9.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .pass-card {
+    width: min(340px, 94vw);
+    padding: 9px 12px;
+  }
+  .pass-header {
+    margin-bottom: 7px;
+    padding-bottom: 5px;
+  }
+  .pass-agency {
+    font-size: 9px;
+    letter-spacing: 0.06em;
+  }
+  .pass-body {
+    grid-template-columns: 1fr;
+  }
+  .pass-photo {
+    display: none;
+  }
+  .pass-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+  .pass-field strong {
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+  .pass-close {
+    min-height: 34px;
+    margin-top: 8px;
+  }
+  .clipboard-sheet, .help-sheet, .report-card {
+    max-height: calc(100vh - 12px);
+    padding: 9px 12px;
+  }
+  .clip-sub {
+    display: none;
+  }
+  .clip-title {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+  .seed-row input {
+    height: 28px;
+  }
+}
