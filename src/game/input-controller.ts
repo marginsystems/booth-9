@@ -12,8 +12,29 @@ export const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number 
   rear: { yaw: Math.PI, pitch: -0.02 },
 };
 
+/**
+ * A portrait screen is too narrow to show the driver and the CRT at once, so a tapped control
+ * also turns to where its result appears. Returns null when the view should stay put.
+ */
+export function stationForAction(action: InteractAction): CameraStation | null {
+  switch (action) {
+    case 'cam_thermal':
+    case 'cam_rear':
+    case 'cam_approach':
+      return 'right';
+    case 'floodlight':
+    case 'intercom':
+      return 'center';
+    default:
+      return null;
+  }
+}
+
 export interface BoothInputController {
   executeAction: (action: InteractAction) => void;
+  lookAt: (station: CameraStation) => void;
+  /** Portrait only: the last tap asked for a camera feed, so the view should close in on the CRT. */
+  isWatchingCrt: () => boolean;
   setPointerBreakerHold: (holding: boolean) => void;
   syncBreakerHoldOnTick: () => void;
   updateHoverRaycast: (camera: THREE.PerspectiveCamera) => InteractAction | null;
@@ -39,8 +60,20 @@ export function createBoothInputController(params: {
   let hoveredAction: InteractAction | null = null;
   let bKeyHeld = false;
   let bPointerHeld = false;
+  let watchingCrt = false;
+  let lastCamera: THREE.PerspectiveCamera | null = null;
+
+  const lookAt = (station: CameraStation) => {
+    watchingCrt = false;
+    sim.setStation(station);
+  };
 
   const executeAction = (action: InteractAction) => {
+    const look = window.innerWidth < window.innerHeight && !sim.breakerTripped ? stationForAction(action) : null;
+    if (look) {
+      sim.setStation(look);
+      watchingCrt = look === 'right';
+    }
     switch (action) {
       case 'approve':
         sim.approveVehicle();
@@ -81,6 +114,35 @@ export function createBoothInputController(params: {
     }
   };
 
+  const updateHoverRaycast = (camera: THREE.PerspectiveCamera): InteractAction | null => {
+    lastCamera = camera;
+    hoveredAction = null;
+    if (sim.mode === 'playing' && !sim.passInspected && !sim.clipboardOpen && !sim.helpOpen) {
+      pointerVec.set(pointerNdcX, pointerNdcY);
+      raycaster.setFromCamera(pointerVec, camera);
+      const hits = raycaster.intersectObjects(interactMeshes, false);
+      if (hits.length > 0) {
+        const hitObj = hits[0].object;
+        hoveredAction = (hitObj.userData.interactAction as InteractAction) ?? null;
+        if (hoveredAction) {
+          hud.setHoverTip(
+            true,
+            String(hitObj.userData.interactLabel || ''),
+            String(hitObj.userData.interactHotkey || ''),
+            clientMouseX,
+            clientMouseY,
+          );
+          canvas.style.cursor = 'pointer';
+        }
+      }
+    }
+    if (!hoveredAction) {
+      hud.setHoverTip(false, '', '', 0, 0);
+      canvas.style.cursor = 'default';
+    }
+    return hoveredAction;
+  };
+
   const setPointerBreakerHold = (holding: boolean) => {
     bPointerHeld = holding;
     if (holding) {
@@ -90,16 +152,22 @@ export function createBoothInputController(params: {
     }
   };
 
-  window.addEventListener('pointermove', (e) => {
+  const trackPointer = (e: PointerEvent) => {
     clientMouseX = e.clientX;
     clientMouseY = e.clientY;
     pointerNdcX = (e.clientX / window.innerWidth) * 2 - 1;
     pointerNdcY = -(e.clientY / window.innerHeight) * 2 + 1;
-  });
+  };
+  window.addEventListener('pointermove', trackPointer);
 
   canvas.addEventListener('pointerdown', (e) => {
     if (sim.mode !== 'playing' || e.button !== 0) return;
     void audio.unlock();
+    // A finger lands without hovering first, so aim at the touched spot before acting on it
+    if (e.pointerType === 'touch' && lastCamera) {
+      trackPointer(e);
+      updateHoverRaycast(lastCamera);
+    }
     if (hoveredAction === 'breaker') {
       bPointerHeld = true;
       sim.setBreakerResetHolding(true);
@@ -135,9 +203,7 @@ export function createBoothInputController(params: {
       return;
     }
     if (e.code === 'KeyM') {
-      audio.setMuted(!audio.muted);
-      const b = document.getElementById('btn-mute');
-      if (b) b.textContent = audio.muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+      hud.toggleMute();
       return;
     }
     if (e.code === 'KeyR' && (sim.mode === 'gameover' || sim.mode === 'victory')) {
@@ -149,21 +215,21 @@ export function createBoothInputController(params: {
     switch (e.code) {
       case 'KeyW':
       case 'ArrowUp':
-        sim.setStation('center');
+        lookAt('center');
         break;
       case 'KeyA':
       case 'ArrowLeft':
-        sim.setStation(sim.station === 'right' ? 'center' : sim.station === 'rear' ? 'right' : 'left');
+        lookAt(sim.station === 'right' ? 'center' : sim.station === 'rear' ? 'right' : 'left');
         break;
       case 'KeyD':
       case 'ArrowRight':
-        sim.setStation(sim.station === 'left' ? 'center' : sim.station === 'rear' ? 'left' : 'right');
+        lookAt(sim.station === 'left' ? 'center' : sim.station === 'rear' ? 'left' : 'right');
         break;
       case 'KeyS':
       case 'ArrowDown':
       case 'Tab':
         e.preventDefault();
-        sim.setStation(sim.station === 'rear' ? 'center' : 'rear');
+        lookAt(sim.station === 'rear' ? 'center' : 'rear');
         break;
       case 'Digit1':
         sim.setCrtChannel('thermal');
@@ -232,6 +298,8 @@ export function createBoothInputController(params: {
 
   return {
     executeAction,
+    lookAt,
+    isWatchingCrt: () => watchingCrt,
     setPointerBreakerHold,
     syncBreakerHoldOnTick() {
       if (
@@ -244,33 +312,7 @@ export function createBoothInputController(params: {
         sim.setBreakerResetHolding(true);
       }
     },
-    updateHoverRaycast(camera) {
-      hoveredAction = null;
-      if (sim.mode === 'playing' && !sim.passInspected && !sim.clipboardOpen && !sim.helpOpen) {
-        pointerVec.set(pointerNdcX, pointerNdcY);
-        raycaster.setFromCamera(pointerVec, camera);
-        const hits = raycaster.intersectObjects(interactMeshes, false);
-        if (hits.length > 0) {
-          const hitObj = hits[0].object;
-          hoveredAction = (hitObj.userData.interactAction as InteractAction) ?? null;
-          if (hoveredAction) {
-            hud.setHoverTip(
-              true,
-              String(hitObj.userData.interactLabel || ''),
-              String(hitObj.userData.interactHotkey || ''),
-              clientMouseX,
-              clientMouseY,
-            );
-            canvas.style.cursor = 'pointer';
-          }
-        }
-      }
-      if (!hoveredAction) {
-        hud.setHoverTip(false, '', '', 0, 0);
-        canvas.style.cursor = 'default';
-      }
-      return hoveredAction;
-    },
+    updateHoverRaycast,
     getPointerNdc() {
       return { x: pointerNdcX, y: pointerNdcY };
     },

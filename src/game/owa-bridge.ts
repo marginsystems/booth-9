@@ -1,13 +1,13 @@
 declare global {
   interface Window {
     OWA?: {
-      score?: (value: number, opts?: { unit?: string; board?: string }) => void;
+      score?: (value: number, opts?: { unit?: string; board?: string; checkpoint?: boolean }) => void;
     };
   }
 }
 
-let lastReportedScore = -1;
-let lastReportedEndless = -1;
+const lastCheckpoint = new Map<string, number>();
+const finalSent = new Set<string>();
 
 export function computeShiftScore(stats: {
   correctApprovals: number;
@@ -29,27 +29,34 @@ export function computeShiftScore(stats: {
   return stats.nightmare ? Math.round(clamped * 1.5) : clamped;
 }
 
-export function reportShiftScore(score: number): void {
-  if (score <= 0 || score === lastReportedScore) return;
-  lastReportedScore = score;
+function report(value: number, unit: string, board: string, final: boolean): void {
+  if (value <= 0 || finalSent.has(board)) return;
+  if (final) {
+    finalSent.add(board);
+  } else {
+    if (lastCheckpoint.get(board) === value) return;
+    lastCheckpoint.set(board, value);
+  }
   try {
-    window.OWA?.score?.(score, { unit: 'pts', board: 'shift-score' });
+    window.OWA?.score?.(value, final ? { unit, board } : { unit, board, checkpoint: true });
   } catch {
     // Offline or standalone browser mode
   }
 }
 
-export function reportEndlessVehicles(count: number): void {
-  if (count <= 0 || count === lastReportedEndless) return;
-  lastReportedEndless = count;
-  try {
-    window.OWA?.score?.(count, { unit: 'cars', board: 'endless-vehicles' });
-  } catch {
-    // Offline or standalone browser mode
-  }
+/**
+ * While the shift runs, each new score is a checkpoint. The one final report goes out even if it equals the last.
+ * A shift that ends on 0 has no final report: the arcade SDK rejects scores below 1 and saves the held checkpoint itself.
+ */
+export function reportShiftScore(score: number, final: boolean): void {
+  report(score, 'pts', 'shift-score', final);
+}
+
+export function reportEndlessVehicles(count: number, final: boolean): void {
+  report(count, 'cars', 'endless-vehicles', final);
 }
 
 export function resetOwaReporter(): void {
-  lastReportedScore = -1;
-  lastReportedEndless = -1;
+  lastCheckpoint.clear();
+  finalSent.clear();
 }

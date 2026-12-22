@@ -35,12 +35,15 @@ src/
     wet-highway.ts             Wet ripple asphalt, hydraulic gate, 3-sided blast shutters & coastal forest
   game/
     input-controller.ts        Keyboard hotkeys, raycast desk interaction, station angles & rear breaker hold
-    owa-bridge.ts              Open Web Arcade score & endless-wave reporting bridge
+    owa-bridge.ts              Open Web Arcade reporting: checkpoint scores in play, one final score per shift
     qa-stage.ts                Deterministic `window.__BOOTH9__.stageShot(preset)` visual QA catalog
   audio/
     audio-engine.ts            WebAudio voice DSP (VHF dispatch & toll intercom) + foley & ambience loops
   ui/
     hud.ts                     DOM HUD controller (`mustEl()` typed lookups, zero `!` assertions)
+    fade-swap.ts               Fades text and panels when their content changes (no one-frame jumps)
+    key-hints.ts               Touch detection & `uiText()`, which drops `[KEY]` hints on touch screens
+    tutorial-copy.ts           Guided first-car cards: one check per step
     styles.css                 Extracted HUD, clipboard, pass modal, tutorial & debrief styling
   three-kit/bounce-light/      Vendored @marginsystems/bounce-light runtime (do not hand-edit; sync upstream)
 tests/
@@ -49,6 +52,7 @@ tests/
   bounce-light.test.ts         Shader anchors, bounce-light bake/sample/suspend, dark-light skip & terrain
   assets.test.ts               Guardrails: zero dead `public/` files, `ASSETS.md` parity, relative `./` URLs
   architecture.test.ts         Guardrails: pure `src/sim/`, zero `/Users/` paths, muted browser scripts
+  first-minute.test.ts         First score, checkpoint/final reports, remembered mute, touch wording & guide cards
   stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
   qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (29 shots + tutorial E2E + breach bench)

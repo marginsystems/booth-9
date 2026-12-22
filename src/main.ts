@@ -27,7 +27,7 @@ import { SHIFT_ENCOUNTERS } from './sim/encounters.ts';
 import { SHIFT_CONFIG } from './sim/shift-config.ts';
 import { generateShiftDeck, resolveShiftSeed } from './sim/shift-deck.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
-import type { BoothManifest } from './sim/types.ts';
+import type { BoothManifest, CameraStation } from './sim/types.ts';
 import { BoothHud, type StartShiftRequest } from './ui/hud.ts';
 
 const EXTERIOR_SFX = new Set([
@@ -96,11 +96,11 @@ async function boot(): Promise<void> {
   const audio = new BoothAudioEngine();
 
   let activeStationAction: ((a: InteractAction) => void) | null = null;
+  let activeLookAt: ((st: CameraStation) => void) | null = null;
   let activeBreakerHold: ((holding: boolean) => void) | null = null;
   let frostLevel = 0;
 
-  const launchShift = (req: StartShiftRequest) => {
-    void audio.unlock();
+  const beginShift = (req: StartShiftRequest) => {
     resetOwaReporter();
     frostLevel = 0;
     const { seed, shiftCode } = resolveShiftSeed(req.seedCode);
@@ -113,10 +113,15 @@ async function boot(): Promise<void> {
     });
   };
 
+  const launchShift = (req: StartShiftRequest) => {
+    void audio.unlock();
+    hud.fadeThroughBlack(() => beginShift(req));
+  };
+
   const hud = new BoothHud({
     onStart: launchShift,
     onStation: (st) => {
-      sim.setStation(st);
+      activeLookAt?.(st);
     },
     onAction: (act) => {
       void audio.unlock();
@@ -126,9 +131,9 @@ async function boot(): Promise<void> {
       void audio.unlock();
       activeBreakerHold?.(holding);
     },
-    onToggleMute: () => {
-      audio.setMuted(!audio.muted);
-      return audio.muted;
+    onGetMuted: () => audio.muted,
+    onSetMuted: (muted) => {
+      audio.setMuted(muted);
     },
     onGetAudioVolumes: () => audio.getVolumes(),
     onSetAudioVolume: (bus, value) => {
@@ -217,6 +222,14 @@ async function boot(): Promise<void> {
   const [eyeX, eyeY, eyeZ] = manifest.anchors.eye;
   camera.position.set(eyeX, eyeY, eyeZ);
 
+  // The usual right-hand view splits its aim between CRT and mirror, which only fits a wide screen
+  const aimAt = ([x, y, z]: [number, number, number]) => ({
+    yaw: Math.atan2(eyeX - x, eyeZ - z),
+    pitch: Math.atan2(y - eyeY, Math.hypot(x - eyeX, z - eyeZ)),
+  });
+  const crtAngles = aimAt(manifest.anchors.crtCenter);
+  const mirrorAngles = aimAt(manifest.anchors.convexMirror);
+
   let curYaw = STATION_ANGLES.center.yaw;
   let curPitch = STATION_ANGLES.center.pitch;
   let curEyeZ = eyeZ;
@@ -240,6 +253,7 @@ async function boot(): Promise<void> {
     },
   });
   activeStationAction = input.executeAction;
+  activeLookAt = input.lookAt;
   activeBreakerHold = input.setPointerBreakerHold;
 
   window.addEventListener('resize', () => {
@@ -269,7 +283,8 @@ async function boot(): Promise<void> {
   window.__BOOTH9__ = {
     sim,
     startShift: (endless = false, guidedTutorial = true) => {
-      launchShift({ endless, guidedTutorial, nightmare: false });
+      void audio.unlock();
+      beginShift({ endless, guidedTutorial, nightmare: false });
     },
     stageShot,
     bounceStats: bounceStats
@@ -370,7 +385,9 @@ async function boot(): Promise<void> {
     }
 
     if (!stagedCameraOverride) {
-      const st = STATION_ANGLES[sim.station];
+      const portraitRight = sim.station === 'right' && camera.aspect < 1;
+      const portraitAim = input.isWatchingCrt() ? crtAngles : mirrorAngles;
+      const st = portraitRight ? portraitAim : STATION_ANGLES[sim.station];
       let targetYaw = st.yaw;
       let targetPitch = st.pitch;
       const targetEyeZ = sim.station === 'rear' ? -0.36 : eyeZ;
@@ -551,9 +568,10 @@ async function boot(): Promise<void> {
         survived: sim.mode === 'victory',
         nightmare: sim.nightmare,
       });
-      reportShiftScore(score);
+      const final = sim.mode !== 'playing';
+      reportShiftScore(score, final);
       if (sim.endless && sim.stats.vehiclesProcessed > 0) {
-        reportEndlessVehicles(sim.stats.vehiclesProcessed);
+        reportEndlessVehicles(sim.stats.vehiclesProcessed, final);
       }
     }
     hud.sync(sim, dt);

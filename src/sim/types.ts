@@ -71,11 +71,11 @@ export interface ShiftRuleEntry {
 }
 
 export type TutorialStepId =
-  | 'open_rules'
   | 'check_pass'
   | 'check_plate'
   | 'check_thermal'
-  | 'check_flood_mirror'
+  | 'check_flood'
+  | 'check_mirror'
   | 'ask_intercom'
   | 'make_decision'
   | 'complete';

@@ -39,6 +39,17 @@ export function computeShiftGrade(stats: ShiftStats, survived: boolean): ShiftGr
   return { letter: 'C', label: 'CRITICAL CONTAINMENT FAILURE' };
 }
 
+/** Guided first car: one check per step, in the order a new player should learn them. */
+const TUTORIAL_STEPS: readonly TutorialStepId[] = [
+  'check_pass',
+  'check_plate',
+  'check_thermal',
+  'check_flood',
+  'check_mirror',
+  'ask_intercom',
+  'make_decision',
+];
+
 export class ShiftSim {
   mode: GameMode = 'title';
   endless = false;
@@ -50,8 +61,8 @@ export class ShiftSim {
   // Interactive First-Shift Guided Tutorial state
   tutorialEnabled = false;
   tutorialStep: TutorialStepId = 'complete';
-  private tutorialSawRulesOpen = false;
-  private tutorialSawPassOpen = false;
+  private briefingPending = false;
+  private briefingHold = 0;
 
   // Encounter progression
   private deck: EncounterSpec[] = SHIFT_ENCOUNTERS;
@@ -166,13 +177,13 @@ export class ShiftSim {
     this.endlessWave = 0;
 
     this.tutorialEnabled = !endless && !this.nightmare && guidedTutorial;
-    this.tutorialStep = this.tutorialEnabled ? 'open_rules' : 'complete';
-    this.tutorialSawRulesOpen = false;
-    this.tutorialSawPassOpen = false;
+    this.tutorialStep = this.tutorialEnabled ? TUTORIAL_STEPS[0] : 'complete';
+    this.briefingPending = this.tutorialEnabled;
+    this.briefingHold = 0;
 
     this.encounterIndex = -1;
     this.currentEncounter = null;
-    this.nextCarDelay = SHIFT_CONFIG.initialCarDelaySec;
+    this.nextCarDelay = this.tutorialEnabled ? SHIFT_CONFIG.guidedFirstCarDelaySec : SHIFT_CONFIG.initialCarDelaySec;
     this.encounterTimer = 0;
     this.structuredRules = [...CORE_SHIFT_RULES];
     this.unreadBoloCount = 0;
@@ -248,11 +259,52 @@ export class ShiftSim {
       anomaliesSpottedFlood: 0,
     };
 
+    if (!this.briefingPending) this.playDispatchBriefing();
+  }
+
+  private playDispatchBriefing(): void {
     const intro = SHIFT_ENCOUNTERS[0].preDispatch;
-    if (intro) {
-      this.emit({ type: 'sfx', id: 'radio_squelch' });
-      this.emit({ type: 'dispatch_voice', id: intro.audio, text: intro.subtitle, speaker: 'DISPATCH' });
-      this.setSubtitle(intro.subtitle, 10.5);
+    if (!intro) return;
+    this.emit({ type: 'sfx', id: 'radio_squelch' });
+    this.emit({ type: 'dispatch_voice', id: intro.audio, text: intro.subtitle, speaker: 'DISPATCH' });
+    this.setSubtitle(intro.subtitle, 10.5);
+  }
+
+  /** Ends the guided first car. Dispatch briefs the player now, so it never talks over the first driver. */
+  private finishFirstCar(): void {
+    this.tutorialEnabled = false;
+    this.tutorialStep = 'complete';
+    if (!this.briefingPending) return;
+    this.briefingPending = false;
+    this.briefingHold = SHIFT_CONFIG.guidedBriefingHoldSec;
+    this.playDispatchBriefing();
+    this.unreadBoloCount++; // Lights the RULES button until the manual is opened
+  }
+
+  private isTutorialStepDone(step: TutorialStepId): boolean {
+    switch (step) {
+      case 'check_pass':
+        return this.checks.pass && !this.passInspected;
+      case 'check_plate':
+        return this.checks.plate;
+      case 'check_thermal':
+        return this.checks.thermal && this.crtChannel === 'thermal';
+      case 'check_flood':
+        return this.checks.flood && !this.floodlightOn;
+      case 'check_mirror':
+        return this.checks.mirror && this.station === 'right';
+      case 'ask_intercom':
+        return this.checks.intercom;
+      default:
+        return false;
+    }
+  }
+
+  /** Moves past every step already done, so checking the car in another order never blocks the guide. */
+  private advanceTutorial(): void {
+    if (!this.tutorialEnabled) return;
+    while (this.isTutorialStepDone(this.tutorialStep)) {
+      this.tutorialStep = TUTORIAL_STEPS[TUTORIAL_STEPS.indexOf(this.tutorialStep) + 1];
     }
   }
 
@@ -380,10 +432,8 @@ export class ShiftSim {
     }
     if (next === 'right' && this.carPhase === 'stopped') {
       this.checks.mirror = true;
-      if (this.tutorialEnabled && this.tutorialStep === 'check_flood_mirror' && this.checks.flood) {
-        this.tutorialStep = 'ask_intercom';
-      }
     }
+    this.advanceTutorial();
   }
 
   setCrtChannel(ch: CrtChannel): void {
@@ -399,15 +449,7 @@ export class ShiftSim {
       if (ch === 'rear') this.checkRearDecoyDiscovery();
     }
     this.checkThermalDiscovery();
-
-    // Advance guided tutorial steps when player tries Plate Cam (3) then Thermal FLIR (1)
-    if (this.tutorialEnabled) {
-      if (this.tutorialStep === 'check_plate' && ch === 'approach') {
-        this.tutorialStep = 'check_thermal';
-      } else if (this.tutorialStep === 'check_thermal' && ch === 'thermal') {
-        this.tutorialStep = 'check_flood_mirror';
-      }
-    }
+    this.advanceTutorial();
   }
 
   toggleFloodlight(force?: boolean): void {
@@ -429,10 +471,8 @@ export class ShiftSim {
       if (want) {
         if (this.carPhase === 'stopped') this.checks.flood = true;
         this.checkFloodlightDiscovery();
-        if (this.tutorialEnabled && this.tutorialStep === 'check_flood_mirror' && this.checks.mirror) {
-          this.tutorialStep = 'ask_intercom';
-        }
       }
+      this.advanceTutorial();
     }
   }
 
@@ -587,12 +627,8 @@ export class ShiftSim {
       this.helpOpen = false;
       this.checks.pass = true;
       this.emit({ type: 'sfx', id: 'switch_click' });
-      if (this.tutorialEnabled && this.tutorialStep === 'check_pass') {
-        this.tutorialSawPassOpen = true;
-      }
-    } else if (this.tutorialEnabled && this.tutorialStep === 'check_pass' && this.tutorialSawPassOpen) {
-      this.tutorialStep = 'check_plate';
     }
+    this.advanceTutorial();
   }
 
   toggleClipboard(force?: boolean): void {
@@ -604,12 +640,8 @@ export class ShiftSim {
       this.helpOpen = false;
       this.unreadBoloCount = 0;
       this.emit({ type: 'sfx', id: 'switch_click' });
-      if (this.tutorialEnabled && this.tutorialStep === 'open_rules') {
-        this.tutorialSawRulesOpen = true;
-      }
-    } else if (this.tutorialEnabled && this.tutorialStep === 'open_rules' && this.tutorialSawRulesOpen) {
-      this.tutorialStep = 'check_pass';
     }
+    this.advanceTutorial();
   }
 
   pressIntercomTalk(): void {
@@ -637,9 +669,7 @@ export class ShiftSim {
     if (enc.isAnomaly) {
       this.dread = Math.min(1, this.dread + 0.14);
     }
-    if (this.tutorialEnabled && this.tutorialStep === 'ask_intercom') {
-      this.tutorialStep = 'make_decision';
-    }
+    this.advanceTutorial();
   }
 
   approveVehicle(): void {
@@ -660,11 +690,6 @@ export class ShiftSim {
     this.stats.vehiclesProcessed++;
     this.emit({ type: 'sfx', id: 'gate_lift', spatial: 'left' });
     this.emit({ type: 'sfx', id: 'car_depart_wet', spatial: 'left' });
-
-    if (this.tutorialEnabled && this.encounterIndex === 0) {
-      this.tutorialEnabled = false;
-      this.tutorialStep = 'complete';
-    }
 
     if (!enc.isAnomaly) {
       this.stats.correctApprovals++;
@@ -687,6 +712,7 @@ export class ShiftSim {
         this.pendingFinalRetribution = true;
       }
     }
+    this.finishFirstCar();
   }
 
   denyVehicle(): void {
@@ -700,11 +726,6 @@ export class ShiftSim {
     this.passInspected = false;
     this.stats.vehiclesProcessed++;
     this.emit({ type: 'sfx', id: 'switch_click' });
-
-    if (this.tutorialEnabled && this.encounterIndex === 0) {
-      this.tutorialEnabled = false;
-      this.tutorialStep = 'complete';
-    }
 
     if (!enc.isAnomaly) {
       this.stats.civiliansDenied++;
@@ -725,6 +746,7 @@ export class ShiftSim {
         this.beginBreach(enc);
       }
     }
+    this.finishFirstCar();
   }
 
   private checkThermalDiscovery(): void {
@@ -795,7 +817,7 @@ export class ShiftSim {
       );
       this.emit({ type: 'breach_start', text: 'rear' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl', spatial: 'rear' });
-      this.emit({ type: 'toast', text: 'REAR BREACH! CHECK CAM-02 [2] & LOCK REAR DEADBOLT [TAB -> L]!' });
+      this.emit({ type: 'toast', text: 'REAR BREACH! CHECK REAR CAM [2] & ENGAGE MAG-LOCK [L]!' });
     } else if (enc.breachBehavior === 'dual_siege') {
       this.tripBreaker();
       this.breachPhase = 'exiting_car';
@@ -874,7 +896,7 @@ export class ShiftSim {
     this.resetCarChecks();
 
     this.carPhase = 'approaching';
-    this.carX = SHIFT_CONFIG.carSpawnX;
+    this.carX = this.briefingPending ? SHIFT_CONFIG.guidedFirstCarSpawnX : SHIFT_CONFIG.carSpawnX;
     this.carSpeed = SHIFT_CONFIG.carApproachSpeed;
     this.carLightsOn = spec.hasHeadlights;
 
@@ -914,6 +936,7 @@ export class ShiftSim {
     this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
     this.lightning = Math.max(0, this.lightning - dt * 3.1);
     this.denyLampTimer = Math.max(0, this.denyLampTimer - dt);
+    this.briefingHold = Math.max(0, this.briefingHold - dt);
     if (this.subtitleTimer > 0) {
       this.subtitleTimer = Math.max(0, this.subtitleTimer - dt);
       if (this.subtitleTimer === 0) this.subtitleText = '';
@@ -971,6 +994,7 @@ export class ShiftSim {
         this.floodlightOn = false;
         this.emit({ type: 'sfx', id: 'breaker_trip' });
         this.emit({ type: 'toast', text: 'FLOODLIGHT OVERHEATED - COOLING DOWN' });
+        this.advanceTutorial();
       }
     } else {
       this.floodHeat = Math.max(0, this.floodHeat - dt * SHIFT_CONFIG.floodHeatCoolPerSec);
@@ -1156,14 +1180,14 @@ export class ShiftSim {
       }
       if (this.carX < SHIFT_CONFIG.carDepartExitX) {
         this.carPhase = 'idle';
-        this.nextCarDelay = SHIFT_CONFIG.departCarDelaySec;
+        this.nextCarDelay = Math.max(SHIFT_CONFIG.departCarDelaySec, this.briefingHold);
       }
     } else if (this.carPhase === 'reversing_out') {
       this.carSpeed = Math.min(8.5, this.carSpeed + dt * 4.2);
       this.carX += this.carSpeed * dt;
       if (this.carX > SHIFT_CONFIG.carReverseExitX) {
         this.carPhase = 'idle';
-        this.nextCarDelay = SHIFT_CONFIG.reverseCarDelaySec;
+        this.nextCarDelay = Math.max(SHIFT_CONFIG.reverseCarDelaySec, this.briefingHold);
       }
     }
   }
@@ -1180,7 +1204,7 @@ export class ShiftSim {
           this.breachStage === 1 ? SHIFT_CONFIG.breach.dualStalkingSec : SHIFT_CONFIG.breach.rearStalkingSec,
         );
         this.emit({ type: 'sfx', id: 'wet_footsteps_prowl', spatial: 'rear' });
-        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK CAM-02 [2] & ENGAGE MAG-LOCK [TAB -> L]!' });
+        this.emit({ type: 'toast', text: 'FOOTSTEPS BEHIND BOOTH 9 - CHECK REAR CAM [2] & ENGAGE MAG-LOCK [L]!' });
       }
     } else if (this.breachPhase === 'stalking_rear') {
       this.prowlerProgress = Math.min(1.0, this.prowlerProgress + dt * 0.16);

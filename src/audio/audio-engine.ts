@@ -54,6 +54,7 @@ export interface AudioMixerVolumes {
 }
 
 const AUDIO_STORAGE_KEY = 'booth9.audio';
+const MUTE_STORAGE_KEY = 'booth9.muted';
 
 const STATION_YAWS: Record<CameraStation, number> = {
   center: 0.0,
@@ -107,6 +108,15 @@ function loadStoredVolumes(): AudioMixerVolumes {
   }
 }
 
+function loadStoredMute(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export class BoothAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -129,7 +139,7 @@ export class BoothAudioEngine {
   private activeVoiceSource: AudioBufferSourceNode | null = null;
 
   private volumes: AudioMixerVolumes = loadStoredVolumes();
-  muted = false;
+  muted = loadStoredMute();
   loadedCount = 0;
 
   async preload(): Promise<void> {
@@ -220,6 +230,13 @@ export class BoothAudioEngine {
 
   setMuted(next: boolean): void {
     this.muted = next;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(MUTE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Storage can be blocked; mute still applies for this visit
+      }
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(next ? 0 : 0.92, this.ctx.currentTime, 0.04);
     }

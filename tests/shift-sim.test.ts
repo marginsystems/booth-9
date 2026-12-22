@@ -5,6 +5,7 @@ import {
   EXTRA_SAFE_ENCOUNTERS,
   SHIFT_ENCOUNTERS,
 } from '../src/sim/encounters.ts';
+import { SHIFT_CONFIG } from '../src/sim/shift-config.ts';
 import { generateShiftDeck } from '../src/sim/shift-deck.ts';
 import { ShiftSim } from '../src/sim/shift-sim.ts';
 
@@ -129,44 +130,36 @@ test('Full 9-encounter shift culminates in 05:00 AM Victory', () => {
   assert.equal(sim.getClockDisplay(), '05:00 AM');
 });
 
-test('Guided first-shift tutorial steps cleanly through all 7 inspection actions', () => {
+test('Guided first shift: Car #1 rolls in at once and each step teaches exactly one check', () => {
   const sim = new ShiftSim();
   sim.startShift(false, true);
   assert.equal(sim.tutorialEnabled, true);
-  assert.equal(sim.tutorialStep, 'open_rules');
+  assert.equal(sim.tutorialStep, 'check_pass', 'The rules page must not be the first task');
+  assert.equal(sim.clipboardOpen, false);
+  assert.equal(sim.drainEvents().some((ev) => ev.type === 'dispatch_voice'), false, 'Nobody talks over Car #1');
 
-  // Step 1: Open and close rules manual
-  sim.toggleClipboard(true);
-  assert.equal(sim.clipboardOpen, true);
-  sim.toggleClipboard(false);
-  assert.equal(sim.tutorialStep, 'check_pass');
-
-  // Wait for Car 1 (Clara) to stop and slide pass
-  advance(sim, 12.0);
-  assert.equal(sim.carPhase, 'stopped');
+  advance(sim, 0.5);
+  assert.equal(sim.carPhase, 'approaching', 'Car #1 must be on the road within half a second');
+  advance(sim, 5.5);
+  assert.equal(sim.carPhase, 'stopped', 'Car #1 must be at the window within 6 seconds');
   assert.equal(sim.passInTray, true);
 
-  // Step 2: Inspect and put back Transit Pass
   sim.togglePassInspect(true);
-  assert.equal(sim.checks.pass, true);
+  assert.equal(sim.tutorialStep, 'check_pass', 'The pass must be put back before moving on');
   sim.togglePassInspect(false);
   assert.equal(sim.tutorialStep, 'check_plate');
 
-  // Step 3: Check Plate Cam (Cam 3)
   sim.setCrtChannel('approach');
-  assert.equal(sim.checks.plate, true);
   assert.equal(sim.tutorialStep, 'check_thermal');
 
-  // Step 4: Check Thermal FLIR (Cam 1)
   sim.setCrtChannel('thermal');
-  assert.equal(sim.checks.thermal, true);
-  assert.equal(sim.tutorialStep, 'check_flood_mirror');
+  assert.equal(sim.tutorialStep, 'check_flood');
 
-  // Step 5: Flash Floodlight AND check Side Mirror (D -> right station)
   sim.toggleFloodlight(true);
-  assert.equal(sim.checks.flood, true);
-  assert.equal(sim.tutorialStep, 'check_flood_mirror');
+  assert.equal(sim.tutorialStep, 'check_flood', 'The light must go off again before moving on');
   sim.toggleFloodlight(false);
+  assert.equal(sim.tutorialStep, 'check_mirror');
+
   sim.setStation('right');
   assert.equal(sim.checks.mirror, true);
   assert.equal(sim.tutorialStep, 'ask_intercom');
@@ -179,16 +172,57 @@ test('Guided first-shift tutorial steps cleanly through all 7 inspection actions
   assert.equal(sim.checks.thermal, false);
   sim.breakerTripped = false;
 
-  // Step 6: Question on Intercom
   sim.pressIntercomTalk();
-  assert.equal(sim.checks.intercom, true);
   assert.equal(sim.tutorialStep, 'make_decision');
 
-  // Step 7: Approve Clara -> completes guided tutorial cleanly!
+  sim.drainEvents();
   sim.approveVehicle();
   assert.equal(sim.tutorialStep, 'complete');
   assert.equal(sim.tutorialEnabled, false);
   assert.equal(sim.stats.correctApprovals, 1);
+  assert.equal(
+    sim.drainEvents().filter((ev) => ev.type === 'dispatch_voice' && ev.id === 'disp_intro').length,
+    1,
+    'Dispatch briefs the player once Car #1 is judged',
+  );
+  assert.ok(sim.unreadBoloCount > 0, 'The RULES button lights up for the cars that follow');
+});
+
+test('Guided first car never blocks on order: early checks count and it can be judged at any step', () => {
+  const sim = new ShiftSim();
+  sim.startShift(false, true);
+  advance(sim, 6);
+  sim.pressIntercomTalk();
+  sim.setCrtChannel('approach');
+  assert.equal(sim.tutorialStep, 'check_pass');
+  sim.togglePassInspect(true);
+  sim.togglePassInspect(false);
+  assert.equal(sim.tutorialStep, 'check_thermal', 'A plate already checked is not asked for again');
+  sim.setCrtChannel('thermal');
+  sim.toggleFloodlight(true);
+  advance(sim, 8);
+  assert.equal(sim.floodOverheated || !sim.floodlightOn, true);
+  assert.equal(sim.tutorialStep, 'check_mirror', 'An overheated light must not strand the guide');
+  sim.setStation('right');
+  assert.equal(sim.tutorialStep, 'make_decision');
+
+  const quick = new ShiftSim();
+  quick.startShift(false, true);
+  advance(quick, 6);
+  quick.approveVehicle();
+  assert.equal(quick.stats.correctApprovals, 1);
+  assert.equal(quick.tutorialStep, 'complete');
+});
+
+test('Unguided shifts keep the opening briefing and the original first-car timing', () => {
+  const sim = new ShiftSim();
+  sim.startShift(false, false);
+  assert.ok(sim.drainEvents().some((ev) => ev.type === 'dispatch_voice' && ev.id === 'disp_intro'));
+  advance(sim, SHIFT_CONFIG.initialCarDelaySec - 0.2);
+  assert.equal(sim.carPhase, 'idle');
+  advance(sim, 0.4);
+  assert.equal(sim.carPhase, 'approaching');
+  assert.ok(sim.carX > SHIFT_CONFIG.guidedFirstCarSpawnX);
 });
 
 test('All encounters place US left-hand driver on booth side (+X) and log structured BOLO rules', () => {

@@ -11,6 +11,11 @@ export const SHIFT_CONFIG = {
   carSpawnX: 34.0,
   carIdleX: 36.0,
   carApproachSpeed: 10.5,
+
+  // Guided first shift: Car #1 is already rolling in, and Dispatch's briefing plays once it is judged.
+  guidedFirstCarDelaySec: 0.3,
+  guidedFirstCarSpawnX: 24.0,
+  guidedBriefingHoldSec: 11.0,
   carDepartExitX: -34.0,
   carGateCloseX: -6.0,
   carReverseExitX: 34.0,

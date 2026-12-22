@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BoothManifest, CameraStation, CrtChannel } from '../sim/types.ts';
+import { uiText } from '../ui/key-hints.ts';
 import { getCanvas2d } from './canvas-utils.ts';
 import {
   LAYER_HIDE_IN_MIRROR,
@@ -89,17 +90,19 @@ export function makeButtonLabelTexture(text: string, sub: string, accent: string
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 256, 128);
 
-  // Crisp pill-framed hotkey badge along lower deck
-  const badgeW = Math.max(138, sub.length * 24 + 44);
-  const bx = 256 - badgeW * 0.5;
-  ctx.fillStyle = 'rgba(8, 11, 14, 0.82)';
-  ctx.fillRect(bx, 174, badgeW, 46);
-  ctx.strokeStyle = `${accent}cc`;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(bx, 174, badgeW, 46);
-  ctx.font = '800 30px "Courier New", monospace';
-  ctx.fillStyle = accent;
-  ctx.fillText(sub, 256, 198);
+  // Crisp framed hotkey badge along lower deck (blank on touch screens)
+  if (sub) {
+    const badgeW = Math.max(138, sub.length * 24 + 44);
+    const bx = 256 - badgeW * 0.5;
+    ctx.fillStyle = 'rgba(8, 11, 14, 0.82)';
+    ctx.fillRect(bx, 174, badgeW, 46);
+    ctx.strokeStyle = `${accent}cc`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx, 174, badgeW, 46);
+    ctx.font = '800 30px "Courier New", monospace';
+    ctx.fillStyle = accent;
+    ctx.fillText(sub, 256, 198);
+  }
 
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -160,7 +163,7 @@ export function createBoothLiveFeeds(
       ctx.fillText('NO SIGNAL', 160, 118);
       ctx.font = '700 12px "Courier New", monospace';
       ctx.fillStyle = '#f5d0cc';
-      ctx.fillText('RESET BREAKER [TAB]', 160, 138);
+      ctx.fillText(uiText('RESET BREAKER [TAB]'), 160, 138);
       crtHudTex.needsUpdate = true;
       return;
     }
@@ -326,7 +329,7 @@ export function createBoothLiveFeeds(
   const crtButtonMeshes = new Map<CrtButtonAction, THREE.Mesh>();
   for (const b of crtBtnDefs) {
     const mat = new THREE.MeshStandardMaterial({
-      map: makeButtonLabelTexture(b.text, `[${b.key}]`, b.col, '#d8e2dc'),
+      map: makeButtonLabelTexture(b.text, uiText(`[${b.key}]`), b.col, '#d8e2dc'),
       emissive: new THREE.Color(b.col),
       emissiveIntensity: 0.08,
       roughness: 0.46,

@@ -166,72 +166,39 @@ try {
   });
   await page.waitForTimeout(250);
   await page.click('#play-btn');
-  await page.waitForTimeout(350);
+  await page.waitForFunction(() => window.__BOOTH9__.sim.mode === 'playing', null, { timeout: 5000 });
 
-  const tut1 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-  await page.keyboard.press('KeyC'); // Open rules
-  await page.waitForTimeout(200);
-  await page.keyboard.press('KeyC'); // Close rules -> advances to check_pass
-  await page.waitForTimeout(200);
-  const tut2 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  // Fast-forward car stop cleanly so we test real pass/plate/flir/flood/intercom/gate keys
+  // Fast-forward car stop cleanly so we test real pass/plate/heat/light/mirror/intercom/gate keys
   await page.evaluate(() => {
     const sim = window.__BOOTH9__.sim;
     for (let i = 0; i < 260; i++) sim.step(0.05);
   });
-  await page.waitForTimeout(200);
-  await page.keyboard.press('KeyQ'); // Open pass
-  await page.waitForTimeout(150);
-  await page.keyboard.press('KeyQ'); // Close pass -> check_plate
-  const tut3 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  await page.keyboard.press('Digit3'); // Plate cam -> check_thermal
-  const tut4 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  await page.keyboard.press('Digit1'); // Thermal FLIR -> check_flood_mirror
-  const tut5 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  await page.keyboard.press('KeyF'); // Floodlight
-  await page.keyboard.press('KeyF'); // Turn off
-  await page.keyboard.press('KeyD'); // Glance right at Side Mirror -> ask_intercom
-  await page.keyboard.press('KeyW'); // Return center
-  const tut6 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  await page.keyboard.press('KeyE'); // Intercom -> make_decision
-  const tut7 = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
-
-  await page.keyboard.press('KeyG'); // Open Gate -> complete!
+  const tutorialKeys = [
+    ['check_pass', ['KeyQ', 'KeyQ']], // Read the pass, put it back
+    ['check_plate', ['Digit3']],
+    ['check_thermal', ['Digit1']],
+    ['check_flood', ['KeyF', 'KeyF']], // Light on, then off before it overheats
+    ['check_mirror', ['KeyD']],
+    ['ask_intercom', ['KeyE']],
+    ['make_decision', ['KeyG']],
+  ];
+  const seenSteps = [];
+  for (const [expected, keys] of tutorialKeys) {
+    const step = await page.evaluate(() => window.__BOOTH9__.sim.tutorialStep);
+    seenSteps.push(step);
+    if (step !== expected) errors.push(`tutorial_e2e_mismatch: expected ${expected}, got ${step}`);
+    for (const key of keys) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(150);
+    }
+  }
   const tutDone = await page.evaluate(() => ({
     step: window.__BOOTH9__.sim.tutorialStep,
     approved: window.__BOOTH9__.sim.stats.correctApprovals,
   }));
-
-  const actualTut = { tut1, tut2, tut3, tut4, tut5, tut6, tut7, tutDone };
-  console.log('TUTORIAL_E2E:', JSON.stringify(actualTut));
-  const expectedTut = {
-    tut1: 'open_rules',
-    tut2: 'check_pass',
-    tut3: 'check_plate',
-    tut4: 'check_thermal',
-    tut5: 'check_flood_mirror',
-    tut6: 'ask_intercom',
-    tut7: 'make_decision',
-    tutDoneStep: 'complete',
-    tutDoneApproved: 1,
-  };
-  if (
-    tut1 !== expectedTut.tut1 ||
-    tut2 !== expectedTut.tut2 ||
-    tut3 !== expectedTut.tut3 ||
-    tut4 !== expectedTut.tut4 ||
-    tut5 !== expectedTut.tut5 ||
-    tut6 !== expectedTut.tut6 ||
-    tut7 !== expectedTut.tut7 ||
-    tutDone.step !== expectedTut.tutDoneStep ||
-    tutDone.approved !== expectedTut.tutDoneApproved
-  ) {
-    errors.push(`tutorial_e2e_mismatch: got ${JSON.stringify(actualTut)}`);
+  console.log('TUTORIAL_E2E:', JSON.stringify({ seenSteps, tutDone }));
+  if (tutDone.step !== 'complete' || tutDone.approved !== 1) {
+    errors.push(`tutorial_e2e_incomplete: got ${JSON.stringify(tutDone)}`);
   }
 
   // Verify precomputed bounce-light worker completed cleanly

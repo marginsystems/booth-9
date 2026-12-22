@@ -17,53 +17,20 @@
     </div>
 
     <div id="title-overlay" class="hidden">
-      <div>
-        <div class="title-badge">ROUTE 1 COASTAL FOGWAY &middot; MILEPOST 47</div>
+      <div class="title-main">
+        <div class="title-badge">ROUTE 1 &middot; MILEPOST 47</div>
         <h1 class="title-hero">BOOTH 9</h1>
-        <p class="title-tagline">
-          12:00 AM to 5:00 AM. Route 1 North is closed past Mile 52 for a rockslide.
-          Screen every car against the 5 Shift Rules before lifting the gate.
-          Some drivers arriving out of the fog are not human.
-        </p>
-        <div class="title-loop-grid">
-          <div class="loop-step">
-            <b>1. INSPECT</b>
-            <span>Check Transit Pass <b>[Q]</b>, Plate Cam <b>[3]</b>, Thermal FLIR <b>[1]</b>, Floodlight <b>[F]</b>, Side Mirror <b>[D]</b>, &amp; Intercom <b>[E]</b>.</span>
-          </div>
-          <div class="loop-step">
-            <b>2. DECIDE</b>
-            <span>All 5 Rules clear? Open Gate <b>[G]</b>. Any mismatch, BOLO, cold body, or hidden stowaway? Deny Lane <b>[X]</b>.</span>
-          </div>
-          <div class="loop-step">
-            <b>3. SURVIVE</b>
-            <span>Watch for dead-air twists &amp; breaches. Slam 3-Sided Shutter <b>[SPACE]</b> for front/side glass, time Rear Mag-Lock <b>[TAB -&gt; L]</b>, or hold <b>[B]</b> on blackouts.</span>
-          </div>
-        </div>
+        <p class="title-tagline">Check every car. Not every driver is human.</p>
+        <button id="play-btn" class="btn-primary" disabled>BEGIN NIGHT SHIFT</button>
         <div class="title-actions">
-          <button id="play-btn" class="btn-primary" disabled>BEGIN NIGHT SHIFT (GUIDED)</button>
           <button id="play-direct-btn" class="btn-secondary">SKIP TRAINING</button>
-          <button id="nightmare-btn" class="btn-danger">NIGHTMARE SHIFT</button>
           <button id="endless-btn" class="btn-secondary">ENDLESS NIGHT</button>
-        </div>
-        <div class="seed-row">
-          <label for="shift-seed-input">SHIFT CODE</label>
-          <input
-            id="shift-seed-input"
-            type="text"
-            maxlength="16"
-            placeholder="RANDOM (e.g. B9-47A9)"
-            autocomplete="off"
-            spellcheck="false"
-          />
+          <button id="nightmare-btn" class="btn-danger">NIGHTMARE SHIFT</button>
         </div>
       </div>
-      <div class="title-footer">
-        <span><b>CLICK</b> 3D HARDWARE OR DOCK</span>
-        <span><b>A / W / D / TAB</b> LOOK AROUND</span>
-        <span><b>C</b> SHIFT RULES</span>
-        <span><b>1 / 2 / 3</b> FLIR / REAR / PLATE</span>
-        <span><b>V</b> STREAM HUD</span>
-        <span><b>SPACE</b> STEEL SHUTTER</span>
+      <div class="seed-row">
+        <label for="shift-seed-input">SHIFT CODE</label>
+        <input id="shift-seed-input" type="text" maxlength="16" placeholder="RANDOM" autocomplete="off" spellcheck="false" />
       </div>
     </div>
 
@@ -76,26 +43,27 @@
           <div class="meter-pill">
             <span>BAT</span>
             <div class="mini-bar"><div id="bar-bat"></div></div>
-            <span id="txt-bat">100%</span>
+            <span class="wide-only" id="txt-bat">100%</span>
           </div>
           <div class="meter-pill">
-            <span>FLOOD</span>
+            <span>LIGHT</span>
             <div class="mini-bar"><div id="bar-heat"></div></div>
           </div>
-          <div class="meter-pill">
-            <span id="pill-rear">MAG-LOCK: OFF</span>
+          <div class="meter-pill" id="pill-lock">
+            <span><span class="wide-only">MAG-</span>LOCK</span>
             <div class="mini-bar"><div id="bar-bolt"></div></div>
+            <span class="wide-only" id="pill-rear">OFF</span>
           </div>
         </div>
         <div class="hud-top-right">
           <div class="cam-badge">
             <div class="rec-dot"></div>
-            <span id="hud-cam-label">CAM-01 &middot; FLIR THERMAL</span>
+            <span id="hud-cam-label">CAM-01 &middot; HEAT</span>
           </div>
-          <button class="hud-chip-btn" id="btn-stream-hud">[V] HUD: FULL</button>
-          <button class="hud-chip-btn" id="btn-help">[H] GUIDE</button>
+          <button class="hud-chip-btn" id="btn-stream-hud"><kbd>V</kbd><span id="stream-hud-label">HUD FULL</span></button>
+          <button class="hud-chip-btn" id="btn-help"><kbd>H</kbd>GUIDE</button>
           <button class="hud-chip-btn" id="btn-mixer">MIXER</button>
-          <button class="hud-chip-btn" id="btn-mute">AUDIO: ON</button>
+          <button class="hud-chip-btn" id="btn-mute"><kbd>M</kbd><span id="mute-label">AUDIO ON</span></button>
         </div>
       </div>
 
@@ -127,51 +95,62 @@
         <span class="chk-label">CHECKS</span>
         <span class="chk-pill" id="chk-pass">PASS</span>
         <span class="chk-pill" id="chk-plate">PLATE</span>
-        <span class="chk-pill" id="chk-flir">FLIR</span>
-        <span class="chk-pill" id="chk-flood">FLOOD</span>
+        <span class="chk-pill" id="chk-flir">HEAT</span>
+        <span class="chk-pill" id="chk-flood">LIGHT</span>
         <span class="chk-pill" id="chk-talk">TALK</span>
       </div>
 
       <!-- Live Interactive Step-by-Step Guided First-Shift Tutorial Card -->
       <div id="tutorial-card" class="hidden">
         <div class="tut-head">
-          <span id="tut-step-label">NIGHT SHIFT TRAINING &middot; STEP 1 / 7</span>
-          <button class="tut-skip" id="tut-skip-btn">SKIP GUIDE</button>
+          <span>FIRST CAR &middot; <span id="tut-step-label">1 / 7</span></span>
+          <button class="tut-skip" id="tut-skip-btn">SKIP</button>
         </div>
-        <div class="tut-title" id="tut-title">READ TONIGHT'S 5 SHIFT RULES</div>
-        <div class="tut-body" id="tut-body"></div>
-        <div class="tut-action" id="tut-action">PRESS [C] OR CLICK RULES</div>
+        <div id="tut-content">
+          <div class="tut-title" id="tut-title"></div>
+          <div class="tut-body" id="tut-body"></div>
+          <div class="tut-action" id="tut-action"></div>
+        </div>
       </div>
 
       <div id="toast-bar"></div>
-      <div id="breaker-hold-box">
-        <div id="breaker-hold-label">POWER TRIPPED - TURN REAR [TAB] &amp; HOLD [B]</div>
-        <div class="breaker-bar-wrap"><div id="bar-breaker-reset"></div></div>
-      </div>
-      <div id="subtitle-box"></div>
 
-      <div class="hud-dock" id="hud-dock">
-        <button class="dock-btn" data-station="left"><kbd>A</kbd>RADIO</button>
-        <button class="dock-btn active" data-station="center"><kbd>W</kbd>WINDOW</button>
-        <button class="dock-btn" data-station="right" id="dock-right"><kbd>D</kbd>CRT/MIRROR</button>
-        <button class="dock-btn" data-station="rear" id="dock-rear"><kbd>TAB</kbd>REAR DOOR</button>
-        <div class="dock-sep"></div>
-        <button class="dock-btn active" data-action="cam_thermal" id="dock-flir"><kbd>1</kbd>FLIR</button>
-        <button class="dock-btn" data-action="cam_rear" id="dock-cam-rear"><kbd>2</kbd>REAR CAM</button>
-        <button class="dock-btn" data-action="cam_approach" id="dock-plate"><kbd>3</kbd>PLATE</button>
-        <div class="dock-sep"></div>
-        <button class="dock-btn" data-action="floodlight" id="dock-flood"><kbd>F</kbd>FLOOD</button>
-        <button class="dock-btn" data-action="intercom" id="dock-talk"><kbd>E</kbd>TALK</button>
-        <button class="dock-btn" data-action="pass" id="dock-pass"><kbd>Q</kbd>PASS</button>
-        <button class="dock-btn" data-action="clipboard" id="dock-rules"><kbd>C</kbd>RULES</button>
-        <div class="dock-sep"></div>
-        <button class="dock-btn green" data-action="approve" id="dock-gate"><kbd>G</kbd>GATE</button>
-        <button class="dock-btn red" data-action="deny" id="dock-deny"><kbd>X</kbd>DENY</button>
-        <button class="dock-btn red" data-action="shutter" id="dock-shutter"><kbd>SPC</kbd>SHUTTER</button>
-        <button class="dock-btn" data-action="deadbolt" id="dock-bolt"><kbd>L</kbd>MAG-LOCK</button>
-        <button class="dock-btn" data-action="breaker" id="dock-breaker" style="display:none;"><kbd>HOLD B</kbd>BREAKER</button>
+      <div class="hud-bottom">
+        <div id="subtitle-box"></div>
+        <div id="breaker-hold-box">
+          <div id="breaker-hold-label">POWER TRIPPED - TURN REAR [TAB] &amp; HOLD [B]</div>
+          <div class="breaker-bar-wrap"><div id="bar-breaker-reset"></div></div>
+          <button class="dock-btn red" data-action="breaker" id="dock-breaker"><kbd>B</kbd>HOLD BREAKER</button>
+        </div>
+
+        <div class="hud-dock" id="hud-dock">
+          <div class="dock-group">
+            <button class="dock-btn" data-station="left"><kbd>A</kbd>RADIO</button>
+            <button class="dock-btn active" data-station="center"><kbd>W</kbd>WINDOW</button>
+            <button class="dock-btn" data-station="right" id="dock-right"><kbd>D</kbd>MIRROR</button>
+            <button class="dock-btn" data-station="rear" id="dock-rear"><kbd>TAB</kbd>REAR</button>
+            <button class="dock-btn" data-action="clipboard" id="dock-rules"><kbd>C</kbd>RULES</button>
+          </div>
+          <div class="dock-group">
+            <button class="dock-btn" data-action="pass" id="dock-pass"><kbd>Q</kbd>PASS</button>
+            <button class="dock-btn" data-action="cam_approach" id="dock-plate"><kbd>3</kbd>PLATE</button>
+            <button class="dock-btn active" data-action="cam_thermal" id="dock-flir"><kbd>1</kbd>HEAT</button>
+            <button class="dock-btn" data-action="floodlight" id="dock-flood"><kbd>F</kbd>LIGHT</button>
+            <button class="dock-btn" data-action="intercom" id="dock-talk"><kbd>E</kbd>TALK</button>
+          </div>
+          <div class="dock-group">
+            <button class="dock-btn green" data-action="approve" id="dock-gate"><kbd>G</kbd>GATE</button>
+            <button class="dock-btn red" data-action="deny" id="dock-deny"><kbd>X</kbd>DENY</button>
+            <button class="dock-btn" data-action="cam_rear" id="dock-cam-rear"><kbd>2</kbd>REAR CAM</button>
+            <button class="dock-btn red" data-action="shutter" id="dock-shutter"><kbd>SPC</kbd>SHUTTER</button>
+            <button class="dock-btn" data-action="deadbolt" id="dock-bolt"><kbd>L</kbd>MAG-LOCK</button>
+          </div>
+        </div>
       </div>
     </div>
+
+    <!-- Covers the cut between screens, so the scene never jumps in view -->
+    <div id="shift-veil"></div>
 
     <div id="hover-tip"></div>
 
@@ -218,23 +197,23 @@
         <div class="help-grid">
           <div class="help-box">
             <h4>INSPECTION TOOLS</h4>
-            <div><b>[C] RULES</b> - Open 5 Shift Directives &amp; live CHP BOLOs</div>
+            <div><b>[C] RULES</b> - Open the 5 Shift Rules &amp; live CHP BOLOs</div>
             <div><b>[Q] PASS</b> - Read driver's Transit Pass in tray</div>
-            <div><b>[3] PLATE CAM</b> - Verify real front plate on CRT</div>
-            <div><b>[1] FLIR THERMAL</b> - Yellow = alive; Blue = dead; Extra = stowaways</div>
-            <div><b>[F] FLOODLIGHT</b> - Illuminate driver &amp; backseat (cools when off)</div>
-            <div><b>[D] CRT / MIRROR</b> - Inspect Exterior Convex Mirror reflection</div>
-            <div><b>[E] INTERCOM</b> - Question driver for dispatch contradictions</div>
-            <div><b>[V] STREAM HUD</b> - Toggle clean minimal HUD for streaming</div>
+            <div><b>[3] PLATE</b> - Verify real front plate on CRT</div>
+            <div><b>[1] HEAT</b> - Orange = alive; Blue = dead; Extra = stowaways</div>
+            <div><b>[F] LIGHT</b> - Illuminate driver &amp; backseat (cools when off)</div>
+            <div><b>[D] MIRROR</b> - Inspect Exterior Convex Mirror reflection</div>
+            <div><b>[E] TALK</b> - Question driver for dispatch contradictions</div>
+            <div class="keys-only"><b>[V] STREAM HUD</b> - Toggle clean minimal HUD for streaming</div>
           </div>
           <div class="help-box danger">
             <h4>DECISION &amp; BREACH SURVIVAL</h4>
-            <div><b>[G] OPEN GATE</b> - Approve valid Harbor Cove commuters</div>
-            <div><b>[X] DENY LANE</b> - Reject any vehicle violating a rule</div>
-            <div><b>[SPACE] 3-SIDED SHUTTER</b> - Seals Front, Left &amp; Right glass against lunges &amp; side knockers</div>
+            <div><b>[G] GATE</b> - Approve valid Harbor Cove commuters</div>
+            <div><b>[X] DENY</b> - Reject any vehicle violating a rule</div>
+            <div><b>[SPACE] SHUTTER</b> - Seals Front, Left &amp; Right glass against lunges &amp; side knockers</div>
             <div><b>[2] REAR CAM</b> - Watch back alley for stalking entities (even when no car is in lane!)</div>
-            <div><b>[TAB] -&gt; [L] MAG-LOCK</b> - Timed rear door lock (~14s thermal coil; drops on blackout!)</div>
-            <div><b>[TAB] -&gt; HOLD [B]</b> - Hold 1.6s on rear fuse box to restore power during blackouts</div>
+            <div><b>[L] MAG-LOCK</b> - Holds the rear door for about 14s. Drops on blackout!</div>
+            <div><b>HOLD [B]</b> - Turn to the REAR [TAB] and hold 1.6s to restore power in a blackout</div>
             <div><b>NOTE:</b> Shutter, Floodlight &amp; Mag-Lock drain Battery; release when clear to recharge.</div>
           </div>
         </div>

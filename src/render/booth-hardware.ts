@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BoothManifest, CrtChannel } from '../sim/types.ts';
+import { uiText } from '../ui/key-hints.ts';
 import { getCanvas2d } from './canvas-utils.ts';
 import {
   createBoothLiveFeeds,
@@ -174,7 +175,7 @@ export function createBoothHardware(
     fullName: string,
     hotkey: string,
   ) => {
-    const tex = makeButtonLabelTexture(label, sub, accentHex, '#eef5f1');
+    const tex = makeButtonLabelTexture(label, uiText(sub), accentHex, '#eef5f1');
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       emissiveMap: tex,
@@ -287,7 +288,7 @@ export function createBoothHardware(
       ctx.fillStyle = '#474332';
       ctx.font = '700 15px monospace';
       ctx.fillText('NO ACTIVE BOLOS', 18, 152);
-      ctx.fillText('[C] FULL MANUAL', 18, 228);
+      ctx.fillText(uiText('[C] FULL MANUAL'), 18, 228);
     } else {
       ctx.fillStyle = '#9e1110';
       ctx.font = '900 16px monospace';
@@ -314,7 +315,7 @@ export function createBoothHardware(
       });
       ctx.fillStyle = '#2d281e';
       ctx.font = '700 14px monospace';
-      ctx.fillText('CLICK / [C] DETAILS', 18, 240);
+      ctx.fillText(uiText('CLICK / [C] DETAILS', 'TAP FOR DETAILS'), 18, 240);
     }
     stickyTex.needsUpdate = true;
   };
@@ -382,7 +383,7 @@ export function createBoothHardware(
   pCtx.fillRect(118, 210, 276, 62);
   pCtx.fillStyle = '#fff9ee';
   pCtx.font = '800 34px monospace';
-  pCtx.fillText('CLICK [Q]', 256, 253);
+  pCtx.fillText(uiText('CLICK [Q]', 'TAP'), 256, 253);
   const passTex = new THREE.CanvasTexture(passCanvas);
   passTex.colorSpace = THREE.SRGBColorSpace;
   passTex.anisotropy = 8;

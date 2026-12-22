@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uiText } from '../ui/key-hints.ts';
 import { getCanvas2d } from './canvas-utils.ts';
 
 function makeGaugeDialTexture(title: string, unit: string, invertedDanger = false): THREE.CanvasTexture {
@@ -512,7 +513,7 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
   }
 
   // Stenciled 240V MAG-LOCK warning placard
-  const placardTex = makeWarningPlacardTexture('240V MAG-LOCK', 'THERMAL HOLD [L]', '#e69b28');
+  const placardTex = makeWarningPlacardTexture('240V MAG-LOCK', uiText('THERMAL HOLD [L]'), '#e69b28');
   const placard = new THREE.Mesh(
     new THREE.PlaneGeometry(0.184, 0.054),
     new THREE.MeshStandardMaterial({
@@ -752,7 +753,7 @@ export function createMachinedBreakerAssembly(
   }
 
   // Stenciled 240V BREAKER placard on the -X face facing cleanly into the booth
-  const placardTex = makeWarningPlacardTexture('240V BREAKER', 'HOLD [B] 1.6s', '#dc2626');
+  const placardTex = makeWarningPlacardTexture('240V BREAKER', uiText('HOLD [B] 1.6s', 'HOLD 1.6s'), '#dc2626');
   const placard = new THREE.Mesh(
     new THREE.PlaneGeometry(0.186, 0.062),
     new THREE.MeshStandardMaterial({
@@ -889,7 +890,7 @@ function makeDoorSafetyPlateTexture(): THREE.CanvasTexture {
   ctx.font = '900 26px monospace';
   ctx.fillText('AUTHORIZED PERSONNEL ONLY', 256, 122);
   ctx.font = '700 20px monospace';
-  ctx.fillText('ENGAGE 240V MAG-LOCK [L] AFTER 00:00', 256, 162);
+  ctx.fillText(uiText('ENGAGE 240V MAG-LOCK [L] AFTER 00:00'), 256, 162);
   ctx.fillStyle = '#5c1410';
   ctx.font = '800 18px monospace';
   ctx.fillText('DO NOT OPEN FOR UNIDENTIFIED KNOCKING', 256, 198);
@@ -983,7 +984,7 @@ export function createRearDoorSignage(): THREE.Group {
 
   const flyer2Tex = makeCorkFlyerTexture(
     '240V BREAKER',
-    ['IF LIGHTS DROP:', '1. CHECK REAR CAM', '2. LOCK DOOR [L]', '3. HOLD [B] 1.6s', '   ON WEST BOX', 'DO NOT EXIT BOOTH'],
+    ['IF LIGHTS DROP:', '1. CHECK REAR CAM', uiText('2. LOCK DOOR [L]'), uiText('3. HOLD [B] 1.6s', '3. HOLD 1.6s'), '   ON WEST BOX', 'DO NOT EXIT BOOTH'],
     '#b45309',
   );
   const flyer2 = new THREE.Mesh(

@@ -22,6 +22,37 @@ html, body {
   color: #e6ece8;
   font-family: 'SF Mono', 'Menlo', 'Consolas', 'Courier New', monospace;
 }
+button, input {
+  touch-action: manipulation;
+  outline: none;
+}
+kbd {
+  margin-right: 5px;
+  font-family: inherit;
+  opacity: 0.6;
+}
+.touch kbd, .touch .keys-only {
+  display: none;
+}
+/* Content that changes in place fades out, swaps, and fades back in (src/ui/fade-swap.ts) */
+.fade-swap {
+  transition: opacity 0.15s ease;
+}
+.fade-swap.swapping {
+  opacity: 0 !important;
+}
+#shift-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: #040608;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+#shift-veil.visible {
+  opacity: 1;
+}
 #viewport {
   position: fixed;
   inset: 0;
@@ -68,6 +99,8 @@ html, body {
 }
 .load-sub {
   margin-top: 12px;
+  padding: 0 20px;
+  text-align: center;
   font-size: 11px;
   letter-spacing: 0.16em;
   color: rgba(230, 236, 232, 0.6);
@@ -81,7 +114,9 @@ html, body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 44px 52px;
+  gap: 24px;
+  padding: 64px clamp(20px, 4vw, 64px) 32px;
+  overflow-y: auto;
   background: linear-gradient(95deg, rgba(4, 7, 9, 0.86) 0%, rgba(4, 7, 9, 0.44) 50%, rgba(4, 7, 9, 0.16) 100%);
   transition: opacity 0.22s ease;
 }
@@ -90,107 +125,95 @@ html, body {
   pointer-events: none;
 }
 .title-badge {
-  display: inline-block;
-  padding: 4px 10px;
-  border: 1px solid var(--amber-dim);
   color: var(--amber);
   font-size: 11px;
   letter-spacing: 0.22em;
-  background: rgba(12, 10, 8, 0.68);
 }
 .title-hero {
   margin: 14px 0 8px;
-  font-size: clamp(54px, 7.5vw, 88px);
+  font-size: clamp(52px, 7.5vw, 88px);
   line-height: 0.94;
   font-weight: 900;
   letter-spacing: 0.14em;
   color: #f3eee2;
   text-shadow: 0 6px 38px rgba(0, 0, 0, 0.88), 0 0 24px rgba(245, 166, 66, 0.26);
 }
+.title-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
 .title-tagline {
-  max-width: 550px;
-  font-size: 13px;
-  line-height: 1.62;
-  color: rgba(232, 236, 230, 0.84);
-  margin-bottom: 16px;
-}
-.title-loop-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(150px, 185px));
-  gap: 10px;
-  margin-bottom: 24px;
-}
-.loop-step {
-  background: rgba(8, 12, 15, 0.72);
-  border: 1px solid rgba(214, 224, 220, 0.18);
-  border-top: 2px solid var(--amber);
-  padding: 10px 12px;
-}
-.loop-step > b {
-  display: block;
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--amber);
-  margin-bottom: 4px;
-}
-.loop-step span b {
-  color: #ffd089;
-  font-weight: 800;
-}
-.loop-step span {
-  display: block;
-  font-size: 11px;
-  line-height: 1.45;
-  color: rgba(226, 232, 228, 0.8);
+  margin: 4px 0 30px;
+  font-size: clamp(13px, 3.4vw, 16px);
+  text-wrap: balance;
+  line-height: 1.5;
+  color: rgba(232, 236, 230, 0.88);
 }
 .title-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
 }
-.btn-primary, .btn-secondary {
+.btn-primary, .btn-secondary, .btn-danger {
   cursor: pointer;
+  min-height: 44px;
+  border: 1px solid transparent;
   border-radius: 2px;
-  padding: 12px 20px;
+  padding: 12px 18px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 .btn-primary {
   background: rgba(245, 166, 66, 0.94);
   color: #0b0d0e;
-  border: 1px solid #ffd089;
-  box-shadow: 0 0 28px rgba(245, 166, 66, 0.34);
-}
-.btn-primary:hover:not(:disabled) {
-  background: #ffbe66;
-  transform: translateY(-1px);
+  box-shadow: 0 0 28px rgba(245, 166, 66, 0.3);
 }
 .btn-primary:disabled {
   opacity: 0.45;
   cursor: wait;
 }
 .btn-secondary {
-  background: rgba(11, 15, 18, 0.82);
+  background: rgba(11, 15, 18, 0.72);
   color: #d6e0dc;
-  border: 1px solid rgba(214, 224, 220, 0.28);
 }
-.btn-secondary:hover {
-  border-color: var(--amber);
-  color: var(--amber);
+.btn-danger {
+  background: rgba(120, 22, 20, 0.42);
+  color: #ffb4ae;
 }
-.title-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: rgba(214, 224, 220, 0.65);
+.btn-primary:focus-visible {
+  background: #ffbe66;
 }
-.title-footer span b {
-  color: var(--amber);
+.btn-secondary:focus-visible {
+  background: rgba(38, 48, 54, 0.94);
+  color: #fff;
+}
+.btn-danger:focus-visible {
+  background: rgba(176, 34, 30, 0.6);
+  color: #fff;
+}
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) {
+    background: #ffbe66;
+    transform: translateY(-1px);
+  }
+  .btn-secondary:hover {
+    background: rgba(38, 48, 54, 0.94);
+    color: #fff;
+  }
+  .btn-danger:hover {
+    background: rgba(176, 34, 30, 0.6);
+    color: #fff;
+  }
+}
+#play-btn {
+  min-width: min(340px, 100%);
+  margin-bottom: 14px;
+  padding: 19px 28px;
+  font-size: 16px;
 }
 
 /* Active Gameplay Diegetic HUD */
@@ -201,30 +224,37 @@ html, body {
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
+#hud.hidden, #hud.hidden * {
+  pointer-events: none;
+}
 #hud.hidden {
   opacity: 0;
 }
 
 .hud-top {
   position: absolute;
-  top: 14px;
-  left: 16px;
-  right: 16px;
+  top: 8px;
+  /* The arcade page keeps its own 40x40px button in the top-left corner */
+  left: 56px;
+  right: 8px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 6px;
+}
+.status-strip, .hud-top-right > * {
+  height: 40px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
 }
 .status-strip {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 7px 13px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
+  gap: 14px;
+  padding: 0 13px;
   font-size: 11px;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 .clock-readout {
   color: var(--phosphor);
@@ -237,9 +267,16 @@ html, body {
   align-items: center;
   gap: 6px;
   color: rgba(230, 236, 232, 0.8);
+  transition: color 0.2s ease;
+}
+#txt-bat {
+  min-width: 5ch;
+}
+#pill-rear {
+  min-width: 9ch;
 }
 .mini-bar {
-  width: 52px;
+  width: 48px;
   height: 6px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
@@ -250,47 +287,49 @@ html, body {
   background: var(--phosphor);
   transition: width 0.12s linear, background 0.2s ease;
 }
+.hud-top-right {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
 .hud-chip-btn {
   pointer-events: auto;
   cursor: pointer;
-  padding: 7px 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  padding: 0 11px;
+  border: none;
   color: #d6e0dc;
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
 }
-.hud-chip-btn:hover {
-  border-color: var(--amber);
-  color: var(--amber);
+#stream-hud-label {
+  display: inline-block;
+  min-width: 9ch;
 }
-.hud-chip-btn.danger-pulse {
-  border-color: var(--danger);
-  color: #ff9a94;
-  background: rgba(88, 12, 10, 0.84);
-  animation: alertPulse 0.8s infinite alternate;
+#mute-label {
+  display: inline-block;
+  min-width: 10ch;
 }
-@keyframes alertPulse {
-  from { box-shadow: 0 0 6px rgba(255, 56, 46, 0.35); }
-  to { box-shadow: 0 0 18px rgba(255, 56, 46, 0.85); }
-}
-@keyframes amberBeacon {
-  from { box-shadow: 0 0 4px rgba(245, 166, 66, 0.45); }
-  to { box-shadow: 0 0 18px rgba(245, 166, 66, 0.95); }
+.hud-chip-btn:focus-visible {
+  background: rgba(38, 48, 54, 0.94);
+  color: #fff;
 }
 
-/* CRT Feed Legend Badge (top right) */
+/* CRT Feed Legend Badge (top right, only where the bar has room to spare) */
 .cam-badge {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 9px;
-  padding: 7px 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  padding: 0 12px;
   font-size: 10.5px;
   letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+#hud-cam-label {
+  min-width: 21ch;
 }
 .rec-dot {
   width: 8px;
@@ -298,7 +337,7 @@ html, body {
   border-radius: 50%;
   background: var(--danger);
   box-shadow: 0 0 8px var(--danger);
-  animation: recBlink 1.1s steps(2) infinite;
+  animation: recBlink 1.6s ease-in-out infinite;
 }
 @keyframes recBlink {
   50% { opacity: 0.2; }
@@ -307,14 +346,13 @@ html, body {
 /* Live Per-Vehicle Inspection Checklist (top-right under CAM badge) */
 #check-strip {
   position: absolute;
-  top: 56px;
-  right: 16px;
+  top: 54px;
+  right: 8px;
   display: flex;
   align-items: center;
   gap: 5px;
   padding: 5px 9px;
   background: rgba(8, 11, 13, 0.82);
-  border: 1px solid var(--border);
   font-size: 9.5px;
   letter-spacing: 0.10em;
   opacity: 0;
@@ -328,27 +366,24 @@ html, body {
   margin-right: 4px;
 }
 .chk-pill {
-  padding: 2px 6px;
-  border: 1px solid rgba(214, 224, 220, 0.18);
+  padding: 3px 6px;
   color: rgba(214, 224, 220, 0.48);
+  transition: color 0.2s ease, background 0.2s ease;
 }
 .chk-pill.done {
-  border-color: rgba(88, 242, 158, 0.55);
   color: var(--phosphor);
   background: rgba(88, 242, 158, 0.10);
 }
 
-/* Live Interactive Guided Training Card (top-left under status bar, never blocks driver or CRT!) */
+/* Guided first car: one short card, sized so its box never changes between steps */
 #tutorial-card {
   position: absolute;
-  top: 58px;
-  left: 16px;
-  width: min(362px, 88vw);
-  padding: 13px 15px;
-  background: rgba(9, 13, 16, 0.92);
-  border: 1px solid rgba(245, 166, 66, 0.65);
-  border-left: 4px solid var(--amber);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+  top: 54px;
+  left: 8px;
+  width: min(362px, calc(100vw - 16px));
+  padding: 10px 14px 13px;
+  background: rgba(9, 13, 16, 0.9);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6);
   pointer-events: auto;
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
@@ -361,104 +396,123 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   font-size: 10px;
   letter-spacing: 0.16em;
   color: var(--amber);
 }
 .tut-skip {
   cursor: pointer;
+  margin-right: -8px;
+  padding: 7px 8px;
   background: transparent;
-  border: 1px solid rgba(214, 224, 220, 0.24);
-  color: rgba(214, 224, 220, 0.72);
+  border: none;
+  color: rgba(214, 224, 220, 0.62);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  padding: 2px 7px;
+  transition: color 0.15s ease;
 }
-.tut-skip:hover {
-  border-color: var(--amber);
-  color: var(--amber);
+.tut-skip:focus-visible {
+  color: #fff;
 }
 .tut-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 900;
   letter-spacing: 0.08em;
   color: #f6efe0;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 .tut-body {
-  font-size: 11.5px;
-  line-height: 1.52;
+  min-height: 3em;
+  font-size: 12px;
+  line-height: 1.5;
   color: rgba(226, 232, 228, 0.88);
-  margin-bottom: 8px;
+  margin-bottom: 9px;
 }
 .tut-action {
   display: inline-block;
-  padding: 4px 8px;
+  padding: 5px 9px;
   background: rgba(245, 166, 66, 0.16);
-  border: 1px solid rgba(245, 166, 66, 0.5);
   color: #ffd089;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.10em;
+  letter-spacing: 0.08em;
 }
 
 /* Alert Toast */
 #toast-bar {
   position: absolute;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 18px;
+  top: 100px;
+  left: 8px;
+  right: 8px;
+  width: fit-content;
+  max-width: min(560px, calc(100vw - 16px));
+  margin: 0 auto;
+  padding: 9px 16px;
   background: rgba(14, 11, 9, 0.92);
-  border: 1px solid var(--amber);
   color: var(--amber);
   font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  line-height: 1.45;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-wrap: balance;
   opacity: 0;
-  transition: opacity 0.2s ease;
-  white-space: nowrap;
-  max-width: 90vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
   z-index: 25;
 }
 #toast-bar.visible {
   opacity: 1;
 }
 
+/* Bottom stack: the dock, with the subtitle and the blackout panel sitting on top of it */
+.hud-bottom {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+}
+
 /* Physical Hold-to-Reset Fuse Breaker Progress Overlay */
 #breaker-hold-box {
   position: absolute;
-  left: 50%;
-  bottom: 112px;
-  transform: translateX(-50%);
-  width: 340px;
+  bottom: calc(100% + 8px);
+  width: min(360px, 100%);
+  height: 104px;
   padding: 10px 14px;
   background: rgba(24, 8, 8, 0.90);
-  border: 1px solid rgba(255, 76, 62, 0.72);
-  box-shadow: 0 0 24px rgba(255, 56, 46, 0.28);
   text-align: center;
   opacity: 0;
-  transition: opacity 0.18s ease;
-  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s;
 }
-#breaker-hold-box.visible {
+#hud.blackout #breaker-hold-box {
   opacity: 1;
+  visibility: visible;
+}
+#breaker-hold-box .dock-btn {
+  width: 100%;
+  height: 40px;
+  margin-top: 8px;
 }
 #breaker-hold-label {
-  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  margin-bottom: 4px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.13em;
+  line-height: 14px;
+  letter-spacing: 0.1em;
   color: #ffd3c8;
-  margin-bottom: 6px;
 }
 .breaker-bar-wrap {
   width: 100%;
-  height: 8px;
+  height: 6px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
@@ -469,7 +523,6 @@ html, body {
   transition: width 0.05s linear;
 }
 #toast-bar.alert {
-  border-color: var(--danger);
   color: #ff9994;
   background: rgba(48, 8, 8, 0.94);
 }
@@ -481,7 +534,6 @@ html, body {
   pointer-events: none;
   padding: 5px 10px;
   background: rgba(8, 11, 13, 0.92);
-  border: 1px solid var(--amber);
   color: #f6efe0;
   font-size: 11px;
   font-weight: 700;
@@ -501,96 +553,117 @@ html, body {
 /* Subtitle Caption Strip */
 #subtitle-box {
   position: absolute;
-  bottom: 66px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(760px, 88vw);
+  bottom: calc(100% + 8px);
+  width: fit-content;
+  max-width: min(760px, 100%);
   padding: 9px 16px;
   background: rgba(6, 9, 11, 0.88);
-  border-left: 3px solid var(--amber);
   font-size: 12.5px;
   line-height: 1.5;
   color: #f2ede1;
   letter-spacing: 0.03em;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.2s ease, transform 0.25s ease;
 }
 #subtitle-box.visible {
   opacity: 1;
 }
+#hud.blackout #subtitle-box {
+  transform: translateY(-112px);
+}
 
-/* Bottom Compact Action Dock */
+/* Bottom Compact Action Dock: look around | check the car | decide and defend */
 .hud-dock {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 14px;
+  padding: 6px;
   background: rgba(7, 10, 12, 0.88);
-  border: 1px solid var(--border);
   backdrop-filter: blur(6px);
   pointer-events: auto;
-  max-width: 98vw;
-  overflow-x: auto;
+  transition: opacity 0.2s ease, visibility 0.2s;
 }
-.dock-sep {
-  width: 1px;
-  height: 20px;
-  background: rgba(255, 255, 255, 0.14);
-  margin: 0 2px;
+.dock-group {
+  display: flex;
+  gap: 4px;
 }
 .dock-btn {
+  position: relative;
+  isolation: isolate;
   cursor: pointer;
-  padding: 5px 8px;
-  background: rgba(20, 26, 30, 0.85);
-  border: 1px solid rgba(214, 224, 220, 0.18);
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  background: rgba(24, 31, 35, 0.9);
+  border: none;
   color: #d6e0dc;
   font-family: inherit;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   white-space: nowrap;
-  transition: background 0.12s ease, border-color 0.12s ease;
-}
-.dock-btn.pulse-amber {
-  border-color: var(--amber);
-  color: #ffd599;
-  background: rgba(245, 166, 66, 0.18);
-  animation: amberBeacon 0.85s infinite alternate;
-}
-.dock-btn:hover {
-  border-color: var(--amber);
-  color: #fff;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .dock-btn.active {
   background: rgba(245, 166, 66, 0.22);
-  border-color: var(--amber);
   color: var(--amber);
 }
 .dock-btn.green {
-  border-color: rgba(88, 242, 158, 0.45);
+  background: rgba(20, 74, 46, 0.72);
   color: #93f8c0;
 }
-.dock-btn.green:hover {
-  background: rgba(34, 197, 94, 0.25);
-}
 .dock-btn.red {
-  border-color: rgba(255, 56, 46, 0.5);
-  color: #ffa29c;
+  background: rgba(88, 24, 22, 0.72);
+  color: #ffb1ab;
 }
-.dock-btn.red:hover, .dock-btn.red.active {
-  background: rgba(220, 38, 38, 0.32);
-  border-color: var(--danger);
+.dock-btn.red.active {
+  background: rgba(190, 38, 34, 0.7);
   color: #fff;
 }
-.dock-btn kbd {
-  opacity: 0.65;
-  margin-right: 4px;
-  font-family: inherit;
+.dock-btn:focus-visible {
+  color: #fff;
+}
+/* The next useful control glows. Paused while unlit, so it costs nothing and fades both ways. */
+.dock-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--beacon, var(--amber));
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  animation: beacon 0.9s ease-in-out infinite alternate paused;
+}
+.dock-btn.danger-pulse {
+  --beacon: var(--danger);
+}
+.dock-btn.pulse-amber, .dock-btn.danger-pulse {
+  color: #fff;
+}
+.dock-btn.pulse-amber::after, .dock-btn.danger-pulse::after {
+  opacity: 1;
+  animation-play-state: running;
+}
+@keyframes beacon {
+  from { filter: opacity(0.25); }
+  to { filter: opacity(0.62); }
+}
+@media (hover: hover) {
+  .hud-chip-btn:hover {
+    background: rgba(38, 48, 54, 0.94);
+    color: #fff;
+  }
+  .tut-skip:hover, .dock-btn:hover {
+    color: #fff;
+  }
+  .dock-btn:hover {
+    background: rgba(52, 63, 69, 0.94);
+  }
+  .dock-btn.green:hover {
+    background: rgba(28, 112, 68, 0.8);
+  }
+  .dock-btn.red:hover {
+    background: rgba(150, 34, 30, 0.8);
+  }
 }
 
 /* Physical Paper Inspection Modals (Transit Pass, Structured Rules Clipboard & Quick Help) */
@@ -599,7 +672,7 @@ html, body {
   z-index: 32;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -52%);
+  transform: translate(-50%, -50%);
   pointer-events: auto;
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.88);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -615,7 +688,6 @@ html, body {
   width: min(440px, 90vw);
   background: linear-gradient(155deg, #e5dec8 0%, #cfc4a7 100%);
   color: #192126;
-  border: 3px solid #2b353c;
   border-radius: 6px;
   padding: 18px 20px;
 }
@@ -652,7 +724,6 @@ html, body {
 }
 .pass-photo {
   height: 112px;
-  border: 2px solid #2b353c;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -695,9 +766,11 @@ html, body {
 .pass-close {
   margin-top: 12px;
   width: 100%;
+  min-height: 44px;
   padding: 9px;
   cursor: pointer;
-  border: 1px solid #2b353c;
+  border: none;
+  transition: background 0.15s ease;
   background: #1d262c;
   color: #ece6d8;
   font-family: inherit;
@@ -705,18 +778,18 @@ html, body {
   font-weight: 800;
   letter-spacing: 0.14em;
 }
-.pass-close:hover {
+.pass-close:hover, .pass-close:focus-visible {
   background: #2b3740;
 }
 
 /* Structured Shift Rules & Live BOLO Clipboard Manual */
 .clipboard-sheet {
   width: min(650px, 94vw);
-  max-height: 88vh;
-  overflow-y: auto;
+  max-height: min(88vh, 100vh - 120px); /* Clear of the arcade button on narrow screens */
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(170deg, #eae2cc 0%, #d8ccb0 100%);
   color: #191e1c;
-  border: 6px solid #49321f;
   border-radius: 4px;
   padding: 13px 17px;
 }
@@ -738,20 +811,21 @@ html, body {
   line-height: 1.4;
 }
 .rules-stack {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(42, 36, 29, 0.4) transparent;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .rule-card {
+  flex-shrink: 0;
   background: rgba(255, 252, 242, 0.56);
-  border: 1px solid rgba(42, 36, 29, 0.25);
-  border-left: 4px solid #243e54;
   padding: 6px 9px;
 }
 .rule-card.bolo {
-  background: rgba(168, 27, 21, 0.12);
-  border-color: rgba(168, 27, 21, 0.45);
-  border-left: 4px solid #a81b15;
+  background: rgba(168, 27, 21, 0.14);
 }
 .rule-card-head {
   display: flex;
@@ -798,8 +872,10 @@ html, body {
 /* Quick Reference Help Sheet */
 .help-sheet {
   width: min(600px, 92vw);
+  max-height: min(88vh, 100vh - 120px);
+  display: flex;
+  flex-direction: column;
   background: #0d1216;
-  border: 1px solid rgba(245, 166, 66, 0.45);
   padding: 20px 22px;
   color: #e6ece8;
 }
@@ -813,6 +889,10 @@ html, body {
   margin-bottom: 12px;
 }
 .help-grid {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 224, 220, 0.3) transparent;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
@@ -820,8 +900,7 @@ html, body {
   line-height: 1.55;
 }
 .help-box {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
   padding: 10px 12px;
 }
 .help-box h4 {
@@ -913,29 +992,11 @@ html, body {
   color: var(--amber);
 }
 
-/* Wave 8: Nightmare CTA, Shift Code Input, Stream HUD Mode, Audio Mixer & Black Box Autopsy */
-.btn-danger {
-  padding: 14px 22px;
-  background: rgba(185, 28, 28, 0.24);
-  color: #ffb4ae;
-  border: 1px solid rgba(255, 72, 62, 0.65);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
-}
-.btn-danger:hover {
-  background: rgba(220, 38, 38, 0.38);
-  border-color: #ff5d54;
-  transform: translateY(-1px);
-}
+/* Shift Code Input, Stream HUD Mode, Audio Mixer & Black Box Autopsy */
 .seed-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 12px;
 }
 .seed-row label {
   font-size: 10px;
@@ -944,46 +1005,36 @@ html, body {
   color: rgba(214, 224, 220, 0.65);
 }
 .seed-row input {
-  width: 210px;
-  padding: 7px 10px;
-  background: rgba(9, 13, 16, 0.85);
-  border: 1px solid rgba(214, 224, 220, 0.24);
+  width: 150px;
+  height: 40px;
+  padding: 0 12px;
+  appearance: none;
+  background: rgba(9, 13, 16, 0.72);
+  border: none;
+  border-radius: 2px;
   color: #f4e6c2;
+  caret-color: var(--amber);
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: background 0.15s ease;
 }
-.seed-row input:focus {
-  outline: none;
-  border-color: var(--amber);
+.seed-row input::placeholder {
+  color: rgba(214, 224, 220, 0.45);
 }
-.hud-top-right {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  flex-shrink: 0;
+.seed-row input:hover, .seed-row input:focus {
+  background: rgba(38, 48, 54, 0.94);
 }
-.hud-top-right .hud-chip-btn {
-  padding: 5px 8px;
-  white-space: nowrap;
-}
-.hud-top-right .cam-badge {
-  white-space: nowrap;
-}
-@media (max-width: 1120px) {
-  .hud-top-right {
-    flex-wrap: wrap;
-    flex-shrink: 1;
-  }
+.touch .seed-row input {
+  font-size: 16px; /* Below 16px, iOS zooms the whole page in on focus */
 }
 .mode-badge {
   padding: 4px 8px;
-  border: 1px solid rgba(255, 56, 46, 0.72);
-  background: rgba(180, 20, 16, 0.36);
+  background: rgba(180, 20, 16, 0.42);
   color: #ffb2ad;
   font-size: 10px;
   font-weight: 900;
@@ -993,32 +1044,45 @@ html, body {
   display: none;
 }
 
-/* Streamer / Minimal HUD Mode: hides bottom 15-button dock & check pills while keeping alerts & 3D tooltips */
-#hud.stream-hud #hud-dock,
-#hud.stream-hud #check-strip,
-#hud.stream-hud .cam-badge,
-#hud.stream-hud #btn-help {
-  display: none;
+/* Streamer / Minimal HUD Mode: hides the dock & check pills while keeping alerts & 3D tooltips.
+   Keyboard only: on touch the dock is the only way to play. */
+#check-strip, #btn-help {
+  transition: opacity 0.2s ease, visibility 0.2s, background 0.15s ease, color 0.15s ease;
 }
-#hud.stream-hud #subtitle-box {
-  bottom: 24px;
+html:not(.touch) #hud.stream-hud #hud-dock,
+html:not(.touch) #hud.stream-hud #check-strip,
+html:not(.touch) #hud.stream-hud .cam-badge,
+html:not(.touch) #hud.stream-hud #btn-help {
+  opacity: 0;
+  visibility: hidden;
+}
+html:not(.touch) #hud.stream-hud #subtitle-box {
+  transform: translateY(44px);
+}
+html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
+  transform: translateY(-112px);
+}
+.touch #btn-stream-hud {
+  display: none;
 }
 
 /* Compact Stream Audio Mixer Popover */
 .audio-mixer {
-  position: fixed;
-  top: 52px;
-  right: 16px;
-  width: 248px;
-  padding: 12px 14px;
-  background: rgba(9, 13, 17, 0.94);
-  border: 1px solid rgba(245, 166, 66, 0.42);
+  position: absolute;
+  top: 54px;
+  right: 8px;
+  width: 264px;
+  padding: 8px 14px 12px;
+  background: rgba(9, 13, 17, 0.96);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
   pointer-events: auto;
   z-index: 35;
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
 }
 .audio-mixer.hidden {
-  display: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
 }
 .mixer-head {
   display: flex;
@@ -1029,23 +1093,26 @@ html, body {
   letter-spacing: 0.16em;
   color: var(--amber);
   border-bottom: 1px solid rgba(214, 224, 220, 0.14);
-  padding-bottom: 6px;
   margin-bottom: 9px;
 }
 .mixer-close {
   background: none;
   border: none;
   color: rgba(214, 224, 220, 0.7);
-  font-size: 16px;
+  width: 40px;
+  height: 40px;
+  margin-right: -14px;
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
-.mixer-close:hover {
+.mixer-close:hover, .mixer-close:focus-visible {
   color: #fff;
 }
 .mixer-row {
   display: grid;
-  grid-template-columns: 78px 1fr 34px;
+  grid-template-columns: 92px 1fr 34px;
   align-items: center;
   gap: 8px;
   font-size: 10px;
@@ -1055,9 +1122,43 @@ html, body {
   margin: 7px 0;
 }
 .mixer-row input[type='range'] {
+  --track: linear-gradient(90deg, var(--amber) var(--fill, 100%), rgba(255, 255, 255, 0.14) var(--fill, 100%));
   width: 100%;
-  accent-color: var(--amber);
+  height: 28px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
   cursor: pointer;
+}
+.mixer-row input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--track);
+}
+.mixer-row input[type='range']::-moz-range-track {
+  height: 4px;
+  background: var(--track);
+}
+.mixer-row input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 20px;
+  margin-top: -8px;
+  border: none;
+  border-radius: 1px;
+  background: #f3eee2;
+}
+.mixer-row input[type='range']::-moz-range-thumb {
+  width: 10px;
+  height: 20px;
+  border: none;
+  border-radius: 1px;
+  background: #f3eee2;
+}
+.mixer-row input[type='range']:focus-visible::-webkit-slider-thumb {
+  background: #ffbe66;
+}
+.mixer-row input[type='range']:focus-visible::-moz-range-thumb {
+  background: #ffbe66;
 }
 .mixer-row strong {
   text-align: right;
@@ -1068,12 +1169,10 @@ html, body {
 /* Upgraded Incident Report: Grade Badge, Seed Share Chip & Black Box Autopsy */
 .report-card {
   width: min(650px, 94vw);
-  max-height: 92vh;
+  max-height: min(92vh, 100vh - 112px);
   overflow-y: auto;
-}
-.report-card .title-actions {
-  flex-wrap: nowrap;
-  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 224, 220, 0.3) transparent;
 }
 .report-card .title-actions button {
   padding: 12px 16px;
@@ -1166,8 +1265,6 @@ html, body {
   background: rgba(255, 255, 255, 0.03);
 }
 .autopsy-list {
-  max-height: 168px;
-  overflow-y: auto;
   padding: 6px 10px;
 }
 .autopsy-row {
@@ -1214,4 +1311,115 @@ html, body {
 .autopsy-pill.bad {
   color: #ff6b63;
   background: rgba(255, 56, 46, 0.14);
+}
+
+/* ---- Fitting the HUD ---------------------------------------------------- */
+@media (min-width: 1400px) {
+  .cam-badge {
+    display: flex;
+  }
+}
+/* No room for one row: the dock becomes three rows of five, in the same order */
+@media (max-width: 1179px) {
+  .hud-dock {
+    flex-direction: column;
+    gap: 4px;
+    width: min(620px, 100%);
+  }
+  .dock-group {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .dock-btn {
+    padding: 0 2px;
+  }
+  .wide-only {
+    display: none;
+  }
+  .mini-bar {
+    width: 34px;
+  }
+}
+.touch .dock-btn, .touch #breaker-hold-box .dock-btn {
+  height: 44px;
+}
+.touch .tut-skip {
+  padding: 15px 14px;
+  margin: -10px -14px -10px 0;
+}
+/* The status strip takes the first row, the buttons the second */
+@media (max-width: 900px) {
+  .hud-top {
+    flex-wrap: wrap;
+  }
+  .status-strip {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #tutorial-card, #check-strip, .audio-mixer {
+    top: 100px;
+  }
+  #toast-bar {
+    top: 146px;
+    transition: opacity 0.15s ease, transform 0.25s ease;
+  }
+}
+@media (max-width: 760px) {
+  .hud-dock kbd {
+    display: none;
+  }
+  #check-strip {
+    transition: opacity 0.2s ease;
+  }
+  /* The card and the pills share this space, and the card already names the check */
+  #hud.has-tut #check-strip {
+    opacity: 0;
+  }
+  #hud.has-tut #toast-bar {
+    transform: translateY(106px);
+  }
+  .help-grid {
+    grid-template-columns: 1fr;
+  }
+  .rule-card-head {
+    flex-wrap: wrap;
+  }
+  .report-card {
+    padding: 22px 18px;
+  }
+}
+@media (max-width: 480px) {
+  .status-strip {
+    gap: 5px;
+    padding: 0 9px;
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .clock-readout {
+    font-size: 12px;
+  }
+  .meter-pill {
+    gap: 4px;
+  }
+  .mini-bar {
+    width: 20px;
+  }
+  .report-card .title-actions button {
+    flex: 1 1 100%;
+  }
+}
+/* Phones on their side: one low row, so the car stays visible */
+@media (max-height: 480px) and (min-width: 700px) {
+  .hud-dock {
+    flex-direction: row;
+    width: 100%;
+  }
+  .dock-group {
+    flex: 1;
+  }
+  .dock-btn {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
 }
