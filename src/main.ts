@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { BoothAudioEngine, computeStereoPan } from './audio/audio-engine.ts';
 import { createBoothInputController, STATION_ANGLES } from './game/input-controller.ts';
@@ -11,20 +9,24 @@ import {
   resetOwaReporter,
 } from './game/owa-bridge.ts';
 import { createStageShot } from './game/qa-stage.ts';
+import { createAssetLoaders } from './render/asset-loaders.ts';
 import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
 import { installDarkLightSkip } from './render/dark-light-skip.ts';
+import { PHONE, screenPixelRatio } from './render/device-look.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
-import { DownloadProgress, trackDownloads } from './render/load-progress.ts';
+import { DownloadProgress, filesToLoad, trackDownloads } from './render/load-progress.ts';
+import { loadTimes, showLoadTimes, timeStep, watchFreezes } from './render/load-times.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
 import {
   createVehicleSystem,
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
 } from './render/vehicle-controller.ts';
+import { keepShaders, letPageDraw, warmUpInParts } from './render/warm-up.ts';
 import { createWetHighwaySystem } from './render/wet-highway.ts';
-import { SHIFT_ENCOUNTERS } from './sim/encounters.ts';
+import { EXTRA_ANOMALY_ENCOUNTERS, EXTRA_SAFE_ENCOUNTERS, SHIFT_ENCOUNTERS } from './sim/encounters.ts';
 import { SHIFT_CONFIG } from './sim/shift-config.ts';
 import { generateShiftDeck, resolveShiftSeed } from './sim/shift-deck.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
@@ -47,6 +49,8 @@ declare global {
   interface Window {
     __BOOTH9__?: {
       sim: ShiftSim;
+      /** What the boot spent its time on, in ms. */
+      loadTimes: typeof loadTimes;
       startShift: (endless?: boolean, guidedTutorial?: boolean) => void;
       stageShot: (preset: string) => void;
       bounceStats?: {
@@ -74,9 +78,13 @@ async function boot(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
+    // Frames are drawn to the post pipeline's own target, so a phone saves the depth of the canvas
+    depth: !PHONE,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(screenPixelRatio());
+  // A phone keeps no second copy of its pictures, so a lost graphics card means loading again
+  if (PHONE) canvas.addEventListener('webglcontextrestored', () => location.reload());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -151,36 +159,46 @@ async function boot(): Promise<void> {
     },
   });
 
+  const stopWatching = watchFreezes();
+  let timed = timeStep('download and unpack');
   hud.setLoadProgress(2, 'OPENING ROUTE 1...');
 
   const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
   const bounceLight = createBoothBounceLightSystem(manifest);
 
-  const gltfLoader = new GLTFLoader();
-  // Three.js 0.186.1 resolves the Vite-bundled Basis transcoder via import.meta.url with zero CDN fetches
-  const ktx2Loader = new KTX2Loader().detectSupport(renderer);
-  gltfLoader.setKTX2Loader(ktx2Loader);
-  const texLoader = new THREE.TextureLoader();
+  const loaders = createAssetLoaders(renderer);
   const rgbeLoader = new RGBELoader();
 
-  const downloads = new DownloadProgress(__BOOT_ASSET_SIZES__, (share) => {
-    hud.setLoadProgress(2 + share * 82, `OPENING ROUTE 1... ${Math.floor(share * 100)}%`);
+  // A phone spends the last third of the wait on its shaders, and the bar follows that too
+  const loadedAt = PHONE ? 62 : 84;
+  const downloads = new DownloadProgress(filesToLoad(__BOOT_ASSET_SIZES__, PHONE), (share) => {
+    hud.setLoadProgress(2 + share * (loadedAt - 2), `OPENING ROUTE 1... ${Math.floor(share * 100)}%`);
   });
-  trackDownloads(gltfLoader, downloads);
-  trackDownloads(texLoader, downloads);
+  const countedOnArrival = PHONE ? 0.5 : 1;
+  trackDownloads(loaders.models, downloads, countedOnArrival);
+  trackDownloads(loaders.textures, downloads, countedOnArrival);
   trackDownloads(rgbeLoader, downloads);
 
   // Everything downloads at once: one round after another left the bar standing still
   const [envTex, lightmaps, boothGltf, highway, vehicles] = await Promise.all([
     rgbeLoader.loadAsync('./hdr/env_booth.hdr'),
-    loadBoothLightMaps(manifest, texLoader, renderer.capabilities.getMaxAnisotropy()),
-    gltfLoader.loadAsync('./models/booth_world.glb'),
-    createWetHighwaySystem(manifest, gltfLoader, texLoader),
-    createVehicleSystem(scene, gltfLoader, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
+    loadBoothLightMaps(manifest, loaders.textures, renderer.capabilities.getMaxAnisotropy()),
+    loaders.models.loadAsync('./models/booth_world.glb'),
+    createWetHighwaySystem(manifest, loaders.models, loaders.textures),
+    createVehicleSystem(scene, loaders.models, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
   ]);
-  ktx2Loader.dispose();
-  await hud.settleLoad('SWITCHING ON THE BOOTH...');
+  loaders.dispose();
+  timed();
 
+  const warming = 'SWITCHING ON THE BOOTH...';
+  if (PHONE) {
+    hud.setLoadProgress(loadedAt, warming);
+    await letPageDraw();
+  } else {
+    await hud.settleLoad(warming);
+  }
+
+  timed = timeStep('sky reflections');
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRt = pmrem.fromEquirectangular(envTex);
@@ -188,6 +206,9 @@ async function boot(): Promise<void> {
   envTex.dispose();
   pmrem.dispose();
 
+  timed();
+  await letPageDraw();
+  timed = timeStep('build booth, rain, desk and light');
   const boothRoot = boothGltf.scene;
   scene.add(boothRoot);
   const boothRefs = applyCyclesLightmapsToBooth(boothRoot, manifest, lightmaps, lowPowerSoftwareGl);
@@ -225,6 +246,7 @@ async function boot(): Promise<void> {
   const interiorBounceStats = bounceLight.interiorStats();
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
   void audio.preload();
+  timed();
 
   const [eyeX, eyeY, eyeZ] = manifest.anchors.eye;
   camera.position.set(eyeX, eyeY, eyeZ);
@@ -266,7 +288,7 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = screenPixelRatio();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
@@ -289,6 +311,7 @@ async function boot(): Promise<void> {
 
   window.__BOOTH9__ = {
     sim,
+    loadTimes,
     startShift: (endless = false, guidedTutorial = true) => {
       void audio.unlock();
       beginShift({ endless, guidedTutorial, nightmare: false });
@@ -319,11 +342,43 @@ async function boot(): Promise<void> {
   sim.carPhase = 'approaching';
   sim.carX = 8.5;
 
-  vehicles.warmup(renderer, camera, scene, () => {
+  /** On phones: the shaders of the booth, of the picture effects and of every car and driver, a few at a time. */
+  const warmUpForPhone = async () => {
+    const warmUp = async (name: string, root: THREE.Object3D, onPart: (share: number) => void) => {
+      const done = timeStep(`shaders of ${name}`);
+      const inScene = root instanceof THREE.Scene ? root : scene;
+      await warmUpInParts({ renderer, scene: inScene, camera, target: post.target, root, onPart });
+      keepShaders(renderer);
+      done();
+    };
+    await warmUp('the booth', scene, (share) => hud.setLoadProgress(loadedAt + 26 * share, warming));
+    await warmUp('the picture effects', post.effects, () => hud.setLoadProgress(89, warming));
+    const cars = [...SHIFT_ENCOUNTERS.slice(1), ...EXTRA_SAFE_ENCOUNTERS, ...EXTRA_ANOMALY_ENCOUNTERS];
+    for (const [i, car] of cars.entries()) {
+      vehicles.loadEncounter(car);
+      // oxlint-disable-next-line no-await-in-loop -- a car can only be drawn while it is the one in the lane
+      await warmUp(car.id, vehicles.carRoot, () => hud.setLoadProgress(90 + (9 * i) / cars.length, warming));
+    }
+    vehicles.loadEncounter(SHIFT_ENCOUNTERS[0]);
+  };
+
+  timed = timeStep('all shaders and first frames');
+  await vehicles.warmup(renderer, scene, async () => {
+    if (PHONE) {
+      await warmUpForPhone();
+    } else {
+      renderer.setRenderTarget(post.target); // Drawing to the screen would need other shaders than the game uses
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(null);
+    }
+    let drawn = timeStep('first picture of the TV and the mirror');
     hardware.warmupFeeds(renderer, scene, (work) => bounceLight.withSuspended(work));
+    drawn();
+    await letPageDraw();
     camera.rotation.order = 'YXZ';
     for (const st of ['center', 'right', 'rear'] as const) {
       const ang = STATION_ANGLES[st];
+      drawn = timeStep(`first view ${st}`);
       camera.position.set(eyeX, eyeY, st === 'rear' ? -0.36 : eyeZ);
       camera.rotation.set(ang.pitch, ang.yaw, 0);
       post.render({
@@ -336,13 +391,20 @@ async function boot(): Promise<void> {
         signalLoss: st === 'rear' ? 0.2 : 0.0,
         exposure: 1.18,
       });
+      drawn();
+      // oxlint-disable-next-line no-await-in-loop -- one view after the other is the point
+      await letPageDraw();
     }
+    if (PHONE) keepShaders(renderer);
     camera.position.set(eyeX, eyeY, eyeZ);
     camera.rotation.set(curPitch, curYaw, 0);
   });
+  timed();
+  stopWatching();
 
   hud.setLoadProgress(100, 'SHIFT READY');
   hud.markReady();
+  showLoadTimes();
 
   let lastNow = performance.now();
 
@@ -549,6 +611,7 @@ async function boot(): Promise<void> {
     });
 
     hardware.renderLiveFeeds(renderer, scene, {
+      camera,
       channel: sim.crtChannel,
       station: sim.station,
       breakerTripped: sim.breakerTripped,

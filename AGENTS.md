@@ -16,6 +16,9 @@ src/
     shift-sim.ts               State machine: tutorial, Mag-Lock heat, hold-breaker, Dead-Air twists, breaches
     vehicle-layout.ts          Shared vehicle stopX table (parity tested with VEHICLE_SPECS)
   render/                      Three.js WebGL2 rendering & procedural rigs
+    device-look.ts             What a phone gets instead of the full game (`?phone=1` / `?phone=0` to test)
+    asset-loaders.ts           Model & texture loaders; phones download public/phone/ at once and unpack it in turns
+    load-progress.ts           Loading bar by bytes; a phone counts the sizes of its own copies
     booth-bounce-light.ts      @marginsystems/bounce-light scene setup & dynamic probe strength
     booth-hardware.ts          Booth lights, backlit desk control console, pass/clipboard & BOLO sticky note
     hardware-props.ts          Machined 3D analog gauge binnacle, coiled cord, copper-coil Mag-Lock & knife breaker
@@ -27,11 +30,13 @@ src/
     highway-props.ts           Storm sky dome, `embankmentHeight`, and procedural sign/shutter textures
     ik-utils.ts                Zero-cycle shared bone search, world-aim, rig-space rotation & 2-bone IK
     lightmap-material.ts       Cycles HDR WebP multi-bounce GI patching & GLSL rain-on-glass shader
+    load-times.ts              What the boot spends its time on: `__BOOTH9__.loadTimes`, on the page with `?times=1`
     monster-poses.ts           Fetal backseat stowaway crouch (`|x| <= 0.25 m`) & 4-barrier claw IK
     post-pipeline.ts           EffectComposer, selective bloom, AgX film grade & dread trauma pass
     vehicle-controller.ts      Encounter vehicle lifecycle, breach rigs & per-frame animation
     vehicle-headlights.ts      Optical headlight halos, ground throw pools, contact shadow & soft fog cones
     vehicle-specs.ts           Layer constants, calibrated `VEHICLE_SPECS`, thermal/plate/paint shaders & kits
+    warm-up.ts                 Phones: shaders made a few at a time, with a drawn frame in between
     wet-highway.ts             Wet ripple asphalt, hydraulic gate, 3-sided blast shutters & coastal forest
   game/
     input-controller.ts        Keyboard hotkeys, raycast desk interaction, station angles & rear breaker hold
@@ -55,6 +60,7 @@ tests/
   first-minute.test.ts         First score, checkpoint/final reports, remembered mute, touch wording & guide cards
   stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
+  make_phone_assets.mjs        Makes public/phone/, the smaller models & textures for phones (needs `basisu`)
   qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (29 shots + tutorial E2E + breach bench)
   playtest_e2e.mjs             Muted Chrome Metal WebGL2 interactive playtest script
 blender/                       Headless Blender 4.4 Cycles lightmap & entity optimization pipelines
@@ -78,7 +84,9 @@ blender/                       Headless Blender 4.4 Cycles lightmap & entity opt
   - Layer 1 (`LAYER_HIDE_IN_MIRROR`): Normal meshes hidden from the Convex Mirror during mirror anomalies.
   - Layer 2 (`LAYER_MIRROR_ONLY`): Horror reflections visible ONLY in the Convex Mirror.
   - Layer 3 (`LAYER_THERMAL`): Dedicated FLIR Ironbow thermal proxies rendered ONLY by CAM-01.
+- **One Shader Set:** three.js makes other shaders for the screen than for a render target, and for a scene without fog. Compile against `post.target`, and clear the fog for CAM-01 with density 0, never `scene.fog = null`.
 - **No `public/basis/` Duplicate:** Three.js `0.186.1` `KTX2Loader` resolves the Vite-bundled Basis transcoder automatically via `import.meta.url`. Do not call `.setTranscoderPath('./basis/')` or commit duplicate Basis files under `public/`.
+- **Phones:** Safari closes the page at a few hundred MB, so a phone or tablet must stay under 200 MB of graphics memory. An iPhone stood still for 31 s when the boot made all shaders in one go, so it makes a few between two drawn frames. Phone differences live in `device-look.ts` only; the computer version never loads `public/phone/` and never changes with it.
 
 ## Character Seating & Monster Barrier Rules
 

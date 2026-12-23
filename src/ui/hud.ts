@@ -299,6 +299,8 @@ export class BoothHud {
         btn.addEventListener('pointerup', () => cb.onBreakerHold(false));
         btn.addEventListener('pointerleave', () => cb.onBreakerHold(false));
         btn.addEventListener('pointercancel', () => cb.onBreakerHold(false));
+        btn.addEventListener('lostpointercapture', () => cb.onBreakerHold(false));
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
       } else {
         btn.addEventListener('click', () => {
           cb.onAction(action);

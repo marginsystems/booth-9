@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createQueue } from '../src/render/asset-loaders.ts';
+import { isPhone } from '../src/render/device-look.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -26,6 +28,9 @@ function toPosixRel(fullPath: string): string {
   return path.relative(ROOT, fullPath).split(path.sep).join('/');
 }
 
+/** Files under public/phone/ are copies: they are used and credited as their originals. */
+const isPhoneCopy = (relFromPublic: string) => relFromPublic.startsWith('phone/');
+
 test('Every file in public/ is actively referenced by runtime code or manifest', () => {
   const codeFiles = [
     ...walkFiles(SRC_DIR),
@@ -40,7 +45,7 @@ test('Every file in public/ is actively referenced by runtime code or manifest',
   const unreferenced: string[] = [];
   for (const full of publicFiles) {
     const relFromPublic = path.relative(PUBLIC_DIR, full).split(path.sep).join('/');
-    if (relFromPublic === 'booth_manifest.json') continue;
+    if (relFromPublic === 'booth_manifest.json' || isPhoneCopy(relFromPublic)) continue;
 
     // Traffic GLBs are loaded dynamically via `./models/traffic/${id}.glb`
     if (relFromPublic.startsWith('models/traffic/') && relFromPublic.endsWith('.glb')) {
@@ -80,7 +85,7 @@ test('Every file in public/ is documented in ASSETS.md and no duplicate public/b
 
   for (const full of publicFiles) {
     const rel = toPosixRel(full);
-    if (rel === 'public/booth_manifest.json') continue;
+    if (rel === 'public/booth_manifest.json' || isPhoneCopy(path.relative(PUBLIC_DIR, full))) continue;
     if (rel.startsWith('public/audio/voices/') && assetsMd.includes('public/audio/voices/*.mp3')) continue;
     if (rel.startsWith('public/audio/') && assetsMd.includes('public/audio/*.mp3')) continue;
     if (rel.startsWith('public/textures/asphalt_') && assetsMd.includes('public/textures/asphalt_*.jpg')) continue;
@@ -97,6 +102,41 @@ test('Every file in public/ is documented in ASSETS.md and no duplicate public/b
     [],
     `Files under public/ missing attribution in ASSETS.md: ${undocumented.join(', ')}`,
   );
+});
+
+const namesIn = (dir: string) =>
+  walkFiles(dir).map((f) => path.relative(dir, f).split(path.sep).join('/').replace(/\.\w+$/, ''));
+
+test('public/phone/ holds one smaller copy of every model and texture', () => {
+  const originals = namesIn(PUBLIC_DIR).filter((f) => /^(models|textures)\//.test(f));
+  assert.deepEqual(
+    namesIn(path.join(PUBLIC_DIR, 'phone')),
+    originals,
+    'Run node scripts/make_phone_assets.mjs after adding, changing or removing a model or texture',
+  );
+});
+
+test('A phone is recognised by its touch screen, and ?phone= overrides it', () => {
+  assert.equal(isPhone('', true), true);
+  assert.equal(isPhone('', false), false);
+  assert.equal(isPhone('?phone=1', false), true);
+  assert.equal(isPhone('?phone=0', true), false);
+});
+
+test('The asset queue never runs more jobs at once than its limit', async () => {
+  const queue = createQueue(3);
+  let running = 0;
+  let most = 0;
+  const job = async (n: number) => {
+    most = Math.max(most, ++running);
+    await new Promise((r) => setTimeout(r, n % 4));
+    running--;
+    if (n === 5) throw new Error('one bad picture');
+    return n;
+  };
+  const results = await Promise.allSettled(Array.from({ length: 20 }, (_, n) => queue(() => job(n))));
+  assert.equal(most, 3);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 19);
 });
 
 test('Runtime asset URLs in src/ are relative (./) for subpath portal hosting', () => {

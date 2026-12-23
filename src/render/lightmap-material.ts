@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { BoothManifest } from '../sim/types.ts';
+import type { TextureSource } from './asset-loaders.ts';
+import { LOOK } from './device-look.ts';
 
 /**
  * Custom GLSL Rain-On-Glass Shader for Booth 9 Service Window & Side Panes:
@@ -168,7 +170,7 @@ function patchBoothLightmapMaterial(
   mat.envMapIntensity = isExterior ? 0.42 : 0.48;
 
   for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
-    if (tex) tex.anisotropy = 8;
+    if (tex) tex.anisotropy = LOOK.anisotropy;
   }
 
   const prevCompile = mat.onBeforeCompile;
@@ -204,7 +206,7 @@ function patchBoothLightmapMaterial(
 
 export async function loadBoothLightMaps(
   manifest: BoothManifest,
-  loader: THREE.TextureLoader,
+  loader: TextureSource,
   maxAnisotropy: number,
 ): Promise<Record<string, THREE.Texture>> {
   const out: Record<string, THREE.Texture> = {};
@@ -214,12 +216,12 @@ export async function loadBoothLightMaps(
       tex.flipY = false;
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.channel = 1;
-      tex.anisotropy = Math.min(8, maxAnisotropy);
+      tex.anisotropy = Math.min(LOOK.anisotropy, maxAnisotropy);
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.generateMipmaps = true;
+      tex.generateMipmaps = !(tex instanceof THREE.CompressedTexture); // Packed pictures carry their own
       tex.needsUpdate = true;
       out[name] = tex;
     }),

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { BoothManifest } from '../sim/types.ts';
+import type { TextureSource } from './asset-loaders.ts';
 import { getCanvas2d } from './canvas-utils.ts';
+import { LOOK } from './device-look.ts';
+import { timeStep } from './load-times.ts';
+import { letPageDraw } from './warm-up.ts';
 import {
   buildEmbankmentMesh,
   createStormSkyDome,
@@ -39,7 +43,7 @@ interface WetHighwaySystem {
 export async function createWetHighwaySystem(
   manifest: BoothManifest,
   loader: GLTFLoader,
-  texLoader: THREE.TextureLoader,
+  texLoader: TextureSource,
 ): Promise<WetHighwaySystem> {
   const group = new THREE.Group();
   group.name = 'WetHighwaySystem';
@@ -68,7 +72,7 @@ export async function createWetHighwaySystem(
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(22, 2.4);
-    t.anisotropy = 8;
+    t.anisotropy = LOOK.anisotropy;
   }
 
   const roadUniforms = {
@@ -165,12 +169,12 @@ export async function createWetHighwaySystem(
     forestDiff.colorSpace = THREE.SRGBColorSpace;
     forestDiff.wrapS = THREE.RepeatWrapping;
     forestDiff.wrapT = THREE.RepeatWrapping;
-    forestDiff.anisotropy = 8;
+    forestDiff.anisotropy = LOOK.anisotropy;
   }
   if (forestNor) {
     forestNor.wrapS = THREE.RepeatWrapping;
     forestNor.wrapT = THREE.RepeatWrapping;
-    forestNor.anisotropy = 8;
+    forestNor.anisotropy = LOOK.anisotropy;
   }
   const hillsideMat = new THREE.MeshStandardMaterial({
     map: forestDiff ?? undefined,
@@ -414,6 +418,8 @@ export async function createWetHighwaySystem(
     loadScenery('./models/scenery/utility_pole.glb'),
   ]);
 
+  await letPageDraw();
+  const built = timeStep('build highway');
   // Mood-tune all photogrammetry cliffs, rocks, ferns, shrubs & coastal firs for rain-slicked nocturnal atmosphere!
   tuneMoodyScenery(pineProto, 0.42, 0.72, 0.42, true);
   tuneMoodyScenery(pondProto, 0.40, 0.74, 0.40, true);
@@ -650,6 +656,7 @@ export async function createWetHighwaySystem(
 
   let lastLaneMode: 'open' | 'stop' | 'closed' = 'open';
 
+  built();
   return {
     group,
     gateArmPivot,

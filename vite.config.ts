@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 /** Sizes of the files the boot waits for, so the loading bar can follow real bytes. */
 function bootAssetSizes(): Record<string, number> {
   const sizes: Record<string, number> = {};
-  for (const folder of ['models', 'textures', 'hdr']) {
+  for (const folder of ['models', 'textures', 'hdr', 'phone']) {
     for (const entry of readdirSync(`public/${folder}`, { recursive: true, encoding: 'utf8' })) {
       const file = `${folder}/${entry.replaceAll('\\', '/')}`;
       const info = statSync(`public/${file}`);

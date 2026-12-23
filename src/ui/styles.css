@@ -11,6 +11,8 @@
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 html, body {
   margin: 0;
@@ -59,6 +61,7 @@ kbd {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
 }
 
 /* Loading veil */
@@ -504,6 +507,8 @@ kbd {
   width: 100%;
   height: 40px;
   margin-top: 8px;
+  pointer-events: auto;
+  touch-action: none;
 }
 #breaker-hold-label {
   display: flex;
@@ -1349,6 +1354,10 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
 }
 .touch .dock-btn, .touch #breaker-hold-box .dock-btn {
   height: 44px;
+}
+/* A phone would have to blur the moving game behind these again in every frame */
+.touch .status-strip, .touch .hud-top-right > *, .touch .hud-dock, .touch #report-overlay {
+  backdrop-filter: none;
 }
 .touch .tut-skip {
   padding: 15px 14px;

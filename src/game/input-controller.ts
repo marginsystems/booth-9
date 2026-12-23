@@ -185,11 +185,20 @@ export function createBoothInputController(params: {
   };
   window.addEventListener('pointerup', releasePointerBreakerHold);
   window.addEventListener('pointercancel', releasePointerBreakerHold);
-  window.addEventListener('blur', () => {
+  canvas.addEventListener('lostpointercapture', releasePointerBreakerHold);
+  const releaseBreaker = () => {
     bKeyHeld = false;
     bPointerHeld = false;
     sim.setBreakerResetHolding(false);
+  };
+  window.addEventListener('blur', releaseBreaker);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseBreaker();
   });
+  // A sheet opens while the finger is still down; without this, lifting it would press the button that is now under it
+  canvas.addEventListener('touchend', (e) => e.preventDefault());
+  // A long press on the booth is a hold, not a request for the browser's menu
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;

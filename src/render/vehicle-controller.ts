@@ -8,6 +8,7 @@ import type {
   VehicleModelId,
 } from '../sim/types.ts';
 import { createCharacterRigFactory } from './character-rigs.ts';
+import { timeStep } from './load-times.ts';
 import {
   alignRigHeadToCar,
   cacheMonsterBarrierBones,
@@ -19,6 +20,7 @@ import {
   updateDriverSeatingMotion,
 } from './driver-seating.ts';
 import { createVehicleOpticsAssembly } from './vehicle-headlights.ts';
+import { letPageDraw } from './warm-up.ts';
 import {
   createCabinDashboardKit,
   createWindshieldWiperKit,
@@ -50,12 +52,8 @@ export interface VehicleSystem {
   sideBreachGroup: THREE.Group;
   jumpscareGroup: THREE.Group;
   loadEncounter: (enc: EncounterSpec) => void;
-  warmup: (
-    renderer: THREE.WebGLRenderer,
-    camera: THREE.PerspectiveCamera,
-    scene: THREE.Scene,
-    onWarmupFeeds?: () => void,
-  ) => void;
+  /** Uploads every texture, then runs `drawAll` with every rig in view. */
+  warmup: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, drawAll: () => Promise<void>) => Promise<void>;
   getCabinFocusY: () => number;
   getDriverWindowLocalZ: () => number;
   getDriverLocalX: () => number;
@@ -120,6 +118,8 @@ export async function createVehicleSystem(
     }),
   ]);
 
+  await letPageDraw();
+  const built = timeStep('build cars and people');
   const rigs = createCharacterRigFactory({
     civiliansGltf,
     characterGltf,
@@ -604,12 +604,11 @@ export async function createVehicleSystem(
    * main camera + CRT channels + Convex Mirror, then restores hidden state so the first
    * Deny -> Monster attack triggers ZERO GLSL compilation stalls!
    */
-  function warmup(
+  async function warmup(
     renderer: THREE.WebGLRenderer,
-    camera: THREE.PerspectiveCamera,
     rootScene: THREE.Scene,
-    onWarmupFeeds?: () => void,
-  ): void {
+    drawAll: () => Promise<void>,
+  ): Promise<void> {
     // Pre-upload every preloaded KTX2 & WEBP GPU texture across all vehicles, civilians, suit & monsters upfront!
     const uploadedTex = new Set<THREE.Texture>();
     const uploadFromRoot = (root: THREE.Object3D) => {
@@ -629,12 +628,14 @@ export async function createVehicleSystem(
         }
       });
     };
+    const uploaded = timeStep('upload pictures');
     uploadFromRoot(rootScene);
     for (const proto of vehicleModels.values()) uploadFromRoot(proto);
     uploadFromRoot(civiliansGltf.scene);
     uploadFromRoot(characterGltf.scene);
     uploadFromRoot(hollowGltf.scene);
     uploadFromRoot(doctorGltf.scene);
+    uploaded();
 
     const prevProwler = prowlerGroup.visible;
     const prevFront = frontBreachGroup.visible;
@@ -658,16 +659,18 @@ export async function createVehicleSystem(
     frontBreach.mixer.update(0.016);
     sideBreach.mixer.update(0.016);
 
-    renderer.compile(rootScene, camera);
-    onWarmupFeeds?.();
-
-    carRoot.visible = prevCar;
-    prowlerGroup.visible = prevProwler;
-    frontBreachGroup.visible = prevFront;
-    sideBreachGroup.visible = prevSide;
-    jumpscareGroup.visible = prevJump;
+    try {
+      await drawAll();
+    } finally {
+      carRoot.visible = prevCar;
+      prowlerGroup.visible = prevProwler;
+      frontBreachGroup.visible = prevFront;
+      sideBreachGroup.visible = prevSide;
+      jumpscareGroup.visible = prevJump;
+    }
   }
 
+  built();
   return {
     carRoot,
     prowlerGroup,

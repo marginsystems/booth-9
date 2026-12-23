@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { BoothManifest, CameraStation, CrtChannel } from '../sim/types.ts';
 import { uiText } from '../ui/key-hints.ts';
 import { getCanvas2d } from './canvas-utils.ts';
+import { LOOK, PHONE } from './device-look.ts';
 import {
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
@@ -12,6 +13,7 @@ import {
 export type CrtButtonAction = 'cam_thermal' | 'cam_rear' | 'cam_approach';
 
 export interface LiveFeedsRenderParams {
+  camera: THREE.Camera;
   channel: CrtChannel;
   station: CameraStation;
   breakerTripped: boolean;
@@ -113,7 +115,10 @@ export function createBoothLiveFeeds(
   manifest: BoothManifest,
   registerButton: (mesh: THREE.Object3D, action: CrtButtonAction, label: string, hotkey: string) => void,
 ): BoothLiveFeedsSystem {
+  // A shader is finished per kind of picture it draws into: on phones these are the kind the game itself draws into
+  const type = PHONE ? THREE.HalfFloatType : THREE.UnsignedByteType;
   const crtRT = new THREE.WebGLRenderTarget(320, 240, {
+    type,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true,
@@ -255,7 +260,7 @@ export function createBoothLiveFeeds(
           return;
         }
 
-        vec3 col = texture2D(tFeed, uv).rgb;
+        vec3 col = clamp(texture2D(tFeed, uv).rgb, 0.0, 1.0);
 
         if (uMode > 0.5 && uMode < 1.5) {
           float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -343,6 +348,7 @@ export function createBoothLiveFeeds(
   }
 
   const mirrorRT = new THREE.WebGLRenderTarget(256, 256, {
+    type,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true,
@@ -376,7 +382,7 @@ export function createBoothLiveFeeds(
         if (r2 > 1.0) discard;
         vec2 warped = p * (0.76 + 0.28 * r2);
         vec2 uv = vec2(1.0 - (warped.x * 0.5 + 0.5), warped.y * 0.5 + 0.5);
-        vec3 col = texture2D(tMirror, clamp(uv, 0.01, 0.99)).rgb;
+        vec3 col = clamp(texture2D(tMirror, clamp(uv, 0.01, 0.99)).rgb, 0.0, 1.0);
         col = col * vec3(0.92, 0.96, 1.04) * 1.45 + vec3(0.03, 0.04, 0.05);
         float rim = smoothstep(0.76, 0.99, sqrt(r2));
         col = mix(col, vec3(0.28, 0.34, 0.38), rim * 0.55);
@@ -406,25 +412,37 @@ export function createBoothLiveFeeds(
   const thermalBgColor = new THREE.Color(0x030414);
   let frameTicker = 0;
 
+  const view = new THREE.Frustum();
+  const viewMatrix = new THREE.Matrix4();
+  /** Each screen is the whole scene drawn once more, so a phone leaves out the one that is out of view. */
+  const isSeen = (screen: THREE.Mesh, camera: THREE.Camera) =>
+    !PHONE ||
+    view
+      .setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+      .intersectsObject(screen);
+
+  /** The heat camera sees through the fog. Fog of density 0 looks like no fog, and needs no second set of shaders. */
+  const renderHeat = (renderer: THREE.WebGLRenderer, mainScene: THREE.Scene) => {
+    const { background, fog } = mainScene;
+    const density = fog instanceof THREE.FogExp2 ? fog.density : 0;
+    mainScene.background = thermalBgColor;
+    if (fog instanceof THREE.FogExp2) fog.density = 0;
+    renderer.render(mainScene, thermalCam);
+    mainScene.background = background;
+    if (fog instanceof THREE.FogExp2) fog.density = density;
+  };
+
   return {
     crtGroup,
     mirrorHousing,
     crtButtonMeshes,
     warmupFeeds(renderer, mainScene, withBounceSuspended) {
-      const prevBg = mainScene.background;
-      const prevFog = mainScene.fog;
       const prevTarget = renderer.getRenderTarget();
 
       renderer.setRenderTarget(crtRT);
-      const renderThermal = () => {
-        mainScene.background = thermalBgColor;
-        mainScene.fog = null;
-        renderer.render(mainScene, thermalCam);
-      };
+      const renderThermal = () => renderHeat(renderer, mainScene);
       if (withBounceSuspended) withBounceSuspended(renderThermal);
       else renderThermal();
-      mainScene.background = prevBg;
-      mainScene.fog = prevFog;
 
       renderer.render(mainScene, rearCam);
       renderer.render(mainScene, approachCam);
@@ -443,6 +461,7 @@ export function createBoothLiveFeeds(
     },
     renderLiveFeeds(renderer, mainScene, params) {
       const {
+        camera,
         channel,
         station,
         breakerTripped,
@@ -466,20 +485,16 @@ export function createBoothLiveFeeds(
       const driverWorldX = carX - driverWindowLocalZ;
       const driverWorldZ = manifest.anchors.laneZ + driverLocalX;
 
-      const prevBg = mainScene.background;
-      const prevFog = mainScene.fog;
       const prevTarget = renderer.getRenderTarget();
 
-      if (!breakerTripped && station !== 'rear' && frameTicker % 2 === 0) {
+      if (!breakerTripped && station !== 'rear' && frameTicker % LOOK.feedEvery === 0 && isSeen(crtScreenMesh, camera)) {
         renderer.setRenderTarget(crtRT);
         if (channel === 'thermal') {
           const doThermal = () => {
-            mainScene.background = thermalBgColor;
-            mainScene.fog = null;
             const lookX = carVisible ? THREE.MathUtils.clamp(carX, -6, 8) : 0.35;
             thermalCam.position.set(lookX + 0.25, 4.15, manifest.anchors.laneZ + 0.95);
             thermalCam.lookAt(lookX, 0.65, manifest.anchors.laneZ - 0.05);
-            renderer.render(mainScene, thermalCam);
+            renderHeat(renderer, mainScene);
           };
           if (withBounceSuspended) withBounceSuspended(doThermal);
           else doThermal();
@@ -491,11 +506,9 @@ export function createBoothLiveFeeds(
           approachCam.lookAt(plateLookX, 0.48, manifest.anchors.laneZ);
           renderer.render(mainScene, approachCam);
         }
-        mainScene.background = prevBg;
-        mainScene.fog = prevFog;
       }
 
-      if (station !== 'rear' && frameTicker % 2 === 1) {
+      if (station !== 'rear' && frameTicker % LOOK.feedEvery === LOOK.feedEvery / 2 && isSeen(mirrorGlass, camera)) {
         mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.22), mz);
         mirrorCam.lookAt(
           carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.4, 1.4) : 0.25,

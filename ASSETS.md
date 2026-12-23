@@ -2,6 +2,8 @@
 
 All shipped assets under `public/` are CC0 1.0 (Poly Haven), CC BY 4.0 (attributed below), or authored specifically for **BOOTH 9** (MIT). Automated tests in `tests/assets.test.ts` verify that every file under `public/` is actively used and attributed here.
 
+`public/phone/` holds a smaller copy of every model and texture below for phones and tablets, under the same licence as its original. `node scripts/make_phone_assets.mjs` makes them; run it again after changing an original.
+
 ## Architecture, Props & PBR Textures (Poly Haven - CC0 1.0)
 
 Baked into `public/models/booth_world.glb`, `public/textures/lm_booth_int.webp`, `public/textures/lm_booth_ext.webp`, and `public/hdr/env_booth.hdr` via `blender/build_and_bake.py`:

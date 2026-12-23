@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DownloadProgress, trackDownloads } from '../src/render/load-progress.ts';
+import { DownloadProgress, filesToLoad, trackDownloads } from '../src/render/load-progress.ts';
 
 const SIZES = { 'models/booth.glb': 300, 'models/car.glb': 100 };
 
@@ -39,4 +39,36 @@ test('a tracked loader reports partial bytes, passes its result on and leaves ou
 
   await assert.rejects(loader.loadAsync('./models/car.glb'), /offline/);
   assert.equal(progress.share, 330 / 400);
+});
+
+test('a phone counts the sizes of its own copies, and a computer never counts them', () => {
+  const sizes = {
+    'hdr/sky.hdr': 5,
+    'models/car.glb': 100,
+    'phone/models/car.glb': 20,
+    'phone/textures/road.ktx2': 8,
+    'textures/road.jpg': 40,
+  };
+  assert.deepEqual(filesToLoad(sizes, true), { 'hdr/sky.hdr': 5, 'models/car.glb': 20, 'textures/road.jpg': 8 });
+  assert.deepEqual(filesToLoad(sizes, false), { 'hdr/sky.hdr': 5, 'models/car.glb': 100, 'textures/road.jpg': 40 });
+});
+
+test('a file that is unpacked after its download only counts in full once that is done', async () => {
+  const progress = new DownloadProgress(SIZES, () => {});
+  const unpacking: { done?: () => void } = {};
+  const loader = {
+    async loadAsync(url: string, onProgress?: (event: ProgressEvent) => void): Promise<string> {
+      onProgress?.({ loaded: 300 } as ProgressEvent);
+      await new Promise<void>((done) => {
+        unpacking.done = done;
+      });
+      return url;
+    },
+  };
+  trackDownloads(loader, progress, 0.5);
+  const loading = loader.loadAsync('./models/booth.glb');
+  assert.equal(progress.share, 150 / 400);
+  unpacking.done?.();
+  await loading;
+  assert.equal(progress.share, 300 / 400);
 });

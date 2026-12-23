@@ -4,6 +4,7 @@ import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { PHONE, screenPixelRatio } from './device-look.ts';
 
 /**
  * BOOTH 9 - A24 Coastal Rain-Noir Horror AgX Post-Processing Pass:
@@ -196,6 +197,10 @@ export function guardBloomInput(fragmentShader: string): string {
 }
 
 export interface BoothPostPipeline {
+  /** The picture the scene is drawn into. */
+  target: THREE.WebGLRenderTarget;
+  /** One mesh for each material that makes the glow and the smooth edges, to prepare their shaders one by one. */
+  effects: THREE.Scene;
   render: (params: {
     time: number;
     dread: number;
@@ -216,7 +221,7 @@ export function createBoothPostPipeline(
   camera: THREE.PerspectiveCamera,
   lowPowerSoftwareGl = false,
 ): BoothPostPipeline {
-  const pr = lowPowerSoftwareGl ? 0.5 : Math.min(window.devicePixelRatio || 1, 2);
+  const pr = lowPowerSoftwareGl ? 0.5 : screenPixelRatio();
   const w = Math.max(2, Math.floor(window.innerWidth * pr));
   const h = Math.max(2, Math.floor(window.innerHeight * pr));
 
@@ -237,6 +242,11 @@ export function createBoothPostPipeline(
     bloomPass.materialHighPassFilter.fragmentShader = guardBloomInput(bloomPass.materialHighPassFilter.fragmentShader);
   }
   const smaaPass = lowPowerSoftwareGl ? null : new SMAAPass();
+  if (PHONE && smaaPass) {
+    // Its edge masks fit in 8 bits; three.js gives them 16
+    const { _edgesRT, _weightsRT } = smaaPass as unknown as Record<'_edgesRT' | '_weightsRT', THREE.WebGLRenderTarget>;
+    for (const mask of [_edgesRT, _weightsRT]) mask.texture.type = THREE.UnsignedByteType;
+  }
   const filmPass = new BoothFilmPass();
 
   composer.addPass(renderPass);
@@ -244,7 +254,24 @@ export function createBoothPostPipeline(
   if (smaaPass) composer.addPass(smaaPass);
   composer.addPass(filmPass);
 
+  const glow = bloomPass as unknown as {
+    separableBlurMaterials: THREE.Material[];
+    compositeMaterial: THREE.Material;
+    blendMaterial: THREE.Material;
+  } | null;
+  const edges = smaaPass as unknown as Record<'_materialEdges' | '_materialWeights' | '_materialBlend', THREE.Material> | null;
+  const effects = new THREE.Scene();
+  for (const material of [
+    ...(bloomPass ? [bloomPass.materialHighPassFilter] : []),
+    ...(glow ? [...glow.separableBlurMaterials, glow.compositeMaterial, glow.blendMaterial] : []),
+    ...(edges ? [edges._materialEdges, edges._materialWeights, edges._materialBlend] : []),
+  ]) {
+    effects.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+  }
+
   return {
+    target: composer.readBuffer,
+    effects,
     render({ time, dread, scare, lightning, blackout, strobe = 0, signalLoss = 0, exposure = 1.15 }) {
       filmPass.material.uniforms.uTime.value = time;
       filmPass.material.uniforms.uDread.value = dread;

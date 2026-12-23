@@ -1,5 +1,21 @@
 type LoadAsync<T> = (url: string, onProgress?: (event: ProgressEvent) => void) => Promise<T>;
 
+const stem = (file: string) => file.replace(/\.\w+$/, '');
+
+/**
+ * The files this device loads. On a phone each counts with the size of its copy in phone/, under the name of the
+ * original, because that is the name the game asks for.
+ */
+export function filesToLoad(sizes: Readonly<Record<string, number>>, phone: boolean): Record<string, number> {
+  const copies = new Map<string, number>();
+  const originals: Array<[string, number]> = [];
+  for (const [file, size] of Object.entries(sizes)) {
+    if (file.startsWith('phone/')) copies.set(stem(file.slice('phone/'.length)), size);
+    else originals.push([file, size]);
+  }
+  return Object.fromEntries(originals.map(([file, size]) => [file, phone ? (copies.get(stem(file)) ?? size) : size]));
+}
+
 /** How much of the boot download is in, counted in bytes of the unpacked files. */
 export class DownloadProgress {
   private readonly sizes: Readonly<Record<string, number>>;
@@ -34,12 +50,20 @@ export class DownloadProgress {
   }
 }
 
-/** Counts everything a Three.js loader fetches. Picture loaders only report the end of a file. */
-export function trackDownloads<T>(loader: { loadAsync: LoadAsync<T> }, progress: DownloadProgress): void {
+/**
+ * Counts everything a Three.js loader fetches. Picture loaders only report the end of a file.
+ * `onArrival` is the part of a file that counts while it downloads. The rest counts when the loader is done with it,
+ * so the bar keeps moving where unpacking takes as long as the download.
+ */
+export function trackDownloads<T>(
+  loader: { loadAsync: LoadAsync<T> },
+  progress: DownloadProgress,
+  onArrival = 1,
+): void {
   const load = loader.loadAsync.bind(loader) as LoadAsync<T>;
   loader.loadAsync = async (url, onProgress) => {
     const result = await load(url, (event) => {
-      progress.receive(url, event.loaded);
+      progress.receive(url, event.loaded * onArrival);
       onProgress?.(event);
     });
     progress.finish(url);
