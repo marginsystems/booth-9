@@ -308,8 +308,19 @@ export class BoothHud {
   }
 
   setLoadProgress(pct: number, text: string): void {
-    this.loadBar.style.width = `${Math.round(pct)}%`;
+    this.loadBar.classList.remove('settling');
+    this.loadBar.style.transform = `scaleX(${pct / 100})`;
     this.loadSub.textContent = text;
+  }
+
+  /** Lets the bar drift towards full while the page is too busy to report, once this has been drawn. */
+  settleLoad(text: string): Promise<void> {
+    this.loadBar.classList.add('settling');
+    this.loadBar.style.transform = 'scaleX(0.97)';
+    this.loadSub.textContent = text;
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, 60);
+    });
   }
 
   markReady(): void {

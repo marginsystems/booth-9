@@ -16,6 +16,7 @@ import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
 import { installDarkLightSkip } from './render/dark-light-skip.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
+import { DownloadProgress, trackDownloads } from './render/load-progress.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
 import {
   createVehicleSystem,
@@ -38,6 +39,9 @@ const EXTERIOR_SFX = new Set([
   'wet_footsteps_prowl',
   'door_pound_steel',
 ]);
+
+/** File sizes under public/, written in by vite.config.ts. */
+declare const __BOOT_ASSET_SIZES__: Record<string, number>;
 
 declare global {
   interface Window {
@@ -147,7 +151,7 @@ async function boot(): Promise<void> {
     },
   });
 
-  hud.setLoadProgress(12, 'LOADING BOOTH 9 MANIFEST & PRECOMPUTING LIGHT FIELD...');
+  hud.setLoadProgress(2, 'OPENING ROUTE 1...');
 
   const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
   const bounceLight = createBoothBounceLightSystem(manifest);
@@ -159,11 +163,23 @@ async function boot(): Promise<void> {
   const texLoader = new THREE.TextureLoader();
   const rgbeLoader = new RGBELoader();
 
-  const [envTex, lightmaps, boothGltf] = await Promise.all([
+  const downloads = new DownloadProgress(__BOOT_ASSET_SIZES__, (share) => {
+    hud.setLoadProgress(2 + share * 82, `OPENING ROUTE 1... ${Math.floor(share * 100)}%`);
+  });
+  trackDownloads(gltfLoader, downloads);
+  trackDownloads(texLoader, downloads);
+  trackDownloads(rgbeLoader, downloads);
+
+  // Everything downloads at once: one round after another left the bar standing still
+  const [envTex, lightmaps, boothGltf, highway, vehicles] = await Promise.all([
     rgbeLoader.loadAsync('./hdr/env_booth.hdr'),
-    loadBoothLightMaps(manifest, renderer.capabilities.getMaxAnisotropy()),
+    loadBoothLightMaps(manifest, texLoader, renderer.capabilities.getMaxAnisotropy()),
     gltfLoader.loadAsync('./models/booth_world.glb'),
+    createWetHighwaySystem(manifest, gltfLoader, texLoader),
+    createVehicleSystem(scene, gltfLoader, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
   ]);
+  ktx2Loader.dispose();
+  await hud.settleLoad('SWITCHING ON THE BOOTH...');
 
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -171,8 +187,6 @@ async function boot(): Promise<void> {
   scene.environment = envRt.texture;
   envTex.dispose();
   pmrem.dispose();
-
-  hud.setLoadProgress(52, 'ASSEMBLING 2K COASTAL HIGHWAY & HIGH-FI CAST...');
 
   const boothRoot = boothGltf.scene;
   scene.add(boothRoot);
@@ -192,18 +206,11 @@ async function boot(): Promise<void> {
     }
   });
 
-  const [highway, vehicles] = await Promise.all([
-    createWetHighwaySystem(manifest, gltfLoader, texLoader),
-    createVehicleSystem(scene, gltfLoader, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
-  ]);
-  ktx2Loader.dispose();
   scene.add(highway.group);
   bounceLight.attach(highway.group);
 
   const atmosphere = createAtmosphereFxSystem(manifest, lowPowerSoftwareGl);
   scene.add(atmosphere.group);
-
-  hud.setLoadProgress(82, 'PRE-WARMING SHADERS, THERMAL FLIR & BREACH RIGS...');
 
   const hardware = createBoothHardware(
     scene,

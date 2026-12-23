@@ -92,12 +92,19 @@ kbd {
   overflow: hidden;
 }
 .load-bar {
-  width: 10%;
   height: 100%;
   background: var(--amber);
-  transition: width 0.22s ease;
+  transform: scaleX(0.02);
+  transform-origin: left;
+  transition: transform 0.22s ease;
+  will-change: transform;
+}
+/* Warming up blocks the page, so the browser carries the bar on by itself */
+.load-bar.settling {
+  transition: transform 9s cubic-bezier(0.1, 0.6, 0.3, 1);
 }
 .load-sub {
+  font-variant-numeric: tabular-nums;
   margin-top: 12px;
   padding: 0 20px;
   text-align: center;

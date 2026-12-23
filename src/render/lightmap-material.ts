@@ -204,9 +204,9 @@ function patchBoothLightmapMaterial(
 
 export async function loadBoothLightMaps(
   manifest: BoothManifest,
+  loader: THREE.TextureLoader,
   maxAnisotropy: number,
 ): Promise<Record<string, THREE.Texture>> {
-  const loader = new THREE.TextureLoader();
   const out: Record<string, THREE.Texture> = {};
   await Promise.all(
     Object.entries(manifest.lightmaps).map(async ([name, url]) => {
