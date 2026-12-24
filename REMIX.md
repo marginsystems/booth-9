@@ -181,4 +181,4 @@ The heat camera draws plain warm shapes, not the model (`thermalTargets`), so it
 
 ## Credit
 
-`LICENSE` and every copyright line stay as they are. `ASSETS.md` stays, and goes into the build as `CREDITS.md`: the CC BY models need it, even one you hide. You may add your own name next to the others.
+`LICENSE` and every copyright line stay as they are. `ASSETS.md` stays, and goes into the build as `CREDITS.md`: the CC BY models need it, even one you hide. The line "BUILT BY MERGESTORM" on the title screen (`#maker` in `index.html`) says who made the original game: please keep it. You may add your own name next to the others.

@@ -1,4 +1,5 @@
 import type { AudioBusName, AudioMixerVolumes } from '../audio/audio-engine.ts';
+import { openLinkThroughArcade } from '../game/owa-bridge.ts';
 import type { InteractAction } from '../render/booth-hardware.ts';
 import { computeShiftGrade, type ShiftSim } from '../sim/shift-sim.ts';
 import type { CameraStation, ShiftDecisionRecord, ShiftRuleEntry } from '../sim/types.ts';
@@ -211,6 +212,7 @@ export class BoothHud {
       cb.onStart({ endless: true, guidedTutorial: false, nightmare: false, seedCode: this.activeShiftCode }),
     );
     mustEl('tut-skip-btn').addEventListener('click', () => cb.onSkipTutorial());
+    openLinkThroughArcade(mustEl<HTMLAnchorElement>('maker'));
 
     // Stream HUD toggle persisted cleanly in localStorage
     try {
@@ -421,6 +423,7 @@ export class BoothHud {
 
     const playing = sim.mode === 'playing';
     this.titleEl.classList.toggle('hidden', sim.mode !== 'title');
+    this.titleEl.inert = sim.mode !== 'title';
     this.hudEl.classList.toggle('hidden', !playing);
 
     if (sim.mode === 'gameover' || sim.mode === 'victory') {

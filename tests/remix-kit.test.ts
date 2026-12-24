@@ -22,6 +22,14 @@ test('Every file REMIX.md names exists', () => {
   assert.deepEqual(missing, [], `REMIX.md names files that do not exist: ${missing.join(', ')}`);
 });
 
+test('The title screen says who built the game, with a link', () => {
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const title = page.slice(page.indexOf('id="title-overlay"'), page.indexOf('id="hud"'));
+  const credit = title.match(/<a id="maker"[^>]*>.*?<\/a>/)?.[0] ?? '';
+  assert.equal(credit.replace(/<[^>]*>/g, ''), 'BUILT BY MERGESTORM');
+  assert.match(credit, /href="https:\/\/mergestorm\.ai\//);
+});
+
 test('REMIX.md names every value of src/remix.config.ts and no other', () => {
   const values = Object.entries(REMIX).flatMap(([group, entries]) => Object.keys(entries).map((key) => `${group}.${key}`));
   const groups = Object.keys(REMIX).join('|');

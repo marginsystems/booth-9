@@ -4,6 +4,7 @@ declare global {
   interface Window {
     OWA?: {
       score?: (value: number, opts?: { unit?: string; board?: string; checkpoint?: boolean }) => void;
+      open?: (url: string) => boolean;
     };
   }
 }
@@ -58,6 +59,13 @@ export function reportShiftScore(score: number, final: boolean): void {
 
 export function reportEndlessVehicles(count: number, final: boolean): void {
   report(count, 'cars', 'endless-vehicles', final);
+}
+
+/** The arcade's frame may not open tabs, so there the page around the game opens the link. */
+export function openLinkThroughArcade(link: HTMLAnchorElement): void {
+  link.addEventListener('click', (e) => {
+    if (window.OWA?.open?.(link.href)) e.preventDefault();
+  });
 }
 
 export function resetOwaReporter(): void {

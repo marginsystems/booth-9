@@ -41,7 +41,7 @@ src/
     wet-highway.ts             Wet ripple asphalt, hydraulic gate, 3-sided blast shutters & coastal forest
   game/
     input-controller.ts        Keyboard hotkeys, raycast desk interaction, station angles & rear breaker hold
-    owa-bridge.ts              Open Web Arcade reporting: checkpoint scores in play, one final score per shift
+    owa-bridge.ts              Open Web Arcade: checkpoint scores in play, one final score per shift, and links out
     qa-stage.ts                Deterministic `window.__BOOTH9__.stageShot(preset)` visual QA catalog
   audio/
     audio-engine.ts            WebAudio voice DSP (VHF dispatch & toll intercom) + foley & ambience loops
