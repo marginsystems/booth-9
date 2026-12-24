@@ -1,3 +1,4 @@
+import { REMIX } from '../remix.config.ts';
 import { EXTRA_ANOMALY_ENCOUNTERS, EXTRA_SAFE_ENCOUNTERS, SHIFT_ENCOUNTERS } from './encounters.ts';
 import type { EncounterSpec } from './types.ts';
 
@@ -12,10 +13,6 @@ const SHIFT_CLOCK_SLOTS = [
   '04:18 AM',
   '04:47 AM',
 ] as const;
-
-const RANDOM_PAINT_PALETTE = [
-  0x3b4856, 0x2f4438, 0x5c2b29, 0x3b5968, 0x4f473e, 0x2b3648, 0x624531, 0x374942, 0x72787d, 0x4b2f45,
-];
 
 const RANDOM_SHIRT_PALETTE = [
   0x266c75, 0x4b5842, 0x6c2f3b, 0x3c5c7e, 0x6e5439, 0x2f3b4a, 0x523e5c, 0x39594b, 0x7a4834,
@@ -213,7 +210,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
   const randomizeSafeLook = (enc: EncounterSpec, keepExact = false): EncounterSpec => {
     if (keepExact) return enc;
     if (enc.vehicle !== 'ambulance' && enc.vehicle !== 'taxi' && enc.vehicle !== 'police') {
-      enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
+      enc.paintHex = pick(rng, REMIX.cars.paintColors);
     }
     if (enc.vehicle !== 'ambulance' && enc.vehicle !== 'taxi') {
       const prevPlate = enc.actualPlate;
@@ -239,7 +236,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
     if (enc.anomaly === 'plate_forger') {
       const vehicles: Array<EncounterSpec['vehicle']> = ['coupe', 'suv', 'sedan', 'wagon', 'pickup'];
       enc.vehicle = pick(rng, vehicles);
-      enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
+      enc.paintHex = pick(rng, REMIX.cars.paintColors);
       const passPlate = makeCoastalPlate(rng);
       const realPlate = rng() < 0.25 ? 'NO-PLATE' : mutatePlateDigit(rng, passPlate);
       enc.actualPlate = realPlate;
@@ -251,7 +248,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
     } else if (enc.anomaly === 'expired_northbound') {
       const vehicles: Array<EncounterSpec['vehicle']> = ['suv', 'pickup', 'coupe', 'sedan', 'wagon'];
       enc.vehicle = pick(rng, vehicles);
-      enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
+      enc.paintHex = pick(rng, REMIX.cars.paintColors);
       const plate = makeCoastalPlate(rng);
       enc.actualPlate = plate;
       enc.pass.plateOnPass = plate;
@@ -262,7 +259,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
     } else if (enc.anomaly === 'rear_decoy_stalker') {
       const vehicles: Array<EncounterSpec['vehicle']> = ['suv', 'coupe', 'sedan', 'wagon'];
       enc.vehicle = pick(rng, vehicles);
-      enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
+      enc.paintHex = pick(rng, REMIX.cars.paintColors);
       const plate = makeCoastalPlate(rng);
       enc.actualPlate = plate;
       enc.pass.plateOnPass = plate;
@@ -271,7 +268,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
       enc.thermalTargets = [{ ...pos, heat: 0.90, scale: [0.38, 0.60, 0.36], kind: 'human' }];
     } else if (enc.anomaly === 'backseat_stowaways') {
       const prevPlate = enc.actualPlate;
-      enc.paintHex = pick(rng, RANDOM_PAINT_PALETTE);
+      enc.paintHex = pick(rng, REMIX.cars.paintColors);
       const plate = makeCoastalPlate(rng);
       enc.actualPlate = plate;
       enc.pass.plateOnPass = plate;
@@ -333,8 +330,10 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
     [...baseAnom, ...extraAnom].map((e) => randomizeAnomalyLook(e)),
   );
 
-  const chosenSafe = safePool.slice(0, guidedTutorial ? 3 : 4);
-  const chosenAnom = anomPool.slice(0, endless ? 5 : 4);
+  const { safeCarsPerShift, monsterCarsPerShift } = REMIX.cars;
+  // The training car is one of the safe cars. An endless wave always mixes 3 safe cars and 5 anomalies.
+  const chosenSafe = safePool.slice(0, endless ? 3 : guidedTutorial ? safeCarsPerShift - 1 : safeCarsPerShift);
+  const chosenAnom = anomPool.slice(0, endless ? 5 : monsterCarsPerShift);
 
   const deck: EncounterSpec[] = [];
   if (guidedTutorial) {
@@ -350,7 +349,7 @@ export function generateShiftDeck(options: ShiftDeckOptions = {}): EncounterSpec
     deck.push(finalMimic);
   } else {
     const allNine = endless
-      ? shuffleInPlace(rng, [...chosenSafe.slice(0, 3), ...chosenAnom, finalMimic])
+      ? shuffleInPlace(rng, [...chosenSafe, ...chosenAnom, finalMimic])
       : [...shuffleInPlace(rng, [...chosenSafe, ...chosenAnom]), finalMimic];
     if (wave === 0 && allNine.length > 0 && !allNine[0].preDispatch) {
       allNine[0].preDispatch = SHIFT_ENCOUNTERS[0].preDispatch ? { ...SHIFT_ENCOUNTERS[0].preDispatch } : undefined;

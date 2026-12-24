@@ -67,6 +67,10 @@ npm run dev
 
 Open `http://127.0.0.1:5209`.
 
+## Remix it
+
+Make your own version: tell your agent "remix this game, but make the monsters cats". [REMIX.md](REMIX.md) explains how the game is built and how to swap things, and [src/remix.config.ts](src/remix.config.ts) holds the values that are fun to change. Publish the result as your own entry at [openwebarcade.com/games/booth-9/remix](https://openwebarcade.com/games/booth-9/remix).
+
 ## Checks, Tests & Build
 
 ```bash

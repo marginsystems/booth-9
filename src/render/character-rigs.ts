@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { DriverCastProfile } from '../sim/types.ts';
+import { REMIX } from '../remix.config.ts';
 import { findBone, findObj } from './ik-utils.ts';
 import { poseCrouchedStowawayRig } from './monster-poses.ts';
 import { prepSkinnedMeshes } from './vehicle-specs.ts';
@@ -171,7 +172,7 @@ export function createCharacterRigFactory(assets: CharacterRigAssets): Character
         m.roughness = 0.84;
         m.metalness = 0.0;
         m.envMapIntensity = 0.26;
-        m.color.setHex(0x6b6560);
+        m.color.setHex(REMIX.monsters.color);
         o.material = m;
       }
     });
@@ -223,7 +224,7 @@ export function createCharacterRigFactory(assets: CharacterRigAssets): Character
         m.roughness = 0.82;
         m.metalness = 0.0;
         m.envMapIntensity = 0.24;
-        m.color.setHex(0x706964);
+        m.color.setHex(REMIX.monsters.jumpscareColor);
         o.material = m;
       }
     });

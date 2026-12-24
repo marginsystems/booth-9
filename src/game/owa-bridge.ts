@@ -1,3 +1,5 @@
+import { REMIX } from '../remix.config.ts';
+
 declare global {
   interface Window {
     OWA?: {
@@ -9,6 +11,8 @@ declare global {
 const lastCheckpoint = new Map<string, number>();
 const finalSent = new Set<string>();
 
+const { points } = REMIX;
+
 export function computeShiftScore(stats: {
   correctApprovals: number;
   correctDenials: number;
@@ -19,14 +23,14 @@ export function computeShiftScore(stats: {
   nightmare?: boolean;
 }): number {
   const raw =
-    stats.correctApprovals * 150 +
-    stats.correctDenials * 250 +
-    stats.breachesSurvived * 400 +
-    (stats.survived ? 1000 : 0) -
-    stats.anomaliesMissed * 300 -
-    stats.civiliansDenied * 100;
+    stats.correctApprovals * points.safeCarPassed +
+    stats.correctDenials * points.monsterDenied +
+    stats.breachesSurvived * points.attackSurvived +
+    (stats.survived ? points.shiftSurvived : 0) -
+    stats.anomaliesMissed * points.monsterMissed -
+    stats.civiliansDenied * points.safeCarDenied;
   const clamped = Math.max(0, raw);
-  return stats.nightmare ? Math.round(clamped * 1.5) : clamped;
+  return stats.nightmare ? Math.round(clamped * REMIX.nightmare.points) : clamped;
 }
 
 function report(value: number, unit: string, board: string, final: boolean): void {

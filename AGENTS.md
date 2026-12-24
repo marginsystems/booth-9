@@ -8,9 +8,10 @@ A Cycles-baked first-person night-shift highway tollbooth horror game in Three.j
 index.html                     Semantic HUD & modal DOM shell (CSS lives in src/ui/styles.css)
 src/
   main.ts                      Boot sequence, asset preload, warmup compile, render loop
+  remix.config.ts              The values that are fun to change, one copy each (read REMIX.md)
   sim/                         Pure TypeScript simulation (NO Three.js, NO DOM, tested in Node)
     types.ts                   Core domain types & union definitions
-    shift-config.ts            Named `as const` gameplay tuning constants
+    shift-config.ts            `SHIFT_CONFIG` for the simulation: internal numbers plus the values of remix.config.ts
     encounters.ts              Core 5 Shift Rules & static encounter catalog
     shift-deck.ts              Deterministic PRNG deck generator & plate randomization
     shift-sim.ts               State machine: tutorial, Mag-Lock heat, hold-breaker, Dead-Air twists, breaches
@@ -58,6 +59,7 @@ tests/
   assets.test.ts               Guardrails: zero dead `public/` files, `ASSETS.md` parity, relative `./` URLs
   architecture.test.ts         Guardrails: pure `src/sim/`, zero `/Users/` paths, muted browser scripts
   first-minute.test.ts         First score, checkpoint/final reports, remembered mute, touch wording & guide cards
+  remix-kit.test.ts            REMIX.md names real files and every value of remix.config.ts
   stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
   make_phone_assets.mjs        Makes public/phone/, the smaller models & textures for phones (needs `basisu`)
@@ -72,7 +74,7 @@ blender/                       Headless Blender 4.4 Cycles lightmap & entity opt
 - Strict TypeScript (`strict: true`, `noUnusedLocals: true`, `noUnusedParameters: true`) plus `oxlint --deny-warnings` configured in `.oxlintrc.json`.
 - Zero `any`, zero `@ts-ignore` / `@ts-expect-error`, zero non-null assertions (`!`), and zero circular imports (`import/no-cycle`). Use `mustEl()` in `src/ui/hud.ts`, `getCanvas2d()` in `src/render/canvas-utils.ts`, or explicit narrowing.
 - Everything under `src/sim/` MUST stay pure TypeScript with zero Three.js imports, zero render/UI/audio/game imports, and zero browser DOM globals (`window`, `document`, `localStorage`, `performance`, `requestAnimationFrame`). Enforced by both `.oxlintrc.json` and `tests/architecture.test.ts`.
-- Keep gameplay tuning numbers in `src/sim/shift-config.ts` (`as const`), and keep new source modules focused and under ~750 lines.
+- Keep gameplay tuning numbers that are fun to change in `src/remix.config.ts` (plain values, no logic) and internal ones in `src/sim/shift-config.ts` (`as const`), never the same number in both. Name every value of the config file in `REMIX.md` (`tests/remix-kit.test.ts` checks it). Keep new source modules focused and under ~750 lines.
 
 ## Rendering & Performance Budget (Locked 60 FPS)
 

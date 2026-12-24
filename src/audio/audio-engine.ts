@@ -93,7 +93,7 @@ function clampUnit(v: number): number {
 
 function loadStoredVolumes(): AudioMixerVolumes {
   const defaults: AudioMixerVolumes = { voice: 1.0, sfx: 0.85, ambience: 0.78 };
-  if (typeof localStorage === 'undefined') return defaults;
+  // In a sandboxed frame even `typeof localStorage` throws, so every use stays inside a try
   try {
     const raw = localStorage.getItem(AUDIO_STORAGE_KEY);
     if (!raw) return defaults;
@@ -109,7 +109,6 @@ function loadStoredVolumes(): AudioMixerVolumes {
 }
 
 function loadStoredMute(): boolean {
-  if (typeof localStorage === 'undefined') return false;
   try {
     return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
   } catch {
@@ -161,12 +160,10 @@ export class BoothAudioEngine {
         bus === 'voice' ? this.voiceBus : bus === 'sfx' ? this.sfxBus : this.ambienceBus;
       target?.gain.setTargetAtTime(clamped, now, 0.03);
     }
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(this.volumes));
-      } catch {
-        // Ignore quota/private-mode storage errors
-      }
+    try {
+      localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(this.volumes));
+    } catch {
+      // Ignore quota/private-mode storage errors
     }
   }
 
@@ -230,12 +227,10 @@ export class BoothAudioEngine {
 
   setMuted(next: boolean): void {
     this.muted = next;
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(MUTE_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // Storage can be blocked; mute still applies for this visit
-      }
+    try {
+      localStorage.setItem(MUTE_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Storage can be blocked; mute still applies for this visit
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(next ? 0 : 0.92, this.ctx.currentTime, 0.04);

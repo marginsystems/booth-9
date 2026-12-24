@@ -9,6 +9,7 @@ import {
   resetOwaReporter,
 } from './game/owa-bridge.ts';
 import { createStageShot } from './game/qa-stage.ts';
+import { REMIX } from './remix.config.ts';
 import { createAssetLoaders } from './render/asset-loaders.ts';
 import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
@@ -41,6 +42,9 @@ const EXTERIOR_SFX = new Set([
   'wet_footsteps_prowl',
   'door_pound_steel',
 ]);
+
+/** Sounds the monsters make: their pitch is REMIX.sounds.monsterPitch. */
+const MONSTER_SFX = new Set(['glass_scratch', 'wet_footsteps_prowl', 'door_pound_steel', 'breach_jumpscare']);
 
 /** File sizes under public/, written in by vite.config.ts. */
 declare const __BOOT_ASSET_SIZES__: Record<string, number>;
@@ -98,7 +102,7 @@ async function boot(): Promise<void> {
   const scene = new THREE.Scene();
   // Brooding midnight-slate coastal mist matching highway-props.ts horizon & issue #19 spec
   scene.background = new THREE.Color(0x101c29);
-  scene.fog = new THREE.FogExp2(0x142333, 0.056);
+  scene.fog = new THREE.FogExp2(REMIX.look.fogColor, REMIX.look.fogDensity);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
   camera.layers.enable(LAYER_MAIN);
@@ -389,7 +393,7 @@ async function boot(): Promise<void> {
         blackout: st === 'rear' ? 1.0 : 0.0,
         strobe: st === 'rear' ? 0.2 : 0.0,
         signalLoss: st === 'rear' ? 0.2 : 0.0,
-        exposure: 1.18,
+        exposure: REMIX.look.brightness,
       });
       drawn();
       // oxlint-disable-next-line no-await-in-loop -- one view after the other is the point
@@ -432,7 +436,7 @@ async function boot(): Promise<void> {
         const vol = ev.id === 'breach_jumpscare' ? 0.98 : ev.id === 'shutter_slam' ? 0.92 : 0.72;
         const pan = ev.spatial ? computeStereoPan(ev.spatial, sim.station) : 0;
         const exterior = EXTERIOR_SFX.has(ev.id);
-        audio.playSfx(ev.id, vol, 1.0, { pan, exterior });
+        audio.playSfx(ev.id, vol, MONSTER_SFX.has(ev.id) ? REMIX.sounds.monsterPitch : 1.0, { pan, exterior });
       } else if (ev.type === 'dispatch_voice' && ev.id) {
         const pan = computeStereoPan('left', sim.station) * 0.42;
         audio.playVoice(ev.id, 'dispatch', false, 1.0, pan);
@@ -667,7 +671,7 @@ async function boot(): Promise<void> {
       blackout: sim.breakerTripped ? 1.0 : 0.0,
       strobe: scareStrobe,
       signalLoss,
-      exposure: 1.18,
+      exposure: REMIX.look.brightness,
     });
   }
 

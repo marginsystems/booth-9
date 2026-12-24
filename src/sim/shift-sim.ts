@@ -1,3 +1,4 @@
+import { REMIX } from '../remix.config.ts';
 import { CORE_SHIFT_RULES, SHIFT_ENCOUNTERS } from './encounters.ts';
 import { SHIFT_CONFIG } from './shift-config.ts';
 import { formatShiftCode, generateShiftDeck } from './shift-deck.ts';
@@ -326,7 +327,7 @@ export class ShiftSim {
       pool[j] = tmp;
     }
     // Never fire during Car #1 guided tutorial (slot 0 -> 1 stays calm)
-    const slots = this.nightmare ? SHIFT_CONFIG.nightmare.deadAirTwistSlots : ([1, 3, 5] as const);
+    const slots = this.nightmare ? SHIFT_CONFIG.nightmare.deadAirTwistSlots : SHIFT_CONFIG.deadAirTwistSlots;
     for (let i = 0; i < slots.length && i < pool.length; i++) {
       this.scheduledTwists.set(slots[i], pool[i]);
     }
@@ -577,7 +578,7 @@ export class ShiftSim {
       this.prowlerProgress = 0.08;
       this.emit({ type: 'breach_start', text: 'rear' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl', spatial: 'rear' });
-      this.emit({ type: 'toast', text: 'WET FOOTSTEPS BEHIND BOOTH 9... NO CAR IN LANE!' });
+      this.emit({ type: 'toast', text: REMIX.texts.rearSurprise });
     } else if (kind === 'side_knocker') {
       this.sideBreachSide = forcedSide ?? (Math.sin(this.elapsed * 11.3 + this.encounterIndex) >= 0 ? 'left' : 'right');
       this.breachPhase = 'side_knocking';
@@ -610,7 +611,7 @@ export class ShiftSim {
       this.breachTimer = this.scaleBreachSec(SHIFT_CONFIG.breach.twistFalseHeadlightsSec);
       this.frontLungeProgress = 0.18;
       this.emit({ type: 'breach_start', text: 'front' });
-      this.emit({ type: 'toast', text: 'SOMETHING SPRUNG OUT OF THE FOG AT THE FRONT GLASS!' });
+      this.emit({ type: 'toast', text: REMIX.texts.frontSurprise });
     }
   }
 
@@ -806,7 +807,7 @@ export class ShiftSim {
       this.breachTimer = this.scaleBreachSec(SHIFT_CONFIG.breach.frontScratchSec);
       this.emit({ type: 'breach_start', text: 'front' });
       this.emit({ type: 'sfx', id: 'glass_scratch', spatial: 'front' });
-      this.emit({ type: 'toast', text: 'FRONT BREACH! SLAM THE STEEL SHUTTER [SPACE] NOW!' });
+      this.emit({ type: 'toast', text: REMIX.texts.frontAttack });
     } else if (enc.breachBehavior === 'rear_stalk') {
       this.carLightsOn = false;
       const alreadyCreeping = enc.anomaly === 'rear_decoy_stalker' && priorProwlerProgress > 0.15;
@@ -817,7 +818,7 @@ export class ShiftSim {
       );
       this.emit({ type: 'breach_start', text: 'rear' });
       this.emit({ type: 'sfx', id: 'wet_footsteps_prowl', spatial: 'rear' });
-      this.emit({ type: 'toast', text: 'REAR BREACH! CHECK REAR CAM [2] & ENGAGE MAG-LOCK [L]!' });
+      this.emit({ type: 'toast', text: REMIX.texts.rearAttack });
     } else if (enc.breachBehavior === 'dual_siege') {
       this.tripBreaker();
       this.breachPhase = 'exiting_car';
@@ -952,7 +953,8 @@ export class ShiftSim {
 
     this.nextLightningTimer -= dt;
     if (this.nextLightningTimer <= 0) {
-      this.nextLightningTimer = 19 + ((Math.sin(this.elapsed * 3.7) * 0.5 + 0.5) * 16);
+      this.nextLightningTimer =
+        SHIFT_CONFIG.lightningMinSec + ((Math.sin(this.elapsed * 3.7) * 0.5 + 0.5) * SHIFT_CONFIG.lightningExtraSec);
       this.lightning = 0.96;
       this.lightningSecondaryTimer = SHIFT_CONFIG.lightningDoubleDelaySec;
       this.emit({ type: 'lightning' });
@@ -1110,7 +1112,7 @@ export class ShiftSim {
     } else if (this.carPhase === 'approaching') {
       const stopX = this.getCurrentStopX();
       const dist = this.carX - stopX;
-      const desiredSpeed = Math.max(1.1, Math.min(11.0, dist * 0.85));
+      const desiredSpeed = Math.max(1.1, Math.min(SHIFT_CONFIG.carApproachTopSpeed, dist * 0.85));
       this.carSpeed += (desiredSpeed - this.carSpeed) * Math.min(1, dt * 4.0);
       this.carX -= this.carSpeed * dt;
       if (this.currentEncounter?.anomaly === 'final_mimic' && this.carX < stopX + 5.2 && !this.carLightsOn) {
@@ -1173,7 +1175,7 @@ export class ShiftSim {
         }
       }
     } else if (this.carPhase === 'departing_forward') {
-      this.carSpeed = Math.min(13.0, this.carSpeed + dt * 5.2);
+      this.carSpeed = Math.min(SHIFT_CONFIG.carDepartTopSpeed, this.carSpeed + dt * 5.2);
       this.carX -= this.carSpeed * dt;
       if (this.carX < SHIFT_CONFIG.carGateCloseX && this.gateOpen) {
         this.gateOpen = false;
@@ -1183,7 +1185,7 @@ export class ShiftSim {
         this.nextCarDelay = Math.max(SHIFT_CONFIG.departCarDelaySec, this.briefingHold);
       }
     } else if (this.carPhase === 'reversing_out') {
-      this.carSpeed = Math.min(8.5, this.carSpeed + dt * 4.2);
+      this.carSpeed = Math.min(SHIFT_CONFIG.carReverseTopSpeed, this.carSpeed + dt * 4.2);
       this.carX += this.carSpeed * dt;
       if (this.carX > SHIFT_CONFIG.carReverseExitX) {
         this.carPhase = 'idle';
@@ -1222,7 +1224,7 @@ export class ShiftSim {
             'rear',
             'REAR STEEL DOOR BREACHED',
             this.activeTwist !== 'none'
-              ? 'Something crept out of the dark between cars and forced the unbolted rear steel door.'
+              ? REMIX.texts.lostAtDoor
               : enc
                 ? `${enc.driverName} circled behind Booth 9 while the rear Mag-Lock was off. ${enc.debriefReason}`
                 : 'An anomaly entered through the unlocked rear steel door.',
@@ -1280,7 +1282,7 @@ export class ShiftSim {
             'front',
             'SERVICE WINDOW BREACHED',
             this.activeTwist !== 'none'
-              ? 'Something rushed out of the empty fog and shattered the front service glass before the 3-Sided Blast Shutter closed.'
+              ? REMIX.texts.lostAtWindow
               : enc
                 ? `The entity shattered the service glass before the steel shutter dropped. ${enc.debriefReason}`
                 : 'The service glass failed before the emergency shutter closed.',
@@ -1295,7 +1297,7 @@ export class ShiftSim {
         this.breachTimer = SHIFT_CONFIG.breach.retreatRearFrontSec;
         this.emit({
           type: 'toast',
-          text: this.activeTwist !== 'none' ? '3-SIDED SHUTTER HELD! ENTITY RETREATING INTO FOG...' : 'STEEL SHUTTER HELD! VEHICLE REVERSING INTO FOG...',
+          text: this.activeTwist !== 'none' ? REMIX.texts.shutterHeld : 'STEEL SHUTTER HELD! VEHICLE REVERSING INTO FOG...',
         });
       }
     } else if (this.breachPhase === 'retreating') {

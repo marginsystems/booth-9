@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { REMIX } from '../remix.config.ts';
 import type {
   BreachPhase,
   EncounterSpec,
@@ -221,7 +222,7 @@ export async function createVehicleSystem(
   // Rear-Alley Prowler Rig (barrier-clamped strictly outside z = 1.04 Rear Door!)
   const prowlerGroup = new THREE.Group();
   const prowler = buildHollowWalkerRig('Walking', 0.92);
-  prowler.rig.scale.setScalar(1.04);
+  prowler.rig.scale.setScalar(REMIX.monsters.size);
   const prowlerWalkAction = prowler.mixer.clipAction(hollowClips.get('Walking') ?? hollowGltf.animations[0]);
   prowlerWalkAction.play();
   const prowlerBarrierBones = cacheMonsterBarrierBones(prowler.rig);
@@ -236,7 +237,7 @@ export async function createVehicleSystem(
   // Front-Window Breach Rig (barrier-clamped strictly outside z = -0.95 glass / z = -0.87 shutter!)
   const frontBreachGroup = new THREE.Group();
   const frontBreach = buildHollowWalkerRig('Walking', 0.35);
-  frontBreach.rig.scale.setScalar(1.04);
+  frontBreach.rig.scale.setScalar(REMIX.monsters.size);
   const frontBarrierBones = cacheMonsterBarrierBones(frontBreach.rig);
   frontBreachGroup.add(frontBreach.rig);
   frontBreachGroup.visible = false;
@@ -246,7 +247,7 @@ export async function createVehicleSystem(
   // Side-Window Knocker Rig (barrier-clamped strictly outside x = +/-1.20 Left/Right glass!)
   const sideBreachGroup = new THREE.Group();
   const sideBreach = buildHollowWalkerRig('Walking', 0.30);
-  sideBreach.rig.scale.setScalar(1.04);
+  sideBreach.rig.scale.setScalar(REMIX.monsters.size);
   const sideBarrierBones = cacheMonsterBarrierBones(sideBreach.rig);
   sideBreachGroup.add(sideBreach.rig);
   sideBreachGroup.visible = false;
@@ -801,9 +802,9 @@ export async function createVehicleSystem(
         cr.rotation.z = Math.sin(time * (floodlightOn ? 5.2 : 1.4) + i * 2.1) * (floodlightOn ? 0.075 : 0.012);
       }
       if (activeCrawlerMats.length > 0) {
-        const targetR = floodlightOn ? 0.42 : 0.13;
-        const targetG = floodlightOn ? 0.39 : 0.12;
-        const targetB = floodlightOn ? 0.37 : 0.115;
+        const [targetR, targetG, targetB] = floodlightOn
+          ? REMIX.monsters.hiddenLitColor
+          : REMIX.monsters.hiddenColor;
         for (const cm of activeCrawlerMats) {
           cm.color.r = THREE.MathUtils.lerp(cm.color.r, targetR, 0.16);
           cm.color.g = THREE.MathUtils.lerp(cm.color.g, targetG, 0.16);
