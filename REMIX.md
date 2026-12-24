@@ -164,7 +164,7 @@ The heat camera draws plain warm shapes, not the model (`thermalTargets`), so it
 
 ## Keep it working
 
-- Only relative paths (`./models/...`), and no requests to other servers: the build runs inside a closed frame without storage, so keep every use of `localStorage` inside a `try`. A remix has no camera and no multiplayer server; this game needs neither.
+- Only relative paths (`./models/...`), and no requests to other servers: the build runs inside a closed frame. Saves work there: the arcade keeps `localStorage` for each game and player. Keep every use of it inside a `try`. A remix has no camera and no multiplayer server; this game needs neither.
 - Never switch a light on or off with `.visible` and never add one during play: set its `intensity`. Otherwise the picture freezes.
 - Files in `src/sim/` must not import Three.js or anything from `src/render/`.
 - Phones load `public/phone/`, one copy of every model and texture. A new or changed `.glb` can be copied there as it is; `scripts/make_phone_assets.mjs` makes smaller ones and needs the `basisu` command. Test with `?phone=1`.
