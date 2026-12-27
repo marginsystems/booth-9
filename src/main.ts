@@ -20,6 +20,7 @@ import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightm
 import { DownloadProgress, filesToLoad, trackDownloads } from './render/load-progress.ts';
 import { loadTimes, showLoadTimes, timeStep, watchFreezes } from './render/load-times.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
+import { createRenderLifecycle, disposeObjectResources } from './render/render-lifecycle.ts';
 import {
   createVehicleSystem,
   LAYER_HIDE_IN_MIRROR,
@@ -87,8 +88,6 @@ async function boot(): Promise<void> {
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(screenPixelRatio());
-  // A phone keeps no second copy of its pictures, so a lost graphics card means loading again
-  if (PHONE) canvas.addEventListener('webglcontextrestored', () => location.reload());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -103,6 +102,15 @@ async function boot(): Promise<void> {
   // Brooding midnight-slate coastal mist matching highway-props.ts horizon & issue #19 spec
   scene.background = new THREE.Color(0x101c29);
   scene.fog = new THREE.FogExp2(REMIX.look.fogColor, REMIX.look.fogDensity);
+
+  // A phone keeps no second copy of its pictures, so a lost graphics card means loading again
+  const lifecycle = createRenderLifecycle({
+    canvas,
+    renderer,
+    scene,
+    phone: PHONE,
+    onPhoneContextRestored: () => location.reload(),
+  });
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
   camera.layers.enable(LAYER_MAIN);
@@ -164,13 +172,30 @@ async function boot(): Promise<void> {
   });
 
   const stopWatching = watchFreezes();
+  let watchingFreezes = true;
+  const endFreezeWatch = () => {
+    if (!watchingFreezes) return;
+    watchingFreezes = false;
+    stopWatching();
+  };
+  lifecycle.addOwner({ dispose: endFreezeWatch });
+
   let timed = timeStep('download and unpack');
   hud.setLoadProgress(2, 'OPENING ROUTE 1...');
 
   const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
+  if (lifecycle.isDisposed()) return;
   const bounceLight = createBoothBounceLightSystem(manifest);
+  lifecycle.addOwner(bounceLight);
 
   const loaders = createAssetLoaders(renderer);
+  let loadersDisposed = false;
+  const disposeLoaders = () => {
+    if (loadersDisposed) return;
+    loadersDisposed = true;
+    loaders.dispose();
+  };
+  lifecycle.addOwner({ dispose: disposeLoaders });
   const rgbeLoader = new RGBELoader();
 
   // A phone spends the last third of the wait on its shaders, and the bar follows that too
@@ -191,8 +216,19 @@ async function boot(): Promise<void> {
     createWetHighwaySystem(manifest, loaders.models, loaders.textures),
     createVehicleSystem(scene, loaders.models, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
   ]);
-  loaders.dispose();
+  disposeLoaders();
   timed();
+
+  if (lifecycle.isDisposed()) {
+    envTex.dispose();
+    for (const tex of Object.values(lightmaps)) tex.dispose();
+    disposeObjectResources(boothGltf.scene);
+    highway.dispose();
+    vehicles.dispose();
+    return;
+  }
+  lifecycle.addOwner(highway);
+  lifecycle.addOwner(vehicles);
 
   const warming = 'SWITCHING ON THE BOOTH...';
   if (PHONE) {
@@ -201,17 +237,29 @@ async function boot(): Promise<void> {
   } else {
     await hud.settleLoad(warming);
   }
+  if (lifecycle.isDisposed()) {
+    envTex.dispose();
+    for (const tex of Object.values(lightmaps)) tex.dispose();
+    disposeObjectResources(boothGltf.scene);
+    return;
+  }
 
   timed = timeStep('sky reflections');
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRt = pmrem.fromEquirectangular(envTex);
   scene.environment = envRt.texture;
+  lifecycle.addOwner(envRt);
   envTex.dispose();
   pmrem.dispose();
 
   timed();
   await letPageDraw();
+  if (lifecycle.isDisposed()) {
+    for (const tex of Object.values(lightmaps)) tex.dispose();
+    disposeObjectResources(boothGltf.scene);
+    return;
+  }
   timed = timeStep('build booth, rain, desk and light');
   const boothRoot = boothGltf.scene;
   scene.add(boothRoot);
@@ -235,6 +283,7 @@ async function boot(): Promise<void> {
   bounceLight.attach(highway.group);
 
   const atmosphere = createAtmosphereFxSystem(manifest, lowPowerSoftwareGl);
+  lifecycle.addOwner(atmosphere);
   scene.add(atmosphere.group);
 
   const hardware = createBoothHardware(
@@ -244,11 +293,14 @@ async function boot(): Promise<void> {
     boothRefs.clipboardMesh,
     boothRefs.fuseBoxMesh,
   );
+  lifecycle.addOwner(hardware);
   bounceLight.attachInterior(hardware.group);
 
   const bounceStats = await bounceLight.ready;
+  if (lifecycle.isDisposed()) return;
   const interiorBounceStats = bounceLight.interiorStats();
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
+  lifecycle.addOwner(post);
   void audio.preload();
   timed();
 
@@ -289,7 +341,8 @@ async function boot(): Promise<void> {
   activeLookAt = input.lookAt;
   activeBreakerHold = input.setPointerBreakerHold;
 
-  window.addEventListener('resize', () => {
+  const onResize = () => {
+    if (lifecycle.isDisposed()) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     const pr = screenPixelRatio();
@@ -297,7 +350,9 @@ async function boot(): Promise<void> {
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     post.setSize(w, h, pr);
-  });
+  };
+  window.addEventListener('resize', onResize);
+  lifecycle.addOwner({ dispose: () => window.removeEventListener('resize', onResize) });
 
   const stageShot = createStageShot(sim, hud, vehicles, {
     camera,
@@ -349,9 +404,11 @@ async function boot(): Promise<void> {
   /** On phones: the shaders of the booth, of the picture effects and of every car and driver, a few at a time. */
   const warmUpForPhone = async () => {
     const warmUp = async (name: string, root: THREE.Object3D, onPart: (share: number) => void) => {
+      if (lifecycle.isDisposed()) return;
       const done = timeStep(`shaders of ${name}`);
       const inScene = root instanceof THREE.Scene ? root : scene;
       await warmUpInParts({ renderer, scene: inScene, camera, target: post.target, root, onPart });
+      if (lifecycle.isDisposed()) return;
       keepShaders(renderer);
       done();
     };
@@ -359,15 +416,18 @@ async function boot(): Promise<void> {
     await warmUp('the picture effects', post.effects, () => hud.setLoadProgress(89, warming));
     const cars = [...SHIFT_ENCOUNTERS.slice(1), ...EXTRA_SAFE_ENCOUNTERS, ...EXTRA_ANOMALY_ENCOUNTERS];
     for (const [i, car] of cars.entries()) {
+      if (lifecycle.isDisposed()) return;
       vehicles.loadEncounter(car);
       // oxlint-disable-next-line no-await-in-loop -- a car can only be drawn while it is the one in the lane
       await warmUp(car.id, vehicles.carRoot, () => hud.setLoadProgress(90 + (9 * i) / cars.length, warming));
     }
+    if (lifecycle.isDisposed()) return;
     vehicles.loadEncounter(SHIFT_ENCOUNTERS[0]);
   };
 
   timed = timeStep('all shaders and first frames');
   await vehicles.warmup(renderer, scene, async () => {
+    if (lifecycle.isDisposed()) return;
     if (PHONE) {
       await warmUpForPhone();
     } else {
@@ -375,12 +435,15 @@ async function boot(): Promise<void> {
       renderer.compile(scene, camera);
       renderer.setRenderTarget(null);
     }
+    if (lifecycle.isDisposed()) return;
     let drawn = timeStep('first picture of the TV and the mirror');
     hardware.warmupFeeds(renderer, scene, (work) => bounceLight.withSuspended(work));
     drawn();
     await letPageDraw();
+    if (lifecycle.isDisposed()) return;
     camera.rotation.order = 'YXZ';
     for (const st of ['center', 'right', 'rear'] as const) {
+      if (lifecycle.isDisposed()) return;
       const ang = STATION_ANGLES[st];
       drawn = timeStep(`first view ${st}`);
       camera.position.set(eyeX, eyeY, st === 'rear' ? -0.36 : eyeZ);
@@ -399,23 +462,20 @@ async function boot(): Promise<void> {
       // oxlint-disable-next-line no-await-in-loop -- one view after the other is the point
       await letPageDraw();
     }
+    if (lifecycle.isDisposed()) return;
     if (PHONE) keepShaders(renderer);
     camera.position.set(eyeX, eyeY, eyeZ);
     camera.rotation.set(curPitch, curYaw, 0);
   });
+  if (lifecycle.isDisposed()) return;
   timed();
-  stopWatching();
+  endFreezeWatch();
 
   hud.setLoadProgress(100, 'SHIFT READY');
   hud.markReady();
   showLoadTimes();
 
-  let lastNow = performance.now();
-
-  function tick(now: number): void {
-    requestAnimationFrame(tick);
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
-    lastNow = now;
+  function tick(dt: number): void {
 
     if (sim.mode === 'title') {
       sim.elapsed += dt;
@@ -675,7 +735,7 @@ async function boot(): Promise<void> {
     });
   }
 
-  requestAnimationFrame(tick);
+  lifecycle.start(tick);
 }
 
 boot().catch((err) => {

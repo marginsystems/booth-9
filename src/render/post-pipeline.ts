@@ -196,6 +196,17 @@ export function guardBloomInput(fragmentShader: string): string {
   );
 }
 
+/**
+ * Computes UnrealBloomPass target dimensions. Phones run bloom at half resolution
+ * (1/4 pixels and memory) while desktop keeps full render-target resolution.
+ */
+export function bloomSize(width: number, height: number, phone: boolean): [number, number] {
+  const w = Math.max(2, Math.floor(width));
+  const h = Math.max(2, Math.floor(height));
+  if (!phone) return [w, h];
+  return [Math.max(2, Math.floor(w / 2)), Math.max(2, Math.floor(h / 2))];
+}
+
 export interface BoothPostPipeline {
   /** The picture the scene is drawn into. */
   target: THREE.WebGLRenderTarget;
@@ -220,6 +231,7 @@ export function createBoothPostPipeline(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   lowPowerSoftwareGl = false,
+  phone = PHONE,
 ): BoothPostPipeline {
   const pr = lowPowerSoftwareGl ? 0.5 : screenPixelRatio();
   const w = Math.max(2, Math.floor(window.innerWidth * pr));
@@ -237,12 +249,13 @@ export function createBoothPostPipeline(
   composer.setSize(window.innerWidth, window.innerHeight);
 
   const renderPass = new RenderPass(scene, camera);
-  const bloomPass = lowPowerSoftwareGl ? null : new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.42, 1.25);
+  const [bw, bh] = bloomSize(w, h, phone);
+  const bloomPass = lowPowerSoftwareGl ? null : new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.24, 0.42, 1.25);
   if (bloomPass) {
     bloomPass.materialHighPassFilter.fragmentShader = guardBloomInput(bloomPass.materialHighPassFilter.fragmentShader);
   }
   const smaaPass = lowPowerSoftwareGl ? null : new SMAAPass();
-  if (PHONE && smaaPass) {
+  if (phone && smaaPass) {
     // Its edge masks fit in 8 bits; three.js gives them 16
     const { _edgesRT, _weightsRT } = smaaPass as unknown as Record<'_edgesRT' | '_weightsRT', THREE.WebGLRenderTarget>;
     for (const mask of [_edgesRT, _weightsRT]) mask.texture.type = THREE.UnsignedByteType;
@@ -250,7 +263,11 @@ export function createBoothPostPipeline(
   const filmPass = new BoothFilmPass();
 
   composer.addPass(renderPass);
-  if (bloomPass) composer.addPass(bloomPass);
+  if (bloomPass) {
+    composer.addPass(bloomPass);
+    // EffectComposer.addPass resets pass size to full buffer dimensions; re-apply bloomSize for phone half-res
+    bloomPass.setSize(bw, bh);
+  }
   if (smaaPass) composer.addPass(smaaPass);
   composer.addPass(filmPass);
 
@@ -260,13 +277,14 @@ export function createBoothPostPipeline(
     blendMaterial: THREE.Material;
   } | null;
   const edges = smaaPass as unknown as Record<'_materialEdges' | '_materialWeights' | '_materialBlend', THREE.Material> | null;
+  const effectGeo = new THREE.PlaneGeometry();
   const effects = new THREE.Scene();
   for (const material of [
     ...(bloomPass ? [bloomPass.materialHighPassFilter] : []),
     ...(glow ? [...glow.separableBlurMaterials, glow.compositeMaterial, glow.blendMaterial] : []),
     ...(edges ? [edges._materialEdges, edges._materialWeights, edges._materialBlend] : []),
   ]) {
-    effects.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+    effects.add(new THREE.Mesh(effectGeo, material));
   }
 
   return {
@@ -287,11 +305,14 @@ export function createBoothPostPipeline(
       const eff = lowPowerSoftwareGl ? 0.5 : pixelRatio;
       const rw = Math.max(2, Math.floor(width * eff));
       const rh = Math.max(2, Math.floor(height * eff));
+      const [nextBw, nextBh] = bloomSize(rw, rh, phone);
       composer.setPixelRatio(eff);
       composer.setSize(width, height);
-      bloomPass?.setSize(rw, rh);
+      bloomPass?.setSize(nextBw, nextBh);
     },
     dispose() {
+      effectGeo.dispose();
+      bloomPass?.materialHighPassFilter.dispose();
       bloomPass?.dispose();
       smaaPass?.dispose();
       filmPass.dispose();

@@ -5,6 +5,7 @@ import type { TextureSource } from './asset-loaders.ts';
 import { getCanvas2d } from './canvas-utils.ts';
 import { LOOK } from './device-look.ts';
 import { timeStep } from './load-times.ts';
+import { disposeObjectResources } from './render-lifecycle.ts';
 import { letPageDraw } from './warm-up.ts';
 import {
   buildEmbankmentMesh,
@@ -38,6 +39,7 @@ interface WetHighwaySystem {
     carLightsOn: boolean;
     floodlightOn: boolean;
   }) => void;
+  dispose: () => void;
 }
 
 export async function createWetHighwaySystem(
@@ -418,6 +420,28 @@ export async function createWetHighwaySystem(
     loadScenery('./models/scenery/utility_pole.glb'),
   ]);
 
+  const sceneryProtos = [
+    pineProto,
+    pondProto,
+    firProto,
+    coneProto,
+    delinProto,
+    logProto,
+    barrelProto,
+    binProto,
+    coastalCliff,
+    rockFaceA,
+    rockFaceB,
+    boulderLarge,
+    rockMossSet,
+    coastalFern,
+    coastalShrub,
+    earthRootsA,
+    earthRootsB,
+    deadTreeA,
+    utilityPole,
+  ];
+
   await letPageDraw();
   const built = timeStep('build highway');
   // Mood-tune all photogrammetry cliffs, rocks, ferns, shrubs & coastal firs for rain-slicked nocturnal atmosphere!
@@ -693,6 +717,15 @@ export async function createWetHighwaySystem(
 
       towerBeacon.visible = Math.sin(time * 2.4) > 0.25;
       stormFlashLight.intensity = lightning * 5.8;
+    },
+    dispose() {
+      signTexOpen.dispose();
+      signTexStop.dispose();
+      signTexClosed.dispose();
+      disposeObjectResources(group);
+      for (const proto of sceneryProtos) {
+        if (proto) disposeObjectResources(proto);
+      }
     },
   };
 }

@@ -534,6 +534,7 @@ export function createBoothLiveFeeds(
     dispose() {
       crtRT.dispose();
       mirrorRT.dispose();
+      crtHudTex.dispose();
     },
   };
 }

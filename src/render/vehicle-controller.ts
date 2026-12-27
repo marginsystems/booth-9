@@ -21,6 +21,7 @@ import {
   updateDriverSeatingMotion,
 } from './driver-seating.ts';
 import { createVehicleOpticsAssembly } from './vehicle-headlights.ts';
+import { disposeObjectResources } from './render-lifecycle.ts';
 import { letPageDraw } from './warm-up.ts';
 import {
   createCabinDashboardKit,
@@ -76,6 +77,7 @@ export interface VehicleSystem {
     jumpscareTimer: number;
     camera: THREE.PerspectiveCamera;
   }) => { emergencyRed: number; emergencyBlue: number; headlightFactor: number };
+  dispose: () => void;
 }
 
 function clearGroup(g: THREE.Group): void {
@@ -962,6 +964,28 @@ export async function createVehicleSystem(
       const distToWindow = Math.abs(carX - spec.stopX);
       const headlightFactor = showHead ? THREE.MathUtils.clamp(1.0 - distToWindow / 22.0, 0.0, 1.0) : 0.0;
       return { emergencyRed, emergencyBlue, headlightFactor };
+    },
+    dispose() {
+      disposeEncounterResources();
+      optics.dispose();
+      sharedPlateGeo.dispose();
+      sharedPlateBracketGeo.dispose();
+      sharedPlateBracketMat.dispose();
+      sharedTagLampGeo.dispose();
+      sharedTagLampMat.dispose();
+      sharedThermalHullGeo.dispose();
+      sharedThermalEngineGeo.dispose();
+      sharedThermalHeadGeo.dispose();
+      disposeObjectResources(sharedDashKit.group);
+      disposeObjectResources(sharedWiperKit.group);
+      for (const proto of vehicleModels.values()) {
+        disposeObjectResources(proto);
+      }
+      vehicleModels.clear();
+      disposeObjectResources(civiliansGltf.scene);
+      disposeObjectResources(characterGltf.scene);
+      disposeObjectResources(hollowGltf.scene);
+      disposeObjectResources(doctorGltf.scene);
     },
   };
 }
