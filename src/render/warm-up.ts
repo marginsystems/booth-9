@@ -24,6 +24,31 @@ const isDrawn = (o: THREE.Object3D) =>
 
 const programCount = (renderer: THREE.WebGLRenderer) => renderer.info.programs?.length ?? 0;
 
+/** Keep the game's framebuffer and shader variants, but shade only a small tile behind the loading screen.
+ * The viewport fits the whole view into the tile. The scissor also limits color and depth clears.
+ * Never hold this state across a yield: the page may resize or draw the real view in the meantime.
+ */
+function withWarmUpTarget(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, work: () => void): void {
+  const previous = renderer.getRenderTarget();
+  const face = renderer.getActiveCubeFace();
+  const level = renderer.getActiveMipmapLevel();
+  const viewport = target.viewport.clone();
+  const scissor = target.scissor.clone();
+  const scissorTest = target.scissorTest;
+  try {
+    target.viewport.set(0, 0, Math.min(16, target.width), Math.min(16, target.height));
+    target.scissor.copy(target.viewport);
+    target.scissorTest = true;
+    renderer.setRenderTarget(target);
+    work();
+  } finally {
+    target.viewport.copy(viewport);
+    target.scissor.copy(scissor);
+    target.scissorTest = scissorTest;
+    renderer.setRenderTarget(previous, face, level);
+  }
+}
+
 /**
  * Prepares the shaders of everything under `root` a few at a time, and draws each object once, because a phone only
  * finishes a shader at its first use. Doing that in one go stops an iPhone for half a minute.
@@ -52,35 +77,41 @@ export async function warmUpInParts(params: {
 
   const drawPart = async (part: THREE.Object3D[], compiled: Array<Promise<unknown>>) => {
     // Some drivers never say that they are done; drawing then waits for them itself
-    await Promise.race([Promise.all(compiled), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const fallback = new Promise<void>((resolve) => { timeout = setTimeout(resolve, 2000); });
+      await Promise.race([Promise.all(compiled), fallback]);
+    } finally {
+      clearTimeout(timeout);
+    }
     for (const object of part) {
       object.layers.mask = camera.layers.mask;
       object.frustumCulled = false;
     }
-    renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
+    withWarmUpTarget(renderer, target, () => renderer.render(scene, camera));
     for (const object of part) object.layers.mask = 0;
     await letPageDraw();
   };
 
   for (const { object } of all) object.layers.mask = 0;
   try {
-    let part: THREE.Object3D[] = [];
-    let compiled: Array<Promise<unknown>> = [];
-    let before = programCount(renderer);
-    for (const [i, object] of queue.entries()) {
-      renderer.setRenderTarget(target);
-      compiled.push(renderer.compileAsync(object, camera, scene));
-      renderer.setRenderTarget(null);
-      part.push(object);
-      if (programCount(renderer) - before < 2 && part.length < 40 && i < queue.length - 1) continue;
+    let next = 0;
+    while (next < queue.length) {
+      const part: THREE.Object3D[] = [];
+      const compiled: Array<Promise<unknown>> = [];
+      const before = programCount(renderer);
+      // Bind the target once per batch, even when dozens of meshes share a shader.
+      withWarmUpTarget(renderer, target, () => {
+        while (next < queue.length) {
+          const object = queue[next++];
+          compiled.push(renderer.compileAsync(object, camera, scene));
+          part.push(object);
+          if (programCount(renderer) - before >= 2 || part.length >= 40) break;
+        }
+      });
       // oxlint-disable-next-line no-await-in-loop -- one part after the other is the point
       await drawPart(part, compiled);
-      onPart?.((i + 1) / queue.length);
-      part = [];
-      compiled = [];
-      before = programCount(renderer);
+      onPart?.(next / queue.length);
     }
   } finally {
     for (const { object, mask, culled } of all) {
