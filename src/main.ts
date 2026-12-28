@@ -14,6 +14,7 @@ import { createAssetLoaders } from './render/asset-loaders.ts';
 import { createAtmosphereFxSystem } from './render/atmosphere-fx.ts';
 import { createBoothBounceLightSystem } from './render/booth-bounce-light.ts';
 import { createBoothHardware, type InteractAction } from './render/booth-hardware.ts';
+import { portraitFov } from './render/camera-fov.ts';
 import { installDarkLightSkip } from './render/dark-light-skip.ts';
 import { PHONE, screenPixelRatio } from './render/device-look.ts';
 import { applyCyclesLightmapsToBooth, loadBoothLightMaps } from './render/lightmap-material.ts';
@@ -112,7 +113,9 @@ async function boot(): Promise<void> {
     onPhoneContextRestored: () => location.reload(),
   });
 
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.08, 120);
+  const baseCameraFov = 60;
+  const initAspect = window.innerHeight > 0 ? window.innerWidth / window.innerHeight : 1;
+  const camera = new THREE.PerspectiveCamera(portraitFov(baseCameraFov, initAspect), initAspect, 0.08, 120);
   camera.layers.enable(LAYER_MAIN);
   camera.layers.enable(LAYER_HIDE_IN_MIRROR);
 
@@ -345,8 +348,11 @@ async function boot(): Promise<void> {
     if (lifecycle.isDisposed()) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (w <= 0 || h <= 0) return;
     const pr = screenPixelRatio();
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.aspect = aspect;
+    camera.fov = portraitFov(baseCameraFov, aspect);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     post.setSize(w, h, pr);

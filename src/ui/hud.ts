@@ -178,6 +178,38 @@ export class BoothHud {
   private copyResetTimer: number | null = null;
   private streamHud = false;
   private veilBusy = false;
+  private mixerOpen = false;
+  private hoverTipVisible = false;
+  private lastHoverHtml = '';
+  private lastHoverLeft = '';
+  private lastHoverTop = '';
+
+  // Cached per-frame HUD DOM state to avoid 60 Hz style/text/class churn
+  private lastTitleHidden: boolean | null = null;
+  private lastHudHidden: boolean | null = null;
+  private lastReportVisible: boolean | null = null;
+  private lastModeBadgeHidden: boolean | null = null;
+  private lastBatText = '';
+  private lastBatWidth = '';
+  private lastBatBg = '';
+  private lastHeatWidth = '';
+  private lastHeatBg = '';
+  private lastBoltWidth = '';
+  private lastBoltBg = '';
+  private lastLockColor = '';
+  private lastBlackout: boolean | null = null;
+  private lastBreakerWidth = '';
+  private lastShowChecks: boolean | null = null;
+  private lastCheckMask = -1;
+  private lastTutHidden: boolean | null = null;
+  private lastDockPulseKey = '';
+  private lastDangerMask = -1;
+  private lastSubVisible: boolean | null = null;
+  private lastStation: CameraStation | null = null;
+  private lastActionMask = -1;
+  private lastPassModalHidden: boolean | null = null;
+  private lastClipModalHidden: boolean | null = null;
+  private lastHelpModalHidden: boolean | null = null;
 
   constructor(cb: HudCallbacks) {
     this.cb = cb;
@@ -255,7 +287,8 @@ export class BoothHud {
     bindSlider(this.volAmbInput, this.volAmbVal, 'ambience', initVols.ambience);
 
     this.mixerBtn.addEventListener('click', () => {
-      this.mixerPopover.classList.toggle('hidden');
+      this.mixerOpen = !this.mixerOpen;
+      this.mixerPopover.classList.toggle('hidden', !this.mixerOpen);
     });
     mustEl('mixer-close').addEventListener('click', () => this.closeAudioMixer());
 
@@ -329,8 +362,13 @@ export class BoothHud {
 
   markReady(): void {
     this.playBtn.disabled = false;
+    this.playDirectBtn.disabled = false;
+    this.endlessBtn.disabled = false;
+    this.nightmareBtn.disabled = false;
     this.loadingEl.classList.add('hidden');
     this.titleEl.classList.remove('hidden');
+    this.titleEl.inert = false;
+    this.lastTitleHidden = false;
   }
 
   /** Fades to black, runs `swap` while nothing is visible, then fades back in. */
@@ -370,17 +408,35 @@ export class BoothHud {
 
   setHoverTip(visible: boolean, label: string, hotkey: string, x: number, y: number): void {
     if (!visible || TOUCH_INPUT) {
-      this.hoverTip.classList.remove('visible');
+      if (this.hoverTipVisible) {
+        this.hoverTipVisible = false;
+        this.hoverTip.classList.remove('visible');
+      }
       return;
     }
-    this.hoverTip.innerHTML = `<b>[${hotkey}]</b> ${label}`;
+    const html = `<b>[${hotkey}]</b> ${label}`;
+    if (html !== this.lastHoverHtml) {
+      this.lastHoverHtml = html;
+      this.hoverTip.innerHTML = html;
+    }
     const tipW = this.hoverTip.offsetWidth || 220;
     const tipH = this.hoverTip.offsetHeight || 28;
     const clampedX = Math.max(12, Math.min(x, window.innerWidth - tipW - 26));
     const clampedY = Math.max(36, Math.min(y, window.innerHeight - tipH - 54));
-    this.hoverTip.style.left = `${clampedX}px`;
-    this.hoverTip.style.top = `${clampedY}px`;
-    this.hoverTip.classList.add('visible');
+    const left = `${clampedX}px`;
+    const top = `${clampedY}px`;
+    if (left !== this.lastHoverLeft) {
+      this.lastHoverLeft = left;
+      this.hoverTip.style.left = left;
+    }
+    if (top !== this.lastHoverTop) {
+      this.lastHoverTop = top;
+      this.hoverTip.style.top = top;
+    }
+    if (!this.hoverTipVisible) {
+      this.hoverTipVisible = true;
+      this.hoverTip.classList.add('visible');
+    }
   }
 
   private applyStreamHudClass(): void {
@@ -400,6 +456,8 @@ export class BoothHud {
   }
 
   closeAudioMixer(): void {
+    if (!this.mixerOpen) return;
+    this.mixerOpen = false;
     this.mixerPopover.classList.add('hidden');
   }
 
@@ -422,12 +480,24 @@ export class BoothHud {
     }
 
     const playing = sim.mode === 'playing';
-    this.titleEl.classList.toggle('hidden', sim.mode !== 'title');
-    this.titleEl.inert = sim.mode !== 'title';
-    this.hudEl.classList.toggle('hidden', !playing);
+    const titleHidden = sim.mode !== 'title';
+    if (titleHidden !== this.lastTitleHidden) {
+      this.lastTitleHidden = titleHidden;
+      this.titleEl.classList.toggle('hidden', titleHidden);
+      this.titleEl.inert = titleHidden;
+    }
+    const hudHidden = !playing;
+    if (hudHidden !== this.lastHudHidden) {
+      this.lastHudHidden = hudHidden;
+      this.hudEl.classList.toggle('hidden', hudHidden);
+    }
 
-    if (sim.mode === 'gameover' || sim.mode === 'victory') {
-      this.reportEl.classList.remove('hidden');
+    const showReport = sim.mode === 'gameover' || sim.mode === 'victory';
+    if (showReport) {
+      if (this.lastReportVisible !== true) {
+        this.lastReportVisible = true;
+        this.reportEl.classList.remove('hidden');
+      }
       this.closeAudioMixer();
       const reportSig = `${sim.mode}:${sim.shiftCode}:${sim.decisionLog.length}:${sim.stats.breachesSurvived}:${sim.deathCause}`;
       if (reportSig !== this.lastReportSig) {
@@ -456,23 +526,46 @@ export class BoothHud {
         }
       }
     } else {
-      this.reportEl.classList.add('hidden');
+      if (this.lastReportVisible !== false) {
+        this.lastReportVisible = false;
+        this.reportEl.classList.add('hidden');
+      }
       this.lastReportSig = '';
     }
 
     if (!playing) {
-      this.passModal.classList.add('hidden');
-      this.clipModal.classList.add('hidden');
-      this.helpModal.classList.add('hidden');
-      this.tutCard.classList.add('hidden');
-      this.checkStrip.classList.remove('visible');
+      if (this.lastPassModalHidden !== true) {
+        this.lastPassModalHidden = true;
+        this.passModal.classList.add('hidden');
+      }
+      if (this.lastClipModalHidden !== true) {
+        this.lastClipModalHidden = true;
+        this.clipModal.classList.add('hidden');
+      }
+      if (this.lastHelpModalHidden !== true) {
+        this.lastHelpModalHidden = true;
+        this.helpModal.classList.add('hidden');
+      }
+      if (this.lastTutHidden !== true) {
+        this.lastTutHidden = true;
+        this.tutCard.classList.add('hidden');
+        this.hudEl.classList.remove('has-tut');
+      }
+      if (this.lastShowChecks !== false) {
+        this.lastShowChecks = false;
+        this.checkStrip.classList.remove('visible');
+      }
       this.closeAudioMixer();
       return;
     }
 
     // Status meters
     this.clock.text(sim.getClockDisplay());
-    this.modeBadge.classList.toggle('hidden', !sim.nightmare);
+    const modeBadgeHidden = !sim.nightmare;
+    if (modeBadgeHidden !== this.lastModeBadgeHidden) {
+      this.lastModeBadgeHidden = modeBadgeHidden;
+      this.modeBadge.classList.toggle('hidden', modeBadgeHidden);
+    }
     const curNum = Math.max(0, sim.encounterIndex + 1);
     const total = sim.getDeckLength();
     const inLane = sim.carPhase === 'approaching' || sim.carPhase === 'stopped';
@@ -482,23 +575,50 @@ export class BoothHud {
         : `VEH ${Math.min(total, curNum)}/${total}`,
     );
     const bat = Math.round(sim.backupBattery);
-    this.txtBat.textContent = `${bat}%`;
-    this.barBat.style.width = `${bat}%`;
-    this.barBat.style.background = bat < 25 ? '#ff382e' : bat < 55 ? '#f5a642' : '#58f29e';
+    const batPct = `${bat}%`;
+    if (batPct !== this.lastBatText) {
+      this.lastBatText = batPct;
+      this.txtBat.textContent = batPct;
+    }
+    if (batPct !== this.lastBatWidth) {
+      this.lastBatWidth = batPct;
+      this.barBat.style.width = batPct;
+    }
+    const batBg = bat < 25 ? '#ff382e' : bat < 55 ? '#f5a642' : '#58f29e';
+    if (batBg !== this.lastBatBg) {
+      this.lastBatBg = batBg;
+      this.barBat.style.background = batBg;
+    }
 
     const heatPct = Math.round(sim.floodHeat * 100);
-    this.barHeat.style.width = `${heatPct}%`;
-    this.barHeat.style.background = sim.floodOverheated ? '#ff382e' : heatPct > 65 ? '#f5a642' : '#58f29e';
+    const heatWidth = `${heatPct}%`;
+    if (heatWidth !== this.lastHeatWidth) {
+      this.lastHeatWidth = heatWidth;
+      this.barHeat.style.width = heatWidth;
+    }
+    const heatBg = sim.floodOverheated ? '#ff382e' : heatPct > 65 ? '#f5a642' : '#58f29e';
+    if (heatBg !== this.lastHeatBg) {
+      this.lastHeatBg = heatBg;
+      this.barHeat.style.background = heatBg;
+    }
 
     const boltHeatPct = Math.round(sim.deadboltHeat * 100);
-    this.barBolt.style.width = `${boltHeatPct}%`;
-    this.barBolt.style.background = sim.deadboltOverheated
+    const boltWidth = `${boltHeatPct}%`;
+    if (boltWidth !== this.lastBoltWidth) {
+      this.lastBoltWidth = boltWidth;
+      this.barBolt.style.width = boltWidth;
+    }
+    const boltBg = sim.deadboltOverheated
       ? '#ff382e'
       : boltHeatPct > 65
         ? '#f5a642'
         : sim.rearDeadboltLocked
           ? '#58f29e'
           : 'rgba(214, 224, 220, 0.35)';
+    if (boltBg !== this.lastBoltBg) {
+      this.lastBoltBg = boltBg;
+      this.barBolt.style.background = boltBg;
+    }
 
     let lockText = 'OFF';
     let lockColor = '#ff9a94';
@@ -510,13 +630,22 @@ export class BoothHud {
       lockColor = boltHeatPct > 65 ? '#f5a642' : '#58f29e';
     }
     this.lockState.text(lockText);
-    this.pillLock.style.color = lockColor;
+    if (lockColor !== this.lastLockColor) {
+      this.lastLockColor = lockColor;
+      this.pillLock.style.color = lockColor;
+    }
 
     // Physical Hold-to-Reset Fuse Breaker progress overlay during blackouts
-    this.hudEl.classList.toggle('blackout', sim.breakerTripped);
+    if (sim.breakerTripped !== this.lastBlackout) {
+      this.lastBlackout = sim.breakerTripped;
+      this.hudEl.classList.toggle('blackout', sim.breakerTripped);
+    }
     if (sim.breakerTripped) {
-      const pct = Math.round(sim.breakerResetProgress * 100);
-      this.barBreakerReset.style.width = `${pct}%`;
+      const breakerWidth = `${Math.round(sim.breakerResetProgress * 100)}%`;
+      if (breakerWidth !== this.lastBreakerWidth) {
+        this.lastBreakerWidth = breakerWidth;
+        this.barBreakerReset.style.width = breakerWidth;
+      }
       this.breakerHoldLabel.text(
         sim.station !== 'rear'
           ? uiText('POWER TRIPPED - TURN REAR [TAB] & HOLD [B]')
@@ -538,19 +667,35 @@ export class BoothHud {
 
     // Live Per-Car Inspection Checklist Strip (shows while vehicle is stopped at window!)
     const showChecks = sim.carPhase === 'stopped' && sim.decisionMade === 'none';
-    this.checkStrip.classList.toggle('visible', showChecks);
+    if (showChecks !== this.lastShowChecks) {
+      this.lastShowChecks = showChecks;
+      this.checkStrip.classList.toggle('visible', showChecks);
+    }
     if (showChecks) {
-      this.chkPass.classList.toggle('done', sim.checks.pass);
-      this.chkPlate.classList.toggle('done', sim.checks.plate);
-      this.chkFlir.classList.toggle('done', sim.checks.thermal);
-      this.chkFlood.classList.toggle('done', sim.checks.flood);
-      this.chkTalk.classList.toggle('done', sim.checks.intercom);
+      const checkMask =
+        (sim.checks.pass ? 1 : 0) |
+        (sim.checks.plate ? 2 : 0) |
+        (sim.checks.thermal ? 4 : 0) |
+        (sim.checks.flood ? 8 : 0) |
+        (sim.checks.intercom ? 16 : 0);
+      if (checkMask !== this.lastCheckMask) {
+        this.lastCheckMask = checkMask;
+        this.chkPass.classList.toggle('done', sim.checks.pass);
+        this.chkPlate.classList.toggle('done', sim.checks.plate);
+        this.chkFlir.classList.toggle('done', sim.checks.thermal);
+        this.chkFlood.classList.toggle('done', sim.checks.flood);
+        this.chkTalk.classList.toggle('done', sim.checks.intercom);
+      }
     }
 
     // Guided first car: one card at a time, hidden while the guide sheet is open
     const card = sim.helpOpen ? null : getTutorialCard(sim);
-    this.tutCard.classList.toggle('hidden', !card);
-    this.hudEl.classList.toggle('has-tut', card !== null);
+    const tutHidden = !card;
+    if (tutHidden !== this.lastTutHidden) {
+      this.lastTutHidden = tutHidden;
+      this.tutCard.classList.toggle('hidden', tutHidden);
+      this.hudEl.classList.toggle('has-tut', !tutHidden);
+    }
     if (card) {
       this.tutStep.text(card.step);
       this.tutContent.set(card.title + card.action, () => {
@@ -560,85 +705,126 @@ export class BoothHud {
       });
     }
 
-    for (const b of this.dockButtons) {
-      const lit = card
-        ? b.id === card.dockId
-        : (b.id === 'dock-pass' && sim.passInTray && !sim.passInspected) ||
-          (b.id === 'dock-rules' && sim.unreadBoloCount > 0 && !sim.clipboardOpen);
-      b.classList.toggle('pulse-amber', lit);
+    const pulsePass = !card && sim.passInTray && !sim.passInspected;
+    const pulseRules = !card && sim.unreadBoloCount > 0 && !sim.clipboardOpen;
+    const dockPulseKey = card ? `c:${card.dockId}` : `p:${pulsePass ? 1 : 0}:${pulseRules ? 1 : 0}`;
+    if (dockPulseKey !== this.lastDockPulseKey) {
+      this.lastDockPulseKey = dockPulseKey;
+      for (const b of this.dockButtons) {
+        const lit = card
+          ? b.id === card.dockId
+          : (b.id === 'dock-pass' && pulsePass) || (b.id === 'dock-rules' && pulseRules);
+        b.classList.toggle('pulse-amber', lit);
+      }
     }
 
     const frontDanger =
       sim.breachPhase === 'scratching_front' ||
       sim.breachPhase === 'front_lunge' ||
       sim.breachPhase === 'side_knocking';
-    const rearDanger = sim.breachPhase === 'exiting_car' || sim.breachPhase === 'stalking_rear' || sim.breachPhase === 'pounding_rear';
-    this.dockShutter.classList.toggle('danger-pulse', frontDanger && !sim.shutterClosed);
-    this.dockRear.classList.toggle('danger-pulse', (rearDanger && !sim.rearDeadboltLocked) || sim.breakerTripped);
-    this.dockBolt.classList.toggle('danger-pulse', rearDanger && !sim.rearDeadboltLocked && !sim.breakerTripped);
-
-    this.dockBreaker.classList.toggle('danger-pulse', sim.breakerTripped && sim.station === 'rear');
+    const rearDanger =
+      sim.breachPhase === 'exiting_car' ||
+      sim.breachPhase === 'stalking_rear' ||
+      sim.breachPhase === 'pounding_rear';
+    const shutterDanger = frontDanger && !sim.shutterClosed;
+    const rearBtnDanger = (rearDanger && !sim.rearDeadboltLocked) || sim.breakerTripped;
+    const boltDanger = rearDanger && !sim.rearDeadboltLocked && !sim.breakerTripped;
+    const breakerDanger = sim.breakerTripped && sim.station === 'rear';
+    const dangerMask =
+      (shutterDanger ? 1 : 0) |
+      (rearBtnDanger ? 2 : 0) |
+      (boltDanger ? 4 : 0) |
+      (breakerDanger ? 8 : 0);
+    if (dangerMask !== this.lastDangerMask) {
+      this.lastDangerMask = dangerMask;
+      this.dockShutter.classList.toggle('danger-pulse', shutterDanger);
+      this.dockRear.classList.toggle('danger-pulse', rearBtnDanger);
+      this.dockBolt.classList.toggle('danger-pulse', boltDanger);
+      this.dockBreaker.classList.toggle('danger-pulse', breakerDanger);
+    }
 
     // Subtitle display
-    if (sim.subtitleText) {
+    const subVisible = Boolean(sim.subtitleText);
+    if (subVisible) {
       this.subtitle.text(sim.subtitleText);
-      this.subEl.classList.add('visible');
-    } else {
-      this.subEl.classList.remove('visible');
+    }
+    if (subVisible !== this.lastSubVisible) {
+      this.lastSubVisible = subVisible;
+      this.subEl.classList.toggle('visible', subVisible);
     }
 
-    // Active dock states (zero per-frame querySelectorAll!)
-    for (const b of this.stationButtons) {
-      b.classList.toggle('active', b.dataset.station === sim.station);
+    // Active dock states (zero per-frame querySelectorAll or unchanged class toggles!)
+    if (sim.station !== this.lastStation) {
+      this.lastStation = sim.station;
+      for (const b of this.stationButtons) {
+        b.classList.toggle('active', b.dataset.station === sim.station);
+      }
     }
-    for (const b of this.actionButtons) {
-      const a = b.dataset.action as InteractAction;
-      const on =
-        (a === 'cam_thermal' && sim.crtChannel === 'thermal') ||
-        (a === 'cam_rear' && sim.crtChannel === 'rear') ||
-        (a === 'cam_approach' && sim.crtChannel === 'approach') ||
-        (a === 'floodlight' && sim.floodlightOn) ||
-        (a === 'shutter' && sim.shutterClosed) ||
-        (a === 'deadbolt' && sim.rearDeadboltLocked) ||
-        (a === 'pass' && sim.passInspected) ||
-        (a === 'clipboard' && sim.clipboardOpen);
-      b.classList.toggle('active', on);
+    const actionMask =
+      (sim.crtChannel === 'thermal' ? 1 : 0) |
+      (sim.crtChannel === 'rear' ? 2 : 0) |
+      (sim.crtChannel === 'approach' ? 4 : 0) |
+      (sim.floodlightOn ? 8 : 0) |
+      (sim.shutterClosed ? 16 : 0) |
+      (sim.rearDeadboltLocked ? 32 : 0) |
+      (sim.passInspected ? 64 : 0) |
+      (sim.clipboardOpen ? 128 : 0);
+    if (actionMask !== this.lastActionMask) {
+      this.lastActionMask = actionMask;
+      for (const b of this.actionButtons) {
+        const a = b.dataset.action as InteractAction;
+        const on =
+          (a === 'cam_thermal' && sim.crtChannel === 'thermal') ||
+          (a === 'cam_rear' && sim.crtChannel === 'rear') ||
+          (a === 'cam_approach' && sim.crtChannel === 'approach') ||
+          (a === 'floodlight' && sim.floodlightOn) ||
+          (a === 'shutter' && sim.shutterClosed) ||
+          (a === 'deadbolt' && sim.rearDeadboltLocked) ||
+          (a === 'pass' && sim.passInspected) ||
+          (a === 'clipboard' && sim.clipboardOpen);
+        b.classList.toggle('active', on);
+      }
     }
 
     // Transit Pass Modal sync
     const enc = sim.currentEncounter;
-    if (sim.passInspected && enc) {
-      if (this.lastPassId !== enc.id) {
-        this.lastPassId = enc.id;
-        const p = enc.pass;
-        this.passStamp.textContent = p.passType;
-        this.passStamp.classList.toggle('void', p.passType === 'EXPIRED / VOID' || p.passType === 'ILLEGIBLE');
-        this.passPhoto.style.background = `linear-gradient(180deg, ${p.photoTint} 0%, #1c2226 100%)`;
-        this.passName.textContent = p.holderName;
-        this.passPlate.textContent = p.plateOnPass;
-        this.passVeh.textContent = p.vehicleDesc;
-        this.passDest.textContent = p.destination;
-        this.passExp.textContent = `${p.passId} · ${p.expiry}`;
-      }
-      this.passModal.classList.remove('hidden');
-    } else {
-      this.passModal.classList.add('hidden');
+    const showPass = Boolean(sim.passInspected && enc);
+    if (showPass && enc && this.lastPassId !== enc.id) {
+      this.lastPassId = enc.id;
+      const p = enc.pass;
+      this.passStamp.textContent = p.passType;
+      this.passStamp.classList.toggle('void', p.passType === 'EXPIRED / VOID' || p.passType === 'ILLEGIBLE');
+      this.passPhoto.style.background = `linear-gradient(180deg, ${p.photoTint} 0%, #1c2226 100%)`;
+      this.passName.textContent = p.holderName;
+      this.passPlate.textContent = p.plateOnPass;
+      this.passVeh.textContent = p.vehicleDesc;
+      this.passDest.textContent = p.destination;
+      this.passExp.textContent = `${p.passId} · ${p.expiry}`;
+    }
+    const passModalHidden = !showPass;
+    if (passModalHidden !== this.lastPassModalHidden) {
+      this.lastPassModalHidden = passModalHidden;
+      this.passModal.classList.toggle('hidden', passModalHidden);
     }
 
     // Structured Rules & Live BOLO Clipboard Modal sync (pin active BOLOs right at the top!)
-    if (sim.clipboardOpen) {
-      if (this.lastRulesCount !== sim.structuredRules.length) {
-        this.lastRulesCount = sim.structuredRules.length;
-        const bolos = sim.structuredRules.filter((r) => r.isBolo);
-        const core = sim.structuredRules.filter((r) => !r.isBolo);
-        this.clipList.innerHTML = [...bolos, ...core].map(renderRuleCardHtml).join('');
-      }
-      this.clipModal.classList.remove('hidden');
-    } else {
-      this.clipModal.classList.add('hidden');
+    if (sim.clipboardOpen && this.lastRulesCount !== sim.structuredRules.length) {
+      this.lastRulesCount = sim.structuredRules.length;
+      const bolos = sim.structuredRules.filter((r) => r.isBolo);
+      const core = sim.structuredRules.filter((r) => !r.isBolo);
+      this.clipList.innerHTML = [...bolos, ...core].map(renderRuleCardHtml).join('');
+    }
+    const clipModalHidden = !sim.clipboardOpen;
+    if (clipModalHidden !== this.lastClipModalHidden) {
+      this.lastClipModalHidden = clipModalHidden;
+      this.clipModal.classList.toggle('hidden', clipModalHidden);
     }
 
     // Quick Help Modal sync
-    this.helpModal.classList.toggle('hidden', !sim.helpOpen);
+    const helpModalHidden = !sim.helpOpen;
+    if (helpModalHidden !== this.lastHelpModalHidden) {
+      this.lastHelpModalHidden = helpModalHidden;
+      this.helpModal.classList.toggle('hidden', helpModalHidden);
+    }
   }
 }
