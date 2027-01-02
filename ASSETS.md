@@ -6,6 +6,8 @@ All shipped assets under `public/` are CC0 1.0 (Poly Haven), CC BY 4.0 (attribut
 
 `node scripts/pack_models.mjs` packs the models under `public/models/` for a smaller download: shapes with meshopt, pictures with the same pixels. Run it after adding or changing a model, before making the phone copy.
 
+`public/shared/` holds pictures that two or more of those models show, such as the sedan's and the police car's paint. Each file is named after one of its models and has the same licence. The same script makes them.
+
 ## Architecture, Props & PBR Textures (Poly Haven - CC0 1.0)
 
 Baked into `public/models/booth_world.glb`, `public/textures/lm_booth_int.webp`, `public/textures/lm_booth_ext.webp`, and `public/hdr/env_booth.hdr` via `blender/build_and_bake.py`:

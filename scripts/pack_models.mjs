@@ -5,6 +5,7 @@
  *   to 12 bits: far below what a screen shows.
  * - Pictures keep their exact pixels. One stored twice in a file is kept once, PNG becomes lossless WebP, and
  *   pictures no material of the game shows are left out.
+ * - A picture that several models show is kept once, in public/shared/.
  *
  * A model that is packed already, or that only holds movements, is left alone, so run it after adding or changing one:
  * node scripts/pack_models.mjs [part of a file name]
@@ -19,8 +20,10 @@ import { dedup, prune, quantize, reorder, weld } from '@gltf-transform/functions
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { dropUnshownPictures, round } from './model_steps.mjs';
+import { sharePictures } from './share_pictures.mjs';
 
-const MODELS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'models');
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const MODELS = path.join(PUBLIC, 'models');
 const STEPS = 262144;
 const only = process.argv[2] ?? '';
 
@@ -80,3 +83,4 @@ for (const name of files.toSorted()) {
   const before = fs.statSync(file).size;
   if (await packModel(io, file)) console.log(`${name}: ${(before / 1e6).toFixed(2)} MB to ${(fs.statSync(file).size / 1e6).toFixed(2)} MB`);
 }
+console.log(`${sharePictures(PUBLIC)} pictures in public/shared/`);

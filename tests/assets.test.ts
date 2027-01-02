@@ -30,6 +30,8 @@ function toPosixRel(fullPath: string): string {
 
 /** Files under public/phone/ are copies: they are used and credited as their originals. */
 const isPhoneCopy = (relFromPublic: string) => relFromPublic.startsWith('phone/');
+/** Files under public/shared/ are pictures out of several models: no code names them, and ASSETS.md credits the models. */
+const isSharedPicture = (relFromPublic: string) => relFromPublic.startsWith('shared/');
 
 test('Every file in public/ is actively referenced by runtime code or manifest', () => {
   const codeFiles = [
@@ -45,7 +47,7 @@ test('Every file in public/ is actively referenced by runtime code or manifest',
   const unreferenced: string[] = [];
   for (const full of publicFiles) {
     const relFromPublic = path.relative(PUBLIC_DIR, full).split(path.sep).join('/');
-    if (relFromPublic === 'booth_manifest.json' || isPhoneCopy(relFromPublic)) continue;
+    if (relFromPublic === 'booth_manifest.json' || isPhoneCopy(relFromPublic) || isSharedPicture(relFromPublic)) continue;
 
     // Traffic GLBs are loaded dynamically via `./models/traffic/${id}.glb`
     if (relFromPublic.startsWith('models/traffic/') && relFromPublic.endsWith('.glb')) {
@@ -85,7 +87,8 @@ test('Every file in public/ is documented in ASSETS.md and no duplicate public/b
 
   for (const full of publicFiles) {
     const rel = toPosixRel(full);
-    if (rel === 'public/booth_manifest.json' || isPhoneCopy(path.relative(PUBLIC_DIR, full))) continue;
+    const relFromPublic = path.relative(PUBLIC_DIR, full).split(path.sep).join('/');
+    if (rel === 'public/booth_manifest.json' || isPhoneCopy(relFromPublic) || isSharedPicture(relFromPublic)) continue;
     if (rel.startsWith('public/audio/voices/') && assetsMd.includes('public/audio/voices/*.mp3')) continue;
     if (rel.startsWith('public/audio/') && assetsMd.includes('public/audio/*.mp3')) continue;
     if (rel.startsWith('public/textures/asphalt_') && assetsMd.includes('public/textures/asphalt_*.jpg')) continue;
@@ -102,6 +105,23 @@ test('Every file in public/ is documented in ASSETS.md and no duplicate public/b
     [],
     `Files under public/ missing attribution in ASSETS.md: ${undocumented.join(', ')}`,
   );
+});
+
+/** The pictures a model file shows but does not hold, as paths from public/. */
+function picturesOutside(model: string): string[] {
+  const glb = fs.readFileSync(model);
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8')) as { images?: Array<{ uri?: string }> };
+  return (json.images ?? []).flatMap(({ uri }) =>
+    uri === undefined ? [] : [path.relative(PUBLIC_DIR, path.join(path.dirname(model), uri)).split(path.sep).join('/')]);
+}
+
+test('public/shared/ holds exactly the pictures that models point to, and phone models hold all of theirs', () => {
+  const models = walkFiles(PUBLIC_DIR).filter((f) => f.endsWith('.glb'));
+  const own = models.filter((f) => !isPhoneCopy(path.relative(PUBLIC_DIR, f).split(path.sep).join('/')));
+  const pointedTo = [...new Set(own.flatMap(picturesOutside))].toSorted();
+  const shared = walkFiles(path.join(PUBLIC_DIR, 'shared')).map((f) => path.relative(PUBLIC_DIR, f).split(path.sep).join('/'));
+  assert.deepEqual(pointedTo, shared, 'Run node scripts/pack_models.mjs after changing a model');
+  assert.deepEqual(models.filter((f) => !own.includes(f)).flatMap(picturesOutside), [], 'Phones do not read public/shared/');
 });
 
 const namesIn = (dir: string) =>

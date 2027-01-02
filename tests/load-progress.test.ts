@@ -41,16 +41,17 @@ test('a tracked loader reports partial bytes, passes its result on and leaves ou
   assert.equal(progress.share, 330 / 400);
 });
 
-test('a phone counts the sizes of its own copies, and a computer never counts them', () => {
+test('a phone counts the sizes of its own copies and no shared pictures, and a computer never counts the copies', () => {
   const sizes = {
     'hdr/sky.hdr': 5,
     'models/car.glb': 100,
     'phone/models/car.glb': 20,
     'phone/textures/road.ktx2': 8,
+    'shared/paint.ktx2': 30,
     'textures/road.jpg': 40,
   };
   assert.deepEqual(filesToLoad(sizes, true), { 'hdr/sky.hdr': 5, 'models/car.glb': 20, 'textures/road.jpg': 8 });
-  assert.deepEqual(filesToLoad(sizes, false), { 'hdr/sky.hdr': 5, 'models/car.glb': 100, 'textures/road.jpg': 40 });
+  assert.deepEqual(filesToLoad(sizes, false), { 'hdr/sky.hdr': 5, 'models/car.glb': 100, 'shared/paint.ktx2': 30, 'textures/road.jpg': 40 });
 });
 
 test('a file that is unpacked after its download only counts in full once that is done', async () => {

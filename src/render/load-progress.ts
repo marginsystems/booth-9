@@ -4,14 +4,14 @@ const stem = (file: string) => file.replace(/\.\w+$/, '');
 
 /**
  * The files this device loads. On a phone each counts with the size of its copy in phone/, under the name of the
- * original, because that is the name the game asks for.
+ * original, because that is the name the game asks for. Its models hold all their pictures, so it skips shared/.
  */
 export function filesToLoad(sizes: Readonly<Record<string, number>>, phone: boolean): Record<string, number> {
   const copies = new Map<string, number>();
   const originals: Array<[string, number]> = [];
   for (const [file, size] of Object.entries(sizes)) {
     if (file.startsWith('phone/')) copies.set(stem(file.slice('phone/'.length)), size);
-    else originals.push([file, size]);
+    else if (!(phone && file.startsWith('shared/'))) originals.push([file, size]);
   }
   return Object.fromEntries(originals.map(([file, size]) => [file, phone ? (copies.get(stem(file)) ?? size) : size]));
 }

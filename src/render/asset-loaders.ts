@@ -13,6 +13,8 @@ export interface TextureSource {
 export interface AssetLoaders {
   models: GLTFLoader;
   textures: TextureSource;
+  /** Hears of every picture that the models fetch from public/shared/. */
+  sharedPictures: THREE.LoadingManager;
   dispose: () => void;
 }
 
@@ -87,11 +89,12 @@ class PhoneModelLoader extends GLTFLoader {
 
 export function createAssetLoaders(renderer: THREE.WebGLRenderer): AssetLoaders {
   // Three.js 0.186.1 resolves the Vite-bundled Basis transcoder via import.meta.url with zero CDN fetches
-  const ktx2 = new KTX2Loader().detectSupport(renderer);
+  const sharedPictures = new THREE.LoadingManager();
+  const ktx2 = new KTX2Loader(sharedPictures).detectSupport(renderer);
   const dispose = () => ktx2.dispose();
   if (!PHONE) {
-    const models = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-    return { models, textures: new THREE.TextureLoader(), dispose };
+    const models = new GLTFLoader(sharedPictures).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+    return { models, textures: new THREE.TextureLoader(), sharedPictures, dispose };
   }
   ktx2.setWorkerLimit(2);
   const pictures = createQueue(3);
@@ -107,6 +110,7 @@ export function createAssetLoaders(renderer: THREE.WebGLRenderer): AssetLoaders 
         return texture;
       },
     },
+    sharedPictures,
     dispose,
   };
 }

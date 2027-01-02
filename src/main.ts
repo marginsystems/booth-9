@@ -237,6 +237,7 @@ async function boot(): Promise<void> {
   trackDownloads(loaders.models, downloads, countedOnArrival);
   trackDownloads(loaders.textures, downloads, countedOnArrival);
   trackDownloads(rgbeLoader, downloads);
+  loaders.sharedPictures.onProgress = (url) => downloads.finish(url.slice(url.lastIndexOf('shared/')));
 
   // Start manifest-independent boot assets immediately in parallel with booth_manifest.json
   const manifestPromise: Promise<BoothManifest> = fetch('./booth_manifest.json').then((res) => {
