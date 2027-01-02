@@ -28,7 +28,30 @@ const _qBoneWorld = new THREE.Quaternion();
 const _qParentWorld = new THREE.Quaternion();
 const _qParentInv = new THREE.Quaternion();
 const _qDelta = new THREE.Quaternion();
+const _qStep = new THREE.Quaternion();
 const _qTargetWorld = new THREE.Quaternion();
+const _chain: THREE.Object3D[] = [];
+
+/**
+ * Updates local and world matrices strictly along the linear parent chain from `stopAncestor`
+ * (exclusive, assumed already up to date) down to `node` (inclusive), avoiding full-subtree
+ * `updateMatrixWorld(true)` recursion across sibling limbs and finger bones.
+ */
+export function updateBoneChain(
+  node: THREE.Object3D,
+  stopAncestor: THREE.Object3D | null = null,
+): void {
+  _chain.length = 0;
+  let cur: THREE.Object3D | null = node;
+  while (cur && cur !== stopAncestor) {
+    _chain.push(cur);
+    cur = cur.parent;
+  }
+  for (let i = _chain.length - 1; i >= 0; i--) {
+    _chain[i].updateWorldMatrix(false, false);
+  }
+  _chain.length = 0;
+}
 
 export function findBone(root: THREE.Object3D, re: RegExp): THREE.Bone | null {
   let found: THREE.Bone | null = null;
@@ -60,9 +83,13 @@ export function aimBoneToWorldTarget(
   childPointObj: THREE.Object3D,
   targetWorldPos: THREE.Vector3,
   weight = 1.0,
+  ancestorsUpToDate = false,
 ): void {
   if (!bone.parent) return;
-  bone.parent.updateMatrixWorld(true);
+  if (!ancestorsUpToDate) {
+    bone.updateWorldMatrix(true, false);
+    updateBoneChain(childPointObj, bone);
+  }
   bone.getWorldPosition(_aimPA);
   childPointObj.getWorldPosition(_aimPB);
 
@@ -83,7 +110,45 @@ export function aimBoneToWorldTarget(
   _qParentInv.copy(_qParentWorld).invert();
   _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
   bone.quaternion.multiplyQuaternions(_qParentInv, _qTargetWorld).normalize();
-  bone.updateMatrixWorld(true);
+  bone.updateWorldMatrix(false, false);
+  updateBoneChain(childPointObj, bone);
+}
+
+/**
+ * Accumulates an anatomical rotation around a rig-space axis into `accumWorldQuat` using a
+ * pre-fetched `rigWorldQuat` so multiple consecutive rotations on one bone combine into a single
+ * local-quaternion solve.
+ */
+export function appendRigAxisRotation(
+  accumWorldQuat: THREE.Quaternion,
+  rigWorldQuat: THREE.Quaternion,
+  axisInRig: THREE.Vector3,
+  angleRad: number,
+): boolean {
+  if (Math.abs(angleRad) < 1e-6) return false;
+  _worldAxis.copy(axisInRig).applyQuaternion(rigWorldQuat).normalize();
+  _qStep.setFromAxisAngle(_worldAxis, angleRad);
+  accumWorldQuat.premultiply(_qStep);
+  return true;
+}
+
+/**
+ * Applies a pre-composed world-space delta quaternion to `bone` with a targeted bone-chain update
+ * instead of a full-subtree `updateMatrixWorld(true)` cascade.
+ */
+export function applyWorldDeltaRotation(
+  bone: THREE.Bone,
+  worldDeltaQuat: THREE.Quaternion,
+  stopAncestor: THREE.Object3D | null = null,
+): void {
+  if (!bone.parent) return;
+  updateBoneChain(bone, stopAncestor);
+  bone.getWorldQuaternion(_qBoneWorld);
+  bone.parent.getWorldQuaternion(_qParentWorld);
+  _qParentInv.copy(_qParentWorld).invert();
+  _qTargetWorld.multiplyQuaternions(worldDeltaQuat, _qBoneWorld);
+  bone.quaternion.multiplyQuaternions(_qParentInv, _qTargetWorld).normalize();
+  bone.updateWorldMatrix(false, false);
 }
 
 /**
@@ -96,16 +161,11 @@ export function applyRigSpaceRotation(
   angleRad: number,
 ): void {
   if (!bone.parent || Math.abs(angleRad) < 1e-6) return;
+  rigRoot.updateWorldMatrix(true, false);
   rigRoot.getWorldQuaternion(_qRig);
-  _worldAxis.copy(axisInRig).applyQuaternion(_qRig).normalize();
-  _qDelta.setFromAxisAngle(_worldAxis, angleRad);
-
-  bone.getWorldQuaternion(_qBoneWorld);
-  bone.parent.getWorldQuaternion(_qParentWorld);
-  _qParentInv.copy(_qParentWorld).invert();
-  _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
-  bone.quaternion.multiplyQuaternions(_qParentInv, _qTargetWorld).normalize();
-  bone.updateMatrixWorld(true);
+  _qDelta.identity();
+  if (!appendRigAxisRotation(_qDelta, _qRig, axisInRig, angleRad)) return;
+  applyWorldDeltaRotation(bone, _qDelta, rigRoot);
 }
 
 /**
@@ -120,7 +180,9 @@ export function solveTwoBoneArmIK(
   poleWorldPos: THREE.Vector3,
 ): void {
   if (!upperArm.parent) return;
-  upperArm.parent.updateMatrixWorld(true);
+  upperArm.updateWorldMatrix(true, false);
+  updateBoneChain(forearm, upperArm);
+  updateBoneChain(hand, forearm);
   upperArm.getWorldPosition(_ikPA);
   forearm.getWorldPosition(_ikPB);
   hand.getWorldPosition(_ikPC);
@@ -163,6 +225,7 @@ export function solveTwoBoneArmIK(
     .addScaledVector(_ikDesDir, L1 * cosAlpha)
     .addScaledVector(_ikBendDir, L1 * sinAlpha);
 
-  aimBoneToWorldTarget(upperArm, forearm, _ikElbowPos, 1.0);
-  aimBoneToWorldTarget(forearm, hand, targetWorldPos, 1.0);
+  aimBoneToWorldTarget(upperArm, forearm, _ikElbowPos, 1.0, true);
+  updateBoneChain(hand, forearm);
+  aimBoneToWorldTarget(forearm, hand, targetWorldPos, 1.0, true);
 }

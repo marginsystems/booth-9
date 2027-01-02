@@ -21,7 +21,7 @@ import {
   updateDriverSeatingMotion,
 } from './driver-seating.ts';
 import { createVehicleOpticsAssembly } from './vehicle-headlights.ts';
-import { disposeObjectResources } from './render-lifecycle.ts';
+import { collectClonedRigDisposables, disposeObjectResources } from './render-lifecycle.ts';
 import { letPageDraw } from './warm-up.ts';
 import {
   createCabinDashboardKit,
@@ -288,13 +288,9 @@ export async function createVehicleSystem(
   }
 
   function trackClonedMaterials(root: THREE.Object3D): void {
-    root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (m) encounterDisposables.push(m);
-      }
-    });
+    for (const disposable of collectClonedRigDisposables(root)) {
+      encounterDisposables.push(disposable);
+    }
   }
 
   function loadEncounter(enc: EncounterSpec): void {

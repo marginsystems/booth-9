@@ -4,6 +4,7 @@ import type { InteractAction } from '../render/booth-hardware.ts';
 import type { ShiftSim } from '../sim/shift-sim.ts';
 import type { CameraStation } from '../sim/types.ts';
 import type { BoothHud } from '../ui/hud.ts';
+import { TOUCH_INPUT } from '../ui/key-hints.ts';
 
 export const STATION_ANGLES: Record<CameraStation, { yaw: number; pitch: number }> = {
   center: { yaw: 0.0, pitch: -0.15 },
@@ -48,8 +49,10 @@ export function createBoothInputController(params: {
   hud: BoothHud;
   interactMeshes: THREE.Object3D[];
   onRetryShift: () => void;
+  touchInput?: boolean;
 }): BoothInputController {
   const { canvas, sim, audio, hud, interactMeshes, onRetryShift } = params;
+  const isTouchInput = params.touchInput ?? TOUCH_INPUT;
 
   const raycaster = new THREE.Raycaster();
   const pointerVec = new THREE.Vector2();
@@ -58,6 +61,7 @@ export function createBoothInputController(params: {
   let clientMouseX = window.innerWidth * 0.5;
   let clientMouseY = window.innerHeight * 0.5;
   let hoveredAction: InteractAction | null = null;
+  let lastCursor = '';
   let bKeyHeld = false;
   let bPointerHeld = false;
   let watchingCrt = false;
@@ -114,31 +118,44 @@ export function createBoothInputController(params: {
     }
   };
 
+  const setCursor = (cursor: string) => {
+    if (cursor === lastCursor) return;
+    lastCursor = cursor;
+    canvas.style.cursor = cursor;
+  };
+
+  const raycastHitObject = (camera: THREE.PerspectiveCamera): THREE.Object3D | null => {
+    if (sim.mode !== 'playing' || sim.passInspected || sim.clipboardOpen || sim.helpOpen) {
+      return null;
+    }
+    pointerVec.set(pointerNdcX, pointerNdcY);
+    raycaster.setFromCamera(pointerVec, camera);
+    const hits = raycaster.intersectObjects(interactMeshes, false);
+    if (hits.length === 0) return null;
+    const hitObj = hits[0].object;
+    return hitObj.userData.interactAction ? hitObj : null;
+  };
+
   const updateHoverRaycast = (camera: THREE.PerspectiveCamera): InteractAction | null => {
     lastCamera = camera;
-    hoveredAction = null;
-    if (sim.mode === 'playing' && !sim.passInspected && !sim.clipboardOpen && !sim.helpOpen) {
-      pointerVec.set(pointerNdcX, pointerNdcY);
-      raycaster.setFromCamera(pointerVec, camera);
-      const hits = raycaster.intersectObjects(interactMeshes, false);
-      if (hits.length > 0) {
-        const hitObj = hits[0].object;
-        hoveredAction = (hitObj.userData.interactAction as InteractAction) ?? null;
-        if (hoveredAction) {
-          hud.setHoverTip(
-            true,
-            String(hitObj.userData.interactLabel || ''),
-            String(hitObj.userData.interactHotkey || ''),
-            clientMouseX,
-            clientMouseY,
-          );
-          canvas.style.cursor = 'pointer';
-        }
-      }
+    if (isTouchInput) {
+      hoveredAction = null;
+      return null;
     }
-    if (!hoveredAction) {
+    const hitObj = raycastHitObject(camera);
+    hoveredAction = hitObj ? (hitObj.userData.interactAction as InteractAction) : null;
+    if (hitObj && hoveredAction) {
+      hud.setHoverTip(
+        true,
+        String(hitObj.userData.interactLabel || ''),
+        String(hitObj.userData.interactHotkey || ''),
+        clientMouseX,
+        clientMouseY,
+      );
+      setCursor('pointer');
+    } else {
       hud.setHoverTip(false, '', '', 0, 0);
-      canvas.style.cursor = 'default';
+      setCursor('default');
     }
     return hoveredAction;
   };
@@ -164,9 +181,10 @@ export function createBoothInputController(params: {
     if (sim.mode !== 'playing' || e.button !== 0) return;
     void audio.unlock();
     // A finger lands without hovering first, so aim at the touched spot before acting on it
-    if (e.pointerType === 'touch' && lastCamera) {
+    if ((e.pointerType === 'touch' || isTouchInput) && lastCamera) {
       trackPointer(e);
-      updateHoverRaycast(lastCamera);
+      const hitObj = raycastHitObject(lastCamera);
+      hoveredAction = hitObj ? (hitObj.userData.interactAction as InteractAction) : null;
     }
     if (hoveredAction === 'breaker') {
       bPointerHeld = true;

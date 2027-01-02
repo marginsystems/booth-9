@@ -12,6 +12,12 @@ import {
   solveTwoBoneArmIK,
   updateDriverSeatingMotion,
 } from '../src/render/driver-seating.ts';
+import {
+  AXIS_X,
+  AXIS_Y,
+  AXIS_Z,
+  applyRigSpaceRotation,
+} from '../src/render/ik-utils.ts';
 import { VEHICLE_SPECS } from '../src/render/vehicle-controller.ts';
 import type { VehicleModelId } from '../src/sim/types.ts';
 import { VEHICLE_STOP_X } from '../src/sim/vehicle-layout.ts';
@@ -383,6 +389,217 @@ test('poseMonsterAgainstBarrier keeps all arm & claw bones strictly outside Rear
     for (const b of bones) {
       b.getWorldPosition(p);
       assert.ok(p.x >= 1.25, `right side glass penetration by ${b.name}: x=${p.x.toFixed(3)} (barrier x=+1.20)`);
+    }
+  }
+});
+
+test('computeWheelRimPoint and updateDriverSeatingMotion avoid full-subtree updateMatrixWorld(true) cascades', () => {
+  const carRoot = new THREE.Group();
+  carRoot.position.set(0.12, 0.02, -2.55);
+  carRoot.rotation.y = -Math.PI / 2;
+
+  const rig = new THREE.Group();
+  rig.scale.setScalar(0.85);
+
+  const hips = new THREE.Bone(); hips.name = 'DEF-spine'; hips.position.set(0, 0.85, 0);
+  const spineLower = new THREE.Bone(); spineLower.name = 'DEF-spine.001'; spineLower.position.set(0, 0.12, 0);
+  const spineMid = new THREE.Bone(); spineMid.name = 'DEF-spine.002'; spineMid.position.set(0, 0.14, 0);
+  const spineUpper = new THREE.Bone(); spineUpper.name = 'DEF-spine.003'; spineUpper.position.set(0, 0.15, 0);
+  const neck = new THREE.Bone(); neck.name = 'DEF-neck'; neck.position.set(0, 0.16, 0);
+  const head = new THREE.Bone(); head.name = 'DEF-head'; head.position.set(0, 0.08, 0);
+
+  const lSh = new THREE.Bone(); lSh.name = 'DEF-shoulder.L'; lSh.position.set(0.06, 0.13, 0);
+  const lArm = new THREE.Bone(); lArm.name = 'DEF-upper_arm.L'; lArm.position.set(0.13, 0, 0);
+  const lFore = new THREE.Bone(); lFore.name = 'DEF-forearm.L'; lFore.position.set(0.28, 0, 0);
+  const lHand = new THREE.Bone(); lHand.name = 'DEF-hand.L'; lHand.position.set(0.26, 0, 0);
+  const lFinger = new THREE.Bone(); lFinger.name = 'DEF-f_index.01.L'; lFinger.position.set(0.08, 0, 0);
+
+  const rSh = new THREE.Bone(); rSh.name = 'DEF-shoulder.R'; rSh.position.set(-0.06, 0.13, 0);
+  const rArm = new THREE.Bone(); rArm.name = 'DEF-upper_arm.R'; rArm.position.set(-0.13, 0, 0);
+  const rFore = new THREE.Bone(); rFore.name = 'DEF-forearm.R'; rFore.position.set(-0.28, 0, 0);
+  const rHand = new THREE.Bone(); rHand.name = 'DEF-hand.R'; rHand.position.set(-0.26, 0, 0);
+
+  rig.add(hips);
+  hips.add(spineLower);
+  spineLower.add(spineMid);
+  spineMid.add(spineUpper);
+  spineUpper.add(neck, lSh, rSh);
+  neck.add(head);
+  lSh.add(lArm); lArm.add(lFore); lFore.add(lHand); lHand.add(lFinger);
+  rSh.add(rArm); rArm.add(rFore); rFore.add(rHand);
+  carRoot.add(rig);
+
+  const spec = VEHICLE_SPECS.sedan;
+  const ctrl = setupDriverSeating({
+    carRoot,
+    rig,
+    cast: 'man',
+    isMimic: false,
+    gripStyle: 'relaxed_10_2',
+    driverX: spec.driverX,
+    seatZ: spec.seatZ,
+    targetHeadTopY: spec.targetHeadTopY,
+    seatBackRecline: spec.seatBackRecline,
+    wheel: spec.wheel,
+    headRef: head,
+    crownOffset: 0.165,
+    isAnimated: true,
+  });
+
+  let subtreeWalks = 0;
+  let fingerUpdates = 0;
+  const origCarUpdate = carRoot.updateMatrixWorld.bind(carRoot);
+  carRoot.updateMatrixWorld = (force?: boolean) => {
+    subtreeWalks++;
+    origCarUpdate(force);
+  };
+  const origRigUpdate = rig.updateMatrixWorld.bind(rig);
+  rig.updateMatrixWorld = (force?: boolean) => {
+    subtreeWalks++;
+    origRigUpdate(force);
+  };
+  const origFingerWorld = lFinger.updateWorldMatrix.bind(lFinger);
+  lFinger.updateWorldMatrix = (updateParents: boolean, updateChildren: boolean) => {
+    fingerUpdates++;
+    origFingerWorld(updateParents, updateChildren);
+  };
+
+  const outRim = new THREE.Vector3();
+  computeWheelRimPoint(carRoot, spec.wheel, 1.30, outRim);
+  updateDriverSeatingMotion(ctrl, { time: 1.25, dt: 0.016, carPhase: 'stopped', floodlightOn: false });
+
+  assert.equal(subtreeWalks, 0, 'per-frame driver seating and rim lookup must not call updateMatrixWorld(true)');
+  assert.equal(fingerUpdates, 0, 'per-frame arm IK must not recurse into distal finger bones');
+
+  // Verify hand positions still accurately reach the steering wheel rim
+  const rimL = computeWheelRimPoint(carRoot, spec.wheel, 1.30 + Math.sin(1.25 * 0.7) * 0.012, new THREE.Vector3());
+  const rimR = computeWheelRimPoint(carRoot, spec.wheel, -1.42 + Math.sin(1.25 * 0.7) * 0.012, new THREE.Vector3());
+  const handPosL = lHand.getWorldPosition(new THREE.Vector3());
+  const handPosR = rHand.getWorldPosition(new THREE.Vector3());
+  assert.ok(handPosL.distanceTo(rimL) < 0.01, `left hand IK error too high: ${handPosL.distanceTo(rimL)}`);
+  assert.ok(handPosR.distanceTo(rimR) < 0.01, `right hand IK error too high: ${handPosR.distanceTo(rimR)}`);
+});
+
+function makeSpineTestRig() {
+  const carRoot = new THREE.Group();
+  carRoot.position.set(0.12, 0.02, -2.55);
+  carRoot.rotation.y = -Math.PI / 2;
+  const rig = new THREE.Group();
+  rig.scale.setScalar(0.85);
+  const hips = new THREE.Bone(); hips.name = 'DEF-spine'; hips.position.set(0, 0.85, 0);
+  const spineLower = new THREE.Bone(); spineLower.name = 'DEF-spine.001'; spineLower.position.set(0, 0.12, 0);
+  const spineMid = new THREE.Bone(); spineMid.name = 'DEF-spine.002'; spineMid.position.set(0, 0.14, 0);
+  const spineUpper = new THREE.Bone(); spineUpper.name = 'DEF-spine.003'; spineUpper.position.set(0, 0.15, 0);
+  const neck = new THREE.Bone(); neck.name = 'DEF-neck'; neck.position.set(0, 0.16, 0);
+  const head = new THREE.Bone(); head.name = 'DEF-head'; head.position.set(0, 0.08, 0);
+  hips.rotation.set(0.05, -0.04, 0.02);
+  spineLower.rotation.set(-0.08, 0.03, 0.01);
+  spineMid.rotation.set(0.04, -0.02, 0.03);
+  spineUpper.rotation.set(-0.05, 0.06, -0.02);
+  neck.rotation.set(0.10, -0.03, 0.02);
+  head.rotation.set(-0.14, 0.16, -0.01);
+  rig.add(hips);
+  hips.add(spineLower);
+  spineLower.add(spineMid);
+  spineMid.add(spineUpper);
+  spineUpper.add(neck);
+  neck.add(head);
+  carRoot.add(rig);
+  return { carRoot, rig, bones: [spineLower, spineMid, spineUpper, neck, head] as const };
+}
+
+test('updateDriverSeatingMotion matches original sequential recline -> torso turn -> gaze quaternions exactly', () => {
+  for (const scenario of [
+    { isMimic: false, floodlightOn: false, time: 1.75 },
+    { isMimic: true, floodlightOn: true, time: 2.35 },
+  ]) {
+    const opt = makeSpineTestRig();
+    const ref = makeSpineTestRig();
+    const spec = VEHICLE_SPECS.sedan;
+    const ctrl = setupDriverSeating({
+      carRoot: opt.carRoot,
+      rig: opt.rig,
+      cast: 'man',
+      isMimic: scenario.isMimic,
+      gripStyle: 'relaxed_10_2',
+      driverX: spec.driverX,
+      seatZ: spec.seatZ,
+      targetHeadTopY: spec.targetHeadTopY,
+      seatBackRecline: spec.seatBackRecline,
+      wheel: spec.wheel,
+      headRef: opt.bones[4],
+      crownOffset: 0.165,
+      isAnimated: true,
+    });
+    // Align ref rig root identically and capture same base quaternions
+    ref.rig.position.copy(opt.rig.position);
+    ref.rig.quaternion.copy(opt.rig.quaternion);
+    ref.rig.scale.copy(opt.rig.scale);
+    const refBase = ref.bones.map((b) => b.quaternion.clone());
+
+    ctrl.turnBlend = 0.85;
+    const dt = 0.016;
+    const expectedTb = ctrl.turnBlend + (1.0 - ctrl.turnBlend) * Math.min(1, Math.max(0.02, dt * 3.2));
+    updateDriverSeatingMotion(ctrl, {
+      time: scenario.time,
+      dt,
+      carPhase: 'stopped',
+      floodlightOn: scenario.floodlightOn,
+    });
+    opt.carRoot.updateMatrixWorld(true);
+
+    // Apply exact original sequential order to ref: recline -> torso turn -> gaze
+    for (let i = 0; i < ref.bones.length; i++) ref.bones[i].quaternion.copy(refBase[i]);
+    ref.rig.updateMatrixWorld(true);
+    const totalBack = Math.max(0.06, spec.seatBackRecline);
+    const breathPitch = Math.sin(scenario.time * 1.45) * (scenario.isMimic ? 0.002 : 0.014);
+    const [rLow, rMid, rUp, rNeck, rHead] = ref.bones;
+
+    applyRigSpaceRotation(rLow, ref.rig, AXIS_X, -(totalBack * 0.14));
+    applyRigSpaceRotation(rMid, ref.rig, AXIS_X, -(totalBack * 0.18) + breathPitch);
+    applyRigSpaceRotation(rUp, ref.rig, AXIS_X, -(totalBack * 0.24) + breathPitch * 0.5);
+    applyRigSpaceRotation(rNeck, ref.rig, AXIS_X, totalBack * 0.34 + 0.06);
+    applyRigSpaceRotation(rHead, ref.rig, AXIS_X, totalBack * 0.30 + 0.11);
+
+    const torsoYaw = expectedTb * (scenario.isMimic ? 0.09 : 0.16);
+    const torsoLean = expectedTb * (scenario.isMimic ? 0.01 : -0.035);
+    applyRigSpaceRotation(rMid, ref.rig, AXIS_Y, torsoYaw * 0.45);
+    applyRigSpaceRotation(rUp, ref.rig, AXIS_Y, torsoYaw * 0.55);
+    applyRigSpaceRotation(rUp, ref.rig, AXIS_Z, torsoLean);
+
+    if (scenario.isMimic && scenario.floodlightOn) {
+      const twitchYaw = 0.74 + Math.sin(scenario.time * 17.5) * 0.04;
+      const twitchRoll = 0.28 + Math.sin(scenario.time * 23.0) * 0.07;
+      applyRigSpaceRotation(rNeck, ref.rig, AXIS_Y, twitchYaw * 0.38);
+      applyRigSpaceRotation(rNeck, ref.rig, AXIS_Z, twitchRoll * 0.35);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_Y, twitchYaw * 0.62);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_X, -0.05);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_Z, twitchRoll * 0.65);
+    } else {
+      const yaw =
+        THREE.MathUtils.lerp(-0.08, 0.72, expectedTb) +
+        expectedTb * Math.sin(scenario.time * 0.85) * (scenario.isMimic ? 0.025 : 0.065);
+      const microPitch = expectedTb * (0.04 + Math.sin(scenario.time * 0.65) * (scenario.isMimic ? 0.01 : 0.03));
+      const microRoll = expectedTb * Math.sin(scenario.time * 0.52) * (scenario.isMimic ? 0.015 : 0.025);
+      applyRigSpaceRotation(rNeck, ref.rig, AXIS_Y, yaw * 0.40);
+      applyRigSpaceRotation(rNeck, ref.rig, AXIS_X, microPitch * 0.35);
+      applyRigSpaceRotation(rNeck, ref.rig, AXIS_Z, microRoll * 0.40);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_Y, yaw * 0.60);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_X, microPitch * 0.65);
+      applyRigSpaceRotation(rHead, ref.rig, AXIS_Z, microRoll * 0.60);
+    }
+    ref.carRoot.updateMatrixWorld(true);
+
+    const qOpt = new THREE.Quaternion();
+    const qRef = new THREE.Quaternion();
+    for (let i = 0; i < opt.bones.length; i++) {
+      opt.bones[i].getWorldQuaternion(qOpt);
+      ref.bones[i].getWorldQuaternion(qRef);
+      const angErr = qOpt.angleTo(qRef);
+      assert.ok(
+        angErr < 1e-5,
+        `${opt.bones[i].name} (mimic=${scenario.isMimic}) world quat differed from sequential order by ${angErr} rad`,
+      );
     }
   }
 });

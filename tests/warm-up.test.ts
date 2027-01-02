@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { LAYER_THERMAL } from '../src/render/vehicle-specs.ts';
-import { warmUpInParts } from '../src/render/warm-up.ts';
+import {
+  encounterShaderFeatures,
+  selectWarmupEncounters,
+  warmUpInParts,
+} from '../src/render/warm-up.ts';
+import {
+  EXTRA_ANOMALY_ENCOUNTERS,
+  EXTRA_SAFE_ENCOUNTERS,
+  SHIFT_ENCOUNTERS,
+} from '../src/sim/encounters.ts';
 
 function setup(fail?: 'compile' | 'draw') {
   const scene = new THREE.Scene();
@@ -99,3 +108,38 @@ for (const failure of ['compile', 'draw'] as const) {
     boot.checkRestored();
   });
 }
+
+test('selectWarmupEncounters covers every runtime shader-affecting feature while skipping redundant encounters', () => {
+  const initial = SHIFT_ENCOUNTERS[0];
+  const candidates = [
+    ...SHIFT_ENCOUNTERS.slice(1),
+    ...EXTRA_SAFE_ENCOUNTERS,
+    ...EXTRA_ANOMALY_ENCOUNTERS,
+  ];
+  const selected = selectWarmupEncounters(initial, candidates);
+
+  assert.ok(
+    selected.length < candidates.length,
+    `expected deduplicated subset (${selected.length}) < full candidates (${candidates.length})`,
+  );
+
+  // Every shader-affecting feature present in ANY catalog encounter must be covered by [initial, ...selected]
+  const allFeatures = new Set<string>();
+  for (const enc of [initial, ...candidates]) {
+    for (const f of encounterShaderFeatures(enc)) allFeatures.add(f);
+  }
+  const coveredFeatures = new Set<string>();
+  for (const enc of [initial, ...selected]) {
+    for (const f of encounterShaderFeatures(enc)) coveredFeatures.add(f);
+  }
+  assert.deepEqual([...coveredFeatures].toSorted(), [...allFeatures].toSorted());
+
+  // Dynamically picks up a synthetic encounter with a novel feature combination
+  const novel = {
+    ...SHIFT_ENCOUNTERS[0],
+    id: 'synthetic_novel_hair',
+    driverCast: { ...SHIFT_ENCOUNTERS[0].driverCast, hair: 'short03' as const },
+  };
+  const withNovel = selectWarmupEncounters(initial, [...candidates, novel]);
+  assert.ok(withNovel.some((e) => e.id === 'synthetic_novel_hair'));
+});

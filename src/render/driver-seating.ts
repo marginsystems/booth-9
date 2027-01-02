@@ -5,9 +5,12 @@ import {
   AXIS_Y,
   AXIS_Z,
   aimBoneToWorldTarget,
+  appendRigAxisRotation,
   applyRigSpaceRotation,
+  applyWorldDeltaRotation,
   findBone,
   solveTwoBoneArmIK,
+  updateBoneChain,
 } from './ik-utils.ts';
 
 export { solveTwoBoneArmIK } from './ik-utils.ts';
@@ -87,6 +90,13 @@ const _poleL = new THREE.Vector3();
 const _poleR = new THREE.Vector3();
 const _shoulderLocal = new THREE.Vector3();
 const _qRig = new THREE.Quaternion();
+const _qBoneDelta = new THREE.Quaternion();
+const _qMidTurn = new THREE.Quaternion();
+const _qTorsoTurn = new THREE.Quaternion();
+const _qNeckGaze = new THREE.Quaternion();
+const _qRigAfterMid = new THREE.Quaternion();
+const _qRigAfterTorso = new THREE.Quaternion();
+const _qRigAfterNeck = new THREE.Quaternion();
 
 /**
  * Compute a world-space grip point on the vehicle's steering wheel rim.
@@ -107,7 +117,7 @@ export function computeWheelRimPoint(
     wheel.pos[1] + wheel.radius * cosA * cosT,
     wheel.pos[2] - wheel.radius * cosA * sinT,
   );
-  carRoot.updateMatrixWorld(true);
+  carRoot.updateWorldMatrix(true, false);
   return carRoot.localToWorld(out);
 }
 
@@ -196,6 +206,7 @@ export function poseDoctorSeatedBase(rig: THREE.Object3D, seatBackRecline: numbe
   // Counter-pitch neck/head forward so gaze stays level straight down the highway despite backrest recline!
   if (neck) applyRigSpaceRotation(neck, rig, AXIS_X, seatBackRecline * 0.45);
   if (head) applyRigSpaceRotation(head, rig, AXIS_X, seatBackRecline * 0.45);
+  rig.updateMatrixWorld(true);
 
   // 2. Aim BOTH thighs forward on the seat cushion (gentle natural knee spread)
   rig.getWorldQuaternion(_qRig);
@@ -306,33 +317,38 @@ function getGripClockAngles(style: DriverGripStyle): [number, number] {
   }
 }
 
+function computeMakeHumanBackRecline(ctrl: DriverSeatingController): number {
+  const womanBias = ctrl.cast === 'woman' ? -0.02 : 0;
+  const suitBias = ctrl.cast === 'suit' ? 0.01 : 0;
+  return Math.max(0.06, ctrl.seatBackRecline + womanBias + suitBias);
+}
+
 /**
- * Apply calibrated backrest recline to MakeHuman / Suit rigs:
+ * Apply calibrated backrest recline to MakeHuman / Suit rigs during initial alignment:
  * Driving_Loop already carries lower-spine seat slope, so we apply only a subtle comfort
  * recline (avoiding lounger-chair lean-back) and pitch neck/head level for direct eye contact.
  */
 function applyMakeHumanReclineOverlay(ctrl: DriverSeatingController, breathPitch: number): void {
-  const baseRecline = ctrl.seatBackRecline;
-  const womanBias = ctrl.cast === 'woman' ? -0.02 : 0;
-  const suitBias = ctrl.cast === 'suit' ? 0.01 : 0;
-  const totalBack = Math.max(0.06, baseRecline + womanBias + suitBias);
+  const totalBack = computeMakeHumanBackRecline(ctrl);
+  ctrl.rig.updateWorldMatrix(true, false);
+  ctrl.rig.getWorldQuaternion(_qRig);
+  let anchor: THREE.Object3D = ctrl.rig;
 
-  if (ctrl.spineLower) {
-    applyRigSpaceRotation(ctrl.spineLower, ctrl.rig, AXIS_X, -(totalBack * 0.14));
-  }
-  if (ctrl.spineMid) {
-    applyRigSpaceRotation(ctrl.spineMid, ctrl.rig, AXIS_X, -(totalBack * 0.18) + breathPitch);
-  }
-  if (ctrl.spineUpper) {
-    applyRigSpaceRotation(ctrl.spineUpper, ctrl.rig, AXIS_X, -(totalBack * 0.24) + breathPitch * 0.5);
-  }
+  const applySingleX = (bone: THREE.Bone | null, angle: number) => {
+    if (!bone) return;
+    _qBoneDelta.identity();
+    if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, angle)) {
+      applyWorldDeltaRotation(bone, _qBoneDelta, anchor);
+      anchor = bone;
+    }
+  };
+
+  applySingleX(ctrl.spineLower, -(totalBack * 0.14));
+  applySingleX(ctrl.spineMid, -(totalBack * 0.18) + breathPitch);
+  applySingleX(ctrl.spineUpper, -(totalBack * 0.24) + breathPitch * 0.5);
   // Level chin & eyes cleanly forward (countering Driving_Loop's slight upward -0.17 head pitch + recline)
-  if (ctrl.neckBone) {
-    applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_X, totalBack * 0.34 + 0.06);
-  }
-  if (ctrl.headBone) {
-    applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_X, totalBack * 0.30 + 0.11);
-  }
+  applySingleX(ctrl.neckBone, totalBack * 0.34 + 0.06);
+  applySingleX(ctrl.headBone, totalBack * 0.30 + 0.11);
 }
 
 /**
@@ -444,7 +460,8 @@ export function updateDriverSeatingMotion(
   for (const [bone, quat] of ctrl.baseQuats) {
     bone.quaternion.copy(quat);
   }
-  ctrl.rig.updateMatrixWorld(true);
+  ctrl.rig.updateWorldMatrix(true, false);
+  ctrl.rig.getWorldQuaternion(_qRig);
 
   // Smoothly blend from road-facing (0) to booth-window-facing (1) when stopped at Booth 9
   const targetTurn = carPhase === 'stopped' ? 1.0 : 0.0;
@@ -456,31 +473,76 @@ export function updateDriverSeatingMotion(
   const breathAmp = ctrl.isMimic ? 0.002 : 0.014;
   const breathPitch = Math.sin(time * 1.45) * breathAmp;
 
-  if (!ctrl.isDoctor) {
-    applyMakeHumanReclineOverlay(ctrl, breathPitch);
-  } else if (ctrl.spineMid) {
-    applyRigSpaceRotation(ctrl.spineMid, ctrl.rig, AXIS_X, breathPitch);
-  }
-
   // Subtle natural upper-thoracic torso turn toward the open Booth 9 window (+X -> +Y yaw)
   // Hips & legs remain 100% straight forward in the bucket seat!
   const torsoYaw = tb * (ctrl.isMimic ? 0.09 : 0.16);
   const torsoLean = tb * (ctrl.isMimic ? 0.01 : -0.035); // gentle lean slightly toward open window (+X)
-  if (ctrl.spineMid && Math.abs(torsoYaw) > 1e-4) {
-    applyRigSpaceRotation(ctrl.spineMid, ctrl.rig, AXIS_Y, torsoYaw * 0.45);
+  const hasTorsoTurn = Math.abs(torsoYaw) > 1e-4;
+  const totalBack = ctrl.isDoctor ? 0 : computeMakeHumanBackRecline(ctrl);
+
+  let spineAnchor: THREE.Object3D = ctrl.rig;
+
+  if (!ctrl.isDoctor && ctrl.spineLower) {
+    _qBoneDelta.identity();
+    if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, -(totalBack * 0.14))) {
+      applyWorldDeltaRotation(ctrl.spineLower, _qBoneDelta, spineAnchor);
+      spineAnchor = ctrl.spineLower;
+    }
   }
-  if (ctrl.spineUpper && Math.abs(torsoYaw) > 1e-4) {
-    applyRigSpaceRotation(ctrl.spineUpper, ctrl.rig, AXIS_Y, torsoYaw * 0.55);
-    applyRigSpaceRotation(ctrl.spineUpper, ctrl.rig, AXIS_Z, torsoLean);
+
+  _qMidTurn.identity();
+  if (ctrl.spineMid) {
+    _qBoneDelta.identity();
+    let changed = false;
+    const midPitch = ctrl.isDoctor ? breathPitch : -(totalBack * 0.18) + breathPitch;
+    if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, midPitch)) changed = true;
+    if (hasTorsoTurn && appendRigAxisRotation(_qMidTurn, _qRig, AXIS_Y, torsoYaw * 0.45)) {
+      _qBoneDelta.premultiply(_qMidTurn);
+      changed = true;
+    }
+    if (changed) {
+      applyWorldDeltaRotation(ctrl.spineMid, _qBoneDelta, spineAnchor);
+      spineAnchor = ctrl.spineMid;
+    }
+  }
+
+  // Conjugate subsequent recline rotations by ancestor turns so single-pass composition matches
+  // the exact original sequential order: recline -> torso turn -> neck/head gaze.
+  _qRigAfterMid.multiplyQuaternions(_qMidTurn, _qRig);
+  _qTorsoTurn.copy(_qMidTurn);
+
+  if (ctrl.spineUpper) {
+    _qBoneDelta.identity();
+    let changed = false;
+    if (
+      !ctrl.isDoctor &&
+      appendRigAxisRotation(_qBoneDelta, _qRigAfterMid, AXIS_X, -(totalBack * 0.24) + breathPitch * 0.5)
+    ) {
+      changed = true;
+    }
+    if (hasTorsoTurn) {
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Y, torsoYaw * 0.55)) {
+        appendRigAxisRotation(_qTorsoTurn, _qRig, AXIS_Y, torsoYaw * 0.55);
+        changed = true;
+      }
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Z, torsoLean)) {
+        appendRigAxisRotation(_qTorsoTurn, _qRig, AXIS_Z, torsoLean);
+        changed = true;
+      }
+    }
+    if (changed) {
+      applyWorldDeltaRotation(ctrl.spineUpper, _qBoneDelta, spineAnchor);
+      spineAnchor = ctrl.spineUpper;
+    }
   }
 
   // Solve 2-Bone Analytical Arm IK AFTER spine breathing & turn so hands remain locked onto the wheel rim!
   const [leftClock, rightClock] = getGripClockAngles(ctrl.gripStyle);
   const steerSway = carPhase === 'stopped' ? Math.sin(time * 0.7) * 0.012 : Math.sin(time * 1.9) * 0.045;
-  ctrl.rig.updateMatrixWorld(true);
 
   if (ctrl.upperArmL && ctrl.forearmL && ctrl.handL) {
     computeWheelRimPoint(ctrl.carRoot, ctrl.wheel, leftClock + steerSway, _targetL);
+    updateBoneChain(ctrl.upperArmL, spineAnchor);
     ctrl.upperArmL.getWorldPosition(_pA);
     _shoulderLocal.copy(_pA);
     ctrl.carRoot.worldToLocal(_shoulderLocal);
@@ -493,6 +555,7 @@ export function updateDriverSeatingMotion(
 
   if (ctrl.upperArmR && ctrl.forearmR && ctrl.handR) {
     computeWheelRimPoint(ctrl.carRoot, ctrl.wheel, rightClock + steerSway, _targetR);
+    updateBoneChain(ctrl.upperArmR, spineAnchor);
     ctrl.upperArmR.getWorldPosition(_pA);
     _shoulderLocal.copy(_pA);
     ctrl.carRoot.worldToLocal(_shoulderLocal);
@@ -503,19 +566,40 @@ export function updateDriverSeatingMotion(
     solveTwoBoneArmIK(ctrl.upperArmR, ctrl.forearmR, ctrl.handR, _targetR, _poleR);
   }
 
-  // Split neck (40%) + head (60%) natural glance toward Booth 9 window (+X -> +Y yaw)
+  // Combine conjugated recline counter-pitch + split neck (40%) & head (60%) glance into 1 update per bone!
+  const reclineNeck = ctrl.isDoctor ? 0 : totalBack * 0.34 + 0.06;
+  const reclineHead = ctrl.isDoctor ? 0 : totalBack * 0.30 + 0.11;
+  _qRigAfterTorso.multiplyQuaternions(_qTorsoTurn, _qRig);
+  _qNeckGaze.identity();
+  let neckAnchor: THREE.Object3D = spineAnchor;
+
   if (ctrl.isMimic && floodlightOn) {
     // Eerie photophobic twitch + unnatural canted head tilt under Floodlight
     const twitchYaw = 0.74 + Math.sin(time * 17.5) * 0.04;
     const twitchRoll = 0.28 + Math.sin(time * 23.0) * 0.07;
     if (ctrl.neckBone) {
-      applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_Y, twitchYaw * 0.38);
-      applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_Z, twitchRoll * 0.35);
+      _qBoneDelta.identity();
+      let changed = false;
+      if (reclineNeck !== 0 && appendRigAxisRotation(_qBoneDelta, _qRigAfterTorso, AXIS_X, reclineNeck)) changed = true;
+      if (appendRigAxisRotation(_qNeckGaze, _qRig, AXIS_Y, twitchYaw * 0.38)) changed = true;
+      if (appendRigAxisRotation(_qNeckGaze, _qRig, AXIS_Z, twitchRoll * 0.35)) changed = true;
+      _qBoneDelta.premultiply(_qNeckGaze);
+      if (changed) {
+        applyWorldDeltaRotation(ctrl.neckBone, _qBoneDelta, neckAnchor);
+        neckAnchor = ctrl.neckBone;
+      }
     }
+    _qRigAfterNeck.multiplyQuaternions(_qNeckGaze, _qRigAfterTorso);
     if (ctrl.headBone) {
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_Y, twitchYaw * 0.62);
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_X, -0.05);
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_Z, twitchRoll * 0.65);
+      _qBoneDelta.identity();
+      let changed = false;
+      if (reclineHead !== 0 && appendRigAxisRotation(_qBoneDelta, _qRigAfterNeck, AXIS_X, reclineHead)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Y, twitchYaw * 0.62)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, -0.05)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Z, twitchRoll * 0.65)) changed = true;
+      if (changed) {
+        applyWorldDeltaRotation(ctrl.headBone, _qBoneDelta, neckAnchor);
+      }
     }
   } else {
     // Note: Driving_Loop already carries a ~+0.16 rad slight head turn; account for it so both rigs make direct eye contact!
@@ -528,14 +612,29 @@ export function updateDriverSeatingMotion(
     const yaw = targetTotalYaw + microYaw;
 
     if (ctrl.neckBone) {
-      applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_Y, yaw * 0.40);
-      applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_X, microPitch * 0.35);
-      applyRigSpaceRotation(ctrl.neckBone, ctrl.rig, AXIS_Z, microRoll * 0.40);
+      _qBoneDelta.identity();
+      let changed = false;
+      if (reclineNeck !== 0 && appendRigAxisRotation(_qBoneDelta, _qRigAfterTorso, AXIS_X, reclineNeck)) changed = true;
+      if (appendRigAxisRotation(_qNeckGaze, _qRig, AXIS_Y, yaw * 0.40)) changed = true;
+      if (appendRigAxisRotation(_qNeckGaze, _qRig, AXIS_X, microPitch * 0.35)) changed = true;
+      if (appendRigAxisRotation(_qNeckGaze, _qRig, AXIS_Z, microRoll * 0.40)) changed = true;
+      _qBoneDelta.premultiply(_qNeckGaze);
+      if (changed) {
+        applyWorldDeltaRotation(ctrl.neckBone, _qBoneDelta, neckAnchor);
+        neckAnchor = ctrl.neckBone;
+      }
     }
+    _qRigAfterNeck.multiplyQuaternions(_qNeckGaze, _qRigAfterTorso);
     if (ctrl.headBone) {
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_Y, yaw * 0.60);
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_X, microPitch * 0.65);
-      applyRigSpaceRotation(ctrl.headBone, ctrl.rig, AXIS_Z, microRoll * 0.60);
+      _qBoneDelta.identity();
+      let changed = false;
+      if (reclineHead !== 0 && appendRigAxisRotation(_qBoneDelta, _qRigAfterNeck, AXIS_X, reclineHead)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Y, yaw * 0.60)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, microPitch * 0.65)) changed = true;
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Z, microRoll * 0.60)) changed = true;
+      if (changed) {
+        applyWorldDeltaRotation(ctrl.headBone, _qBoneDelta, neckAnchor);
+      }
     }
   }
 }
@@ -568,20 +667,46 @@ export function poseSleepingPassengerRig(
     for (const [bone, quat] of baseQuats) {
       bone.quaternion.copy(quat);
     }
-    rig.updateMatrixWorld(true);
+    rig.updateWorldMatrix(true, false);
+    rig.getWorldQuaternion(_qRig);
+    let anchor: THREE.Object3D = rig;
+
     const breath = Math.sin(time * 0.95) * 0.010;
-    if (spineLower) applyRigSpaceRotation(spineLower, rig, AXIS_X, -0.05);
-    if (spineMid) applyRigSpaceRotation(spineMid, rig, AXIS_X, -0.06 + breath);
-    if (spineUpper) applyRigSpaceRotation(spineUpper, rig, AXIS_X, -0.07 + breath * 0.5);
+    if (spineLower) {
+      _qBoneDelta.identity();
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, -0.05)) {
+        applyWorldDeltaRotation(spineLower, _qBoneDelta, anchor);
+        anchor = spineLower;
+      }
+    }
+    if (spineMid) {
+      _qBoneDelta.identity();
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, -0.06 + breath)) {
+        applyWorldDeltaRotation(spineMid, _qBoneDelta, anchor);
+        anchor = spineMid;
+      }
+    }
+    if (spineUpper) {
+      _qBoneDelta.identity();
+      if (appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, -0.07 + breath * 0.5)) {
+        applyWorldDeltaRotation(spineUpper, _qBoneDelta, anchor);
+        anchor = spineUpper;
+      }
+    }
     // Noticeably nodded forward & lolled to one side like a genuine sleeping fare
     if (neck) {
-      applyRigSpaceRotation(neck, rig, AXIS_X, 0.28);
-      applyRigSpaceRotation(neck, rig, AXIS_Z, 0.22);
+      _qBoneDelta.identity();
+      appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, 0.28);
+      appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Z, 0.22);
+      applyWorldDeltaRotation(neck, _qBoneDelta, anchor);
+      anchor = neck;
     }
     if (head) {
-      applyRigSpaceRotation(head, rig, AXIS_X, 0.34);
-      applyRigSpaceRotation(head, rig, AXIS_Z, 0.28);
-      applyRigSpaceRotation(head, rig, AXIS_Y, -0.18);
+      _qBoneDelta.identity();
+      appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_X, 0.34);
+      appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Z, 0.28);
+      appendRigAxisRotation(_qBoneDelta, _qRig, AXIS_Y, -0.18);
+      applyWorldDeltaRotation(head, _qBoneDelta, anchor);
     }
   };
 

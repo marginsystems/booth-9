@@ -183,6 +183,8 @@ export class BoothHud {
   private lastHoverHtml = '';
   private lastHoverLeft = '';
   private lastHoverTop = '';
+  private cachedHoverTipW = 220;
+  private cachedHoverTipH = 28;
 
   // Cached per-frame HUD DOM state to avoid 60 Hz style/text/class churn
   private lastTitleHidden: boolean | null = null;
@@ -418,11 +420,11 @@ export class BoothHud {
     if (html !== this.lastHoverHtml) {
       this.lastHoverHtml = html;
       this.hoverTip.innerHTML = html;
+      this.cachedHoverTipW = this.hoverTip.offsetWidth || 220;
+      this.cachedHoverTipH = this.hoverTip.offsetHeight || 28;
     }
-    const tipW = this.hoverTip.offsetWidth || 220;
-    const tipH = this.hoverTip.offsetHeight || 28;
-    const clampedX = Math.max(12, Math.min(x, window.innerWidth - tipW - 26));
-    const clampedY = Math.max(36, Math.min(y, window.innerHeight - tipH - 54));
+    const clampedX = Math.max(12, Math.min(x, window.innerWidth - this.cachedHoverTipW - 26));
+    const clampedY = Math.max(36, Math.min(y, window.innerHeight - this.cachedHoverTipH - 54));
     const left = `${clampedX}px`;
     const top = `${clampedY}px`;
     if (left !== this.lastHoverLeft) {

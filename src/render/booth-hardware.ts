@@ -41,6 +41,7 @@ interface InteractiveTarget {
 interface BoothHardwareSystem {
   group: THREE.Group;
   interactables: InteractiveTarget[];
+  dynamicObjects: readonly THREE.Object3D[];
   floodSpot: THREE.SpotLight;
   floodCone: THREE.Mesh;
   deskLampLight: THREE.PointLight;
@@ -267,10 +268,17 @@ export function createBoothHardware(
   const stickyCtx = getCanvas2d(stickyCanvas);
   const stickyTex = new THREE.CanvasTexture(stickyCanvas);
   stickyTex.colorSpace = THREE.SRGBColorSpace;
+  const EMPTY_NOTES: readonly string[] = [];
   let lastStickyKey = '__init__';
-  const redrawStickyNote = (notes: string[]) => {
+  let lastStickyNotesRef: readonly string[] | null = null;
+  const redrawStickyNote = (notes: readonly string[]) => {
+    if (notes === lastStickyNotesRef) return;
     const key = notes.join('|');
-    if (key === lastStickyKey) return;
+    if (key === lastStickyKey) {
+      lastStickyNotesRef = notes;
+      return;
+    }
+    lastStickyNotesRef = notes;
     lastStickyKey = key;
     const ctx = stickyCtx;
     ctx.fillStyle = '#e7cf6e';
@@ -496,9 +504,21 @@ export function createBoothHardware(
     register(m, 'breaker', 'HOLD TO RESET FUSE BREAKER', 'HOLD B');
   }
 
+  const dynamicObjects: THREE.Object3D[] = [
+    floodTarget,
+    floodCone,
+    shutterGuardPivot,
+    heatBarMesh,
+    ...[...consoleBtns.values()].map((b) => b.mesh),
+    ...gaugeBinnacle.dynamicObjects,
+    ...magLock.dynamicObjects,
+    ...breakerAsm.dynamicObjects,
+  ];
+
   return {
     group,
     interactables,
+    dynamicObjects,
     floodSpot,
     floodCone,
     deskLampLight,
@@ -541,7 +561,7 @@ export function createBoothHardware(
       hoveredAction,
     }) {
       redrawClipPaper(boloCount);
-      redrawStickyNote(boloNotes ?? []);
+      redrawStickyNote(boloNotes ?? EMPTY_NOTES);
 
       // Subtle interactive interior accents (Cycles lightmap + bounce-light carry primary booth GI)
       void fluorFlicker;

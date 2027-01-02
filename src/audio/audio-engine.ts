@@ -7,43 +7,40 @@ import type { CameraStation, SpatialOrigin } from '../sim/types.ts';
  * directional stereo panning relative to the player's facing station, muffles exterior
  * storm audio behind the 3-sided steel shutter, and ducks ambience while voices speak.
  */
-const SFX_FILES = [
+const AMBIENT_LOOP_FILES = [
   'rain_booth_loop',
-  'thunder_coastal',
   'fluor_buzz_loop',
+  'heartbeat_dread',
+] as const;
+
+const CORE_SFX_FILES = [
+  'switch_click',
+  'radio_squelch',
   'car_approach_wet',
   'car_depart_wet',
+  'thunder_coastal',
   'shutter_slam',
   'shutter_open',
   'gate_lift',
   'floodlight_clunk',
-  'switch_click',
-  'radio_squelch',
   'breaker_trip',
   'wet_footsteps_prowl',
   'door_pound_steel',
   'glass_scratch',
   'horror_reveal_sting',
   'breach_jumpscare',
-  'heartbeat_dread',
 ] as const;
 
-const VOICE_FILES = [
+const CORE_DISPATCH_VOICES = [
   'disp_intro',
-  'disp_bolo_van',
-  'disp_bolo_cop',
   'disp_breach_warn',
   'disp_dawn',
-  'c1_greet', 'c1_ask',
-  'c2_greet', 'c2_ask',
-  'c3_greet', 'c3_ask',
-  'c4_greet', 'c4_ask',
-  'c5_greet', 'c5_ask',
-  'c6_greet', 'c6_ask',
-  'c7_greet', 'c7_ask',
-  'c8_greet', 'c8_ask',
-  'c9_greet', 'c9_ask',
 ] as const;
+
+const PERSISTENT_VOICE_SET: ReadonlySet<string> = new Set(CORE_DISPATCH_VOICES);
+
+/** Bounded fetch + decodeAudioData concurrency to prevent boot RAM spikes and CPU contention. */
+export const MAX_AUDIO_DECODE_CONCURRENCY = 3;
 
 export type AudioBusName = 'voice' | 'sfx' | 'ambience';
 
@@ -129,22 +126,97 @@ export class BoothAudioEngine {
   private readonly voiceSamples = new Uint8Array(128);
 
   private buffers = new Map<string, AudioBuffer>();
+  private pendingLoads = new Map<string, Promise<AudioBuffer | null>>();
+  private retainedEncounterVoices = new Set<string>();
+  private evictAfterPlayback = new Set<string>();
   private loadingPromise: Promise<void> | null = null;
+  private ambientReadyPromise: Promise<void> | null = null;
+  private decodeInFlight = 0;
+  private readonly decodeWaiters: Array<() => void> = [];
+  private disposed = false;
 
   private rainGain: GainNode | null = null;
   private fluorGain: GainNode | null = null;
   private heartGain: GainNode | null = null;
   private loopsStarted = false;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoiceId: string | null = null;
+  private voiceRequestToken = 0;
 
   private volumes: AudioMixerVolumes = loadStoredVolumes();
   muted = loadStoredMute();
   loadedCount = 0;
 
   async preload(): Promise<void> {
+    if (this.disposed) return;
     if (this.loadingPromise) return this.loadingPromise;
-    this.loadingPromise = this.loadAllBuffers();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.loadingPromise = this.loadCoreBuffers();
     return this.loadingPromise;
+  }
+
+  hasVoiceBuffered(id: string): boolean {
+    return this.buffers.has(`voice:${id}`);
+  }
+
+  hasSfxBuffered(id: string): boolean {
+    return this.buffers.has(`sfx:${id}`);
+  }
+
+  async prefetchEncounterVoices(ids: ReadonlyArray<string>): Promise<void> {
+    if (this.disposed || ids.length === 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const unique: string[] = [];
+    for (const id of ids) {
+      if (!id || unique.includes(id)) continue;
+      unique.push(id);
+      if (!PERSISTENT_VOICE_SET.has(id)) {
+        this.retainedEncounterVoices.add(id);
+        this.evictAfterPlayback.delete(id);
+      }
+    }
+    await Promise.all(unique.map((id) => this.loadVoiceBuffer(id)));
+  }
+
+  evictVoices(ids: ReadonlyArray<string>): void {
+    for (const id of ids) {
+      if (!id || PERSISTENT_VOICE_SET.has(id)) continue;
+      this.retainedEncounterVoices.delete(id);
+      if (this.activeVoiceId === id) {
+        this.evictAfterPlayback.add(id);
+      } else {
+        this.evictAfterPlayback.delete(id);
+        this.buffers.delete(`voice:${id}`);
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.voiceRequestToken++;
+    if (this.activeVoiceSource) {
+      try {
+        this.activeVoiceSource.stop();
+      } catch {
+        // ignore
+      }
+      this.activeVoiceSource = null;
+      this.activeVoiceId = null;
+    }
+    this.buffers.clear();
+    this.pendingLoads.clear();
+    this.retainedEncounterVoices.clear();
+    this.evictAfterPlayback.clear();
+    if (this.ctx) {
+      const ctx = this.ctx;
+      this.ctx = null;
+      if (typeof ctx.close === 'function') {
+        void ctx.close().catch(() => {});
+      }
+    }
   }
 
   getVolumes(): AudioMixerVolumes {
@@ -168,7 +240,7 @@ export class BoothAudioEngine {
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (this.disposed || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
@@ -216,12 +288,16 @@ export class BoothAudioEngine {
   }
 
   async unlock(): Promise<void> {
+    if (this.disposed) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
       await ctx.resume().catch(() => {});
     }
-    await this.preload();
+    void this.preload();
+    if (this.ambientReadyPromise) {
+      await this.ambientReadyPromise;
+    }
     this.startAmbientLoops();
   }
 
@@ -237,33 +313,86 @@ export class BoothAudioEngine {
     }
   }
 
-  private async loadAllBuffers(): Promise<void> {
+  private async runDecodeBounded<T>(job: () => Promise<T>): Promise<T> {
+    if (this.decodeInFlight < MAX_AUDIO_DECODE_CONCURRENCY) {
+      this.decodeInFlight++;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.decodeWaiters.push(resolve);
+      });
+    }
+    try {
+      return await job();
+    } finally {
+      const next = this.decodeWaiters.shift();
+      if (next) next();
+      else this.decodeInFlight--;
+    }
+  }
+
+  private loadBuffer(
+    key: string,
+    url: string,
+    shouldRetain: () => boolean,
+  ): Promise<AudioBuffer | null> {
+    const existing = this.buffers.get(key);
+    if (existing) return Promise.resolve(existing);
+    const pending = this.pendingLoads.get(key);
+    if (pending) return pending;
+
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || this.disposed) return Promise.resolve(null);
 
-    const entries: Array<[string, string]> = [
-      ...SFX_FILES.map((k): [string, string] => [`sfx:${k}`, `./audio/${k}.mp3`]),
-      ...VOICE_FILES.map((k): [string, string] => [`voice:${k}`, `./audio/voices/${k}.mp3`]),
-    ];
-
-    await Promise.all(
-      entries.map(async ([key, url]) => {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) return;
-          const arr = await res.arrayBuffer();
-          const buf = await ctx.decodeAudioData(arr);
+    const task = this.runDecodeBounded(async (): Promise<AudioBuffer | null> => {
+      if (this.disposed || !this.ctx) return null;
+      try {
+        const res = await fetch(url);
+        if (!res.ok || this.disposed) return null;
+        const arr = await res.arrayBuffer();
+        if (this.disposed || !this.ctx) return null;
+        const buf = await this.ctx.decodeAudioData(arr);
+        if (!this.disposed && shouldRetain()) {
           this.buffers.set(key, buf);
           this.loadedCount++;
-        } catch {
-          // Graceful fallback in headless/offline environments
         }
-      }),
+        return buf;
+      } catch {
+        // Graceful fallback in headless/offline environments
+        return null;
+      }
+    }).finally(() => {
+      this.pendingLoads.delete(key);
+    });
+
+    this.pendingLoads.set(key, task);
+    return task;
+  }
+
+  private loadVoiceBuffer(id: string): Promise<AudioBuffer | null> {
+    const key = `voice:${id}`;
+    return this.loadBuffer(
+      key,
+      `./audio/voices/${id}.mp3`,
+      () => PERSISTENT_VOICE_SET.has(id) || this.retainedEncounterVoices.has(id),
     );
+  }
+
+  private async loadCoreBuffers(): Promise<void> {
+    const ambientTasks = AMBIENT_LOOP_FILES.map((k) =>
+      this.loadBuffer(`sfx:${k}`, `./audio/${k}.mp3`, () => true),
+    );
+    this.ambientReadyPromise = Promise.all(ambientTasks).then(() => undefined);
+
+    const coreTasks: Array<Promise<AudioBuffer | null>> = [
+      ...CORE_DISPATCH_VOICES.map((k) => this.loadVoiceBuffer(k)),
+      ...CORE_SFX_FILES.map((k) => this.loadBuffer(`sfx:${k}`, `./audio/${k}.mp3`, () => true)),
+    ];
+    await Promise.all([this.ambientReadyPromise, ...coreTasks]);
   }
 
   private startAmbientLoops(): void {
     if (
+      this.disposed ||
       this.loopsStarted ||
       !this.ctx ||
       !this.rainMuffleFilter ||
@@ -396,6 +525,7 @@ export class BoothAudioEngine {
   /**
    * Plays an ElevenLabs spoken line routed through authentic VHF dispatch radio or
    * weather-beaten tollbooth speaker intercom DSP (bandpass + soft clip + optional mimic pitch creep!).
+   * Streams and decodes on demand if prefetching for this encounter has not finished yet.
    */
   playVoice(
     id: string,
@@ -404,19 +534,65 @@ export class BoothAudioEngine {
     rate = 1.0,
     pan = 0,
   ): void {
-    if (!this.ctx || !this.voiceBus || this.muted) return;
-    const buf = this.buffers.get(`voice:${id}`);
-    if (!buf) return;
+    if (this.disposed || !this.ctx || !this.voiceBus || this.muted) return;
+    const reqToken = ++this.voiceRequestToken;
 
+    const existing = this.buffers.get(`voice:${id}`);
+    if (existing) {
+      this.startVoiceBuffer(id, existing, mode, distorted, rate, pan);
+      return;
+    }
+    void this.playVoiceAfterLoad(id, reqToken, mode, distorted, rate, pan);
+  }
+
+  private async playVoiceAfterLoad(
+    id: string,
+    reqToken: number,
+    mode: 'dispatch' | 'intercom',
+    distorted: boolean,
+    rate: number,
+    pan: number,
+  ): Promise<void> {
+    const loaded = await this.loadVoiceBuffer(id);
+    if (!loaded || this.disposed || this.muted || this.voiceRequestToken !== reqToken) return;
+    this.startVoiceBuffer(id, loaded, mode, distorted, rate, pan);
+  }
+
+  private stopActiveVoice(): void {
+    const prevId = this.activeVoiceId;
     if (this.activeVoiceSource) {
+      const prevSrc = this.activeVoiceSource;
+      this.activeVoiceSource = null;
+      this.activeVoiceId = null;
       try {
-        this.activeVoiceSource.stop();
+        prevSrc.stop();
       } catch {
         // ignore
       }
-      this.activeVoiceSource = null;
     }
+    if (prevId) {
+      this.finalizeDeferredEviction(prevId);
+    }
+  }
 
+  private finalizeDeferredEviction(id: string): void {
+    if (!this.evictAfterPlayback.has(id)) return;
+    this.evictAfterPlayback.delete(id);
+    if (!PERSISTENT_VOICE_SET.has(id) && !this.retainedEncounterVoices.has(id)) {
+      this.buffers.delete(`voice:${id}`);
+    }
+  }
+
+  private startVoiceBuffer(
+    id: string,
+    buf: AudioBuffer,
+    mode: 'dispatch' | 'intercom',
+    distorted: boolean,
+    rate: number,
+    pan: number,
+  ): void {
+    if (this.disposed || !this.ctx || !this.voiceBus || this.muted) return;
+    this.stopActiveVoice();
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = distorted ? Math.min(0.91, rate * 0.91) : rate;
@@ -456,10 +632,13 @@ export class BoothAudioEngine {
     }
 
     this.activeVoiceSource = src;
+    this.activeVoiceId = id;
     src.addEventListener('ended', () => {
       if (this.activeVoiceSource === src) {
         this.activeVoiceSource = null;
+        this.activeVoiceId = null;
       }
+      this.finalizeDeferredEviction(id);
     });
     src.start();
   }

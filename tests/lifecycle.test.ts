@@ -3,7 +3,9 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { bloomSize, createBoothPostPipeline } from '../src/render/post-pipeline.ts';
 import {
+  collectClonedRigDisposables,
   createRenderLifecycle,
+  disposeObjectResources,
   type DisposableOwner,
   type DocumentLike,
   type EventTargetLike,
@@ -499,4 +501,91 @@ test('createBoothPostPipeline applies bloomSize at construction and setSize whil
     if (prevImage === undefined) delete g.Image;
     else g.Image = prevImage;
   }
+});
+
+test('disposeObjectResources and collectClonedRigDisposables dispose unique Skeleton.boneTexture and InstancedMesh once', () => {
+  const bone = new THREE.Bone();
+  const sharedSkeleton = new THREE.Skeleton([bone]);
+  sharedSkeleton.boneTexture = new THREE.DataTexture(new Float32Array(16), 4, 1, THREE.RGBAFormat, THREE.FloatType);
+
+  let skelDisposes = 0;
+  let boneTexDisposes = 0;
+  const origSkelDispose = sharedSkeleton.dispose.bind(sharedSkeleton);
+  sharedSkeleton.dispose = () => {
+    skelDisposes++;
+    origSkelDispose();
+  };
+  const origTexDispose = sharedSkeleton.boneTexture.dispose.bind(sharedSkeleton.boneTexture);
+  sharedSkeleton.boneTexture.dispose = () => {
+    boneTexDisposes++;
+    origTexDispose();
+  };
+
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const matA = new THREE.MeshStandardMaterial();
+  const matB = new THREE.MeshStandardMaterial();
+  let matADisposes = 0;
+  let matBDisposes = 0;
+  const origMatA = matA.dispose.bind(matA);
+  matA.dispose = () => {
+    matADisposes++;
+    origMatA();
+  };
+  const origMatB = matB.dispose.bind(matB);
+  matB.dispose = () => {
+    matBDisposes++;
+    origMatB();
+  };
+
+  // Two SkinnedMeshes sharing the same Skeleton (mirrors MakeHuman multi-part rigs)
+  const smA = new THREE.SkinnedMesh(geo, matA);
+  smA.bind(sharedSkeleton);
+  const smB = new THREE.SkinnedMesh(geo, matB);
+  smB.bind(sharedSkeleton);
+
+  const rig = new THREE.Group();
+  rig.add(bone, smA, smB);
+
+  const tracked = collectClonedRigDisposables(rig);
+  assert.equal(tracked.length, 3, 'expected 1 unique skeleton + 2 unique materials');
+  for (const d of tracked) d.dispose();
+  assert.equal(skelDisposes, 1, 'shared skeleton must be disposed exactly once on encounter swap');
+  assert.equal(boneTexDisposes, 1, 'Skeleton.boneTexture must be freed on encounter swap');
+  assert.equal(matADisposes, 1);
+  assert.equal(matBDisposes, 1);
+
+  // Verify disposeObjectResources disposes unique skeletons AND InstancedMesh buffers
+  const bone2 = new THREE.Bone();
+  const skel2 = new THREE.Skeleton([bone2]);
+  skel2.boneTexture = new THREE.DataTexture(new Float32Array(16), 4, 1, THREE.RGBAFormat, THREE.FloatType);
+  let skel2Disposes = 0;
+  const origSkel2 = skel2.dispose.bind(skel2);
+  skel2.dispose = () => {
+    skel2Disposes++;
+    origSkel2();
+  };
+
+  const geo2 = new THREE.BoxGeometry(1, 1, 1);
+  const mat2 = new THREE.MeshStandardMaterial();
+  const sm2a = new THREE.SkinnedMesh(geo2, mat2);
+  sm2a.bind(skel2);
+  const sm2b = new THREE.SkinnedMesh(geo2, mat2);
+  sm2b.bind(skel2);
+
+  const inst = new THREE.InstancedMesh(geo2, mat2, 3);
+  let instDisposes = 0;
+  const origInstDispose = inst.dispose.bind(inst);
+  inst.dispose = () => {
+    instDisposes++;
+    origInstDispose();
+  };
+
+  const root = new THREE.Group();
+  root.add(bone2, sm2a, sm2b, inst);
+  disposeObjectResources(root);
+
+  assert.equal(skel2Disposes, 1, 'disposeObjectResources must dispose each unique skeleton once');
+  assert.equal(skel2.boneTexture, null, 'skeleton.dispose() must clear boneTexture');
+  assert.equal(instDisposes, 1, 'disposeObjectResources must dispose InstancedMesh instance buffers');
+  geo.dispose();
 });

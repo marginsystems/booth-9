@@ -120,6 +120,7 @@ function makeWarningPlacardTexture(
 
 export interface AnalogGaugeBinnacle {
   group: THREE.Group;
+  dynamicObjects: readonly THREE.Object3D[];
   update: (params: {
     battery01: number;
     floodHeat: number;
@@ -383,6 +384,7 @@ export function createAnalogGaugeBinnacle(): AnalogGaugeBinnacle {
 
   return {
     group,
+    dynamicObjects: dials.map((d) => d.needlePivot),
     update({ battery01, floodHeat, deadboltHeat, breakerTripped }) {
       const vals = [
         breakerTripped ? 0.04 : Math.max(0, Math.min(1, battery01)),
@@ -451,6 +453,7 @@ export function createCoiledHandsetCord(): THREE.Mesh {
 export interface MachinedMagLockSystem {
   group: THREE.Group;
   hitMeshes: THREE.Object3D[];
+  dynamicObjects: readonly THREE.Object3D[];
   update: (params: {
     time: number;
     locked: boolean;
@@ -607,6 +610,7 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
   return {
     group,
     hitMeshes: [chassis, slideBar, core, knobHead],
+    dynamicObjects: [slideGroup],
     update({ time, locked, heat, overheated, breakerTripped }) {
       slideGroup.position.x = THREE.MathUtils.lerp(slideGroup.position.x, locked ? -0.068 : 0.022, 0.24);
       const glowHeat = breakerTripped ? 0 : Math.max(0, (heat - 0.35) / 0.65);
@@ -638,6 +642,7 @@ export function createMachinedMagLockAssembly(): MachinedMagLockSystem {
 export interface MachinedBreakerSystem {
   group: THREE.Group;
   hitMeshes: THREE.Object3D[];
+  dynamicObjects: readonly THREE.Object3D[];
   update: (params: {
     time: number;
     breakerTripped: boolean;
@@ -834,6 +839,7 @@ export function createMachinedBreakerAssembly(
   return {
     group,
     hitMeshes: [backplate, grip, armL, armR],
+    dynamicObjects: [leverPivot],
     update({ time, breakerTripped, breakerResetProgress }) {
       const targetAngle = breakerTripped
         ? THREE.MathUtils.lerp(-0.68, 0.58, breakerResetProgress)

@@ -17,6 +17,7 @@ export interface LiveFeedsRenderParams {
   channel: CrtChannel;
   station: CameraStation;
   breakerTripped: boolean;
+  shutterPos?: number;
   time: number;
   carX: number;
   carVisible: boolean;
@@ -147,10 +148,13 @@ export function createBoothLiveFeeds(
   const crtHudCtx = getCanvas2d(crtHudCanvas);
   const crtHudTex = new THREE.CanvasTexture(crtHudCanvas);
   crtHudTex.colorSpace = THREE.SRGBColorSpace;
+  crtHudTex.generateMipmaps = false;
+  crtHudTex.minFilter = THREE.LinearFilter;
+  crtHudTex.magFilter = THREE.LinearFilter;
   let lastCrtHudKey = '';
 
-  const redrawCrtHud = (channel: CrtChannel, clockLabel: string, breakerTripped: boolean, recOn: boolean) => {
-    const key = `${channel}|${clockLabel}|${breakerTripped ? 1 : 0}|${recOn ? 1 : 0}`;
+  const redrawCrtHud = (channel: CrtChannel, clockLabel: string, breakerTripped: boolean) => {
+    const key = `${channel}|${clockLabel}|${breakerTripped ? 1 : 0}`;
     if (key === lastCrtHudKey) return;
     lastCrtHudKey = key;
     const ctx = crtHudCtx;
@@ -173,12 +177,6 @@ export function createBoothLiveFeeds(
       return;
     }
 
-    if (recOn) {
-      ctx.fillStyle = '#ff3329';
-      ctx.beginPath();
-      ctx.arc(22, 22, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.fillStyle = channel === 'rear' ? '#8cffb0' : '#f2f7f4';
     ctx.font = '800 13px "Courier New", monospace';
     ctx.textAlign = 'left';
@@ -229,6 +227,7 @@ export function createBoothLiveFeeds(
       uTime: { value: 0 },
       uMode: { value: 0 },
       uStatic: { value: 0 },
+      uRecEnabled: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -243,6 +242,7 @@ export function createBoothLiveFeeds(
       uniform float uTime;
       uniform float uMode;
       uniform float uStatic;
+      uniform float uRecEnabled;
       varying vec2 vUv;
 
       float hash12(vec2 p) {
@@ -286,6 +286,12 @@ export function createBoothLiveFeeds(
 
         vec4 hud = texture2D(tHud, uv);
         col = mix(col, hud.rgb * 1.15, hud.a * 0.92);
+
+        // Render blinking red REC indicator directly in GLSL to avoid 2 Hz CanvasTexture uploads
+        vec2 hudPx = vec2(uv.x * 320.0, (1.0 - uv.y) * 240.0);
+        float recBlink = 1.0 - step(1.0, mod(floor(uTime * 2.0), 2.0));
+        float recAlpha = (1.0 - smoothstep(4.2, 5.2, length(hudPx - vec2(22.0, 22.0)))) * recBlink * uRecEnabled;
+        col = mix(col, vec3(1.0, 0.033, 0.022) * 1.15, recAlpha * 0.92);
 
         float vig = smoothstep(1.40, 0.45, length(cUv));
         col *= vig;
@@ -465,6 +471,7 @@ export function createBoothLiveFeeds(
         channel,
         station,
         breakerTripped,
+        shutterPos = 0,
         time,
         carX,
         carVisible,
@@ -479,8 +486,9 @@ export function createBoothLiveFeeds(
       crtScreenMat.uniforms.uTime.value = time;
       crtScreenMat.uniforms.uMode.value = channel === 'thermal' ? 0 : channel === 'rear' ? 1 : 2;
       crtScreenMat.uniforms.uStatic.value = breakerTripped ? 0.90 : 0.0;
+      crtScreenMat.uniforms.uRecEnabled.value = breakerTripped ? 0.0 : 1.0;
       mirrorShaderMat.uniforms.uTime.value = time;
-      redrawCrtHud(channel, clockLabel, breakerTripped, Math.floor(time * 2) % 2 === 0);
+      redrawCrtHud(channel, clockLabel, breakerTripped);
 
       const driverWorldX = carX - driverWindowLocalZ;
       const driverWorldZ = manifest.anchors.laneZ + driverLocalX;
@@ -508,7 +516,12 @@ export function createBoothLiveFeeds(
         }
       }
 
-      if (station !== 'rear' && frameTicker % LOOK.feedEvery === LOOK.feedEvery / 2 && isSeen(mirrorGlass, camera)) {
+      if (
+        station !== 'rear' &&
+        shutterPos < 0.99 &&
+        frameTicker % LOOK.feedEvery === LOOK.feedEvery / 2 &&
+        isSeen(mirrorGlass, camera)
+      ) {
         mirrorCam.position.set(mx, Math.max(my, cabinFocusY + 0.22), mz);
         mirrorCam.lookAt(
           carVisible ? THREE.MathUtils.clamp(driverWorldX, -1.4, 1.4) : 0.25,

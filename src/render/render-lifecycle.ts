@@ -64,18 +64,27 @@ function collectMaterialTextures(material: THREE.Material, textures: Set<THREE.T
 }
 
 /**
- * Traverses an Object3D subtree and disposes every unique geometry, material,
- * standard material texture, and ShaderMaterial uniform texture exactly once.
+ * Traverses an Object3D subtree and disposes every unique skeleton (`boneTexture`),
+ * instanced mesh buffer, geometry, material, standard material texture, and
+ * ShaderMaterial uniform texture exactly once.
  */
 export function disposeObjectResources(
   root: THREE.Object3D,
   extraTextures: ReadonlyArray<unknown> = [],
 ): void {
+  const skeletons = new Set<THREE.Skeleton>();
+  const instancedMeshes = new Set<THREE.InstancedMesh>();
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>();
 
   root.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh && obj.skeleton) {
+      skeletons.add(obj.skeleton);
+    }
+    if (obj instanceof THREE.InstancedMesh) {
+      instancedMeshes.add(obj);
+    }
     const maybeGeo = (obj as { geometry?: unknown }).geometry;
     if (maybeGeo instanceof THREE.BufferGeometry) {
       geometries.add(maybeGeo);
@@ -100,9 +109,31 @@ export function disposeObjectResources(
     }
   }
 
+  for (const skel of skeletons) skel.dispose();
+  for (const inst of instancedMeshes) inst.dispose();
   for (const tex of textures) tex.dispose();
   for (const mat of materials) mat.dispose();
   for (const geo of geometries) geo.dispose();
+}
+
+/**
+ * Collects unique cloned materials and `THREE.Skeleton` instances from a cloned character
+ * or encounter rig so swapping encounters frees every `Skeleton.boneTexture` and material.
+ */
+export function collectClonedRigDisposables(root: THREE.Object3D): Array<{ dispose: () => void }> {
+  const skeletons = new Set<THREE.Skeleton>();
+  const materials = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh && obj.skeleton) {
+      skeletons.add(obj.skeleton);
+    }
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m) materials.add(m);
+    }
+  });
+  return [...skeletons, ...materials];
 }
 
 /**

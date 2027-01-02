@@ -683,13 +683,23 @@ export function createAtmosphereFxSystem(
       splashUniforms.uCarLights.value = lightsVal;
       splashUniforms.uFlood.value = floodVal;
 
-      plumeUniforms.uTime.value = time;
-      plumeUniforms.uCarX.value = carX;
-      plumeUniforms.uCarSpeed.value = carSpeed;
-      plumeUniforms.uCarVisible.value = carVisible ? 1.0 : 0.0;
+      plumeMesh.visible = carVisible;
+      if (carVisible) {
+        plumeUniforms.uTime.value = time;
+        plumeUniforms.uCarX.value = carX;
+        plumeUniforms.uCarSpeed.value = carSpeed;
+        plumeUniforms.uCarVisible.value = 1.0;
+      } else {
+        plumeUniforms.uCarVisible.value = 0.0;
+      }
 
-      sparkUniforms.uTime.value = time;
-      sparkUniforms.uActive.value = breakerTripped ? 1.0 : 0.0;
+      sparkMesh.visible = breakerTripped;
+      if (breakerTripped) {
+        sparkUniforms.uTime.value = time;
+        sparkUniforms.uActive.value = 1.0;
+      } else {
+        sparkUniforms.uActive.value = 0.0;
+      }
     },
     dispose() {
       for (const d of disposables) d.dispose();

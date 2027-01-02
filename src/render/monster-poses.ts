@@ -3,7 +3,9 @@ import {
   AXIS_X,
   AXIS_Z,
   aimBoneToWorldTarget,
+  appendRigAxisRotation,
   applyRigSpaceRotation,
+  applyWorldDeltaRotation,
   findBone,
   findObj,
   solveTwoBoneArmIK,
@@ -13,6 +15,7 @@ const _pA = new THREE.Vector3();
 const _desDir = new THREE.Vector3();
 const _aimTarget = new THREE.Vector3();
 const _qRig = new THREE.Quaternion();
+const _qHeadDelta = new THREE.Quaternion();
 
 const _barrierPoleL = new THREE.Vector3();
 const _barrierPoleR = new THREE.Vector3();
@@ -54,6 +57,7 @@ export function poseCrouchedStowawayRig(rig: THREE.Object3D): void {
   if (spine2) applyRigSpaceRotation(spine2, rig, AXIS_X, 0.16);
   if (neck) applyRigSpaceRotation(neck, rig, AXIS_X, -0.26);
   if (head) applyRigSpaceRotation(head, rig, AXIS_X, -0.22);
+  rig.updateMatrixWorld(true);
 
   rig.getWorldQuaternion(_qRig);
   if (lThigh && lShin) {
@@ -193,8 +197,12 @@ export function poseMonsterAgainstBarrier(
   rig.updateMatrixWorld(true);
 
   if (cache.head && (Math.abs(headRoll) > 1e-4 || Math.abs(headPitch) > 1e-4)) {
-    if (Math.abs(headPitch) > 1e-4) applyRigSpaceRotation(cache.head, rig, AXIS_X, headPitch);
-    if (Math.abs(headRoll) > 1e-4) applyRigSpaceRotation(cache.head, rig, AXIS_Z, headRoll);
+    rig.getWorldQuaternion(_qRig);
+    _qHeadDelta.identity();
+    let changed = false;
+    if (Math.abs(headPitch) > 1e-4 && appendRigAxisRotation(_qHeadDelta, _qRig, AXIS_X, headPitch)) changed = true;
+    if (Math.abs(headRoll) > 1e-4 && appendRigAxisRotation(_qHeadDelta, _qRig, AXIS_Z, headRoll)) changed = true;
+    if (changed) applyWorldDeltaRotation(cache.head, _qHeadDelta, rig);
   }
 
   _barrierSide.crossVectors(outwardNormal, _barrierUp);

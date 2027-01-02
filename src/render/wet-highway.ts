@@ -18,6 +18,11 @@ import {
   makeShutterTexture,
   tuneMoodyScenery,
 } from './highway-props.ts';
+import {
+  buildInstancedScenery,
+  mergeStaticGeometries,
+  type SceneryPlacement,
+} from './static-scene.ts';
 import { createLampHaloMesh, createLampPoolMesh } from './vehicle-headlights.ts';
 
 export { embankmentHeight } from './highway-props.ts';
@@ -28,6 +33,7 @@ interface WetHighwaySystem {
   shutterMesh: THREE.Mesh;
   sideShutterLeftMesh: THREE.Mesh;
   sideShutterRightMesh: THREE.Mesh;
+  dynamicObjects: readonly THREE.Object3D[];
   laneSignMat: THREE.MeshBasicMaterial;
   setLaneSign: (mode: 'open' | 'stop' | 'closed') => void;
   update: (params: {
@@ -461,6 +467,27 @@ export async function createWetHighwaySystem(
   tuneMoodyScenery(deadTreeA, 0.48, 0.64, 0.42);
   tuneMoodyScenery(utilityPole, 0.62, 0.72, 0.44);
 
+  const sceneryPlacements = new Map<THREE.Object3D, SceneryPlacement[]>();
+  const queueScenery = (
+    proto: THREE.Object3D | null,
+    x: number,
+    y: number,
+    z: number,
+    scaleX: number,
+    scaleY: number,
+    scaleZ: number,
+    yaw = 0,
+    tiltX = 0,
+    tiltZ = 0,
+  ) => {
+    if (!proto) return;
+    let list = sceneryPlacements.get(proto);
+    if (!list) {
+      list = [];
+      sceneryPlacements.set(proto, list);
+    }
+    list.push({ x, y, z, scaleX, scaleY, scaleZ, yaw, tiltX, tiltZ });
+  };
   const placeClone = (
     proto: THREE.Object3D | null,
     x: number,
@@ -471,34 +498,16 @@ export async function createWetHighwaySystem(
     tiltX = 0,
     tiltZ = 0,
   ) => {
-    if (!proto) return;
-    const c = proto.clone(true);
-    c.position.set(x, y, z);
-    c.scale.setScalar(scale);
-    c.rotation.set(tiltX, yaw, tiltZ);
-    group.add(c);
+    queueScenery(proto, x, y, z, scale, scale, scale, yaw, tiltX, tiltZ);
   };
 
   // A. Continuous Photogrammetry Coastal Basalt Road-Cut Cliff Wall cleanly behind the Route 1 concrete retaining wall!
   //    Single seamless 48 m hero cliff centered at x=0, z=-10.6 (frontmost edge z=-8.2 > 2.2 m behind retaining wall z=-5.92 -> ZERO clipping!)
   //    Natural road-cut height (crest ~y=4.2 m) so utility poles, sagging power lines & dense misty evergreens tower cleanly above!
   if (coastalCliff) {
-    const heroCliff = coastalCliff.clone(true);
-    heroCliff.position.set(0.0, 0.58, -10.6);
-    heroCliff.scale.set(1.12, 0.74, 0.92);
-    group.add(heroCliff);
-
-    const upperCliffL = coastalCliff.clone(true);
-    upperCliffL.position.set(-14.0, 1.65, -15.4);
-    upperCliffL.scale.set(0.95, 0.95, 0.95);
-    upperCliffL.rotation.y = 0.06;
-    group.add(upperCliffL);
-
-    const upperCliffR = coastalCliff.clone(true);
-    upperCliffR.position.set(16.0, 1.55, -15.8);
-    upperCliffR.scale.set(0.95, 0.95, 0.95);
-    upperCliffR.rotation.y = -0.05;
-    group.add(upperCliffR);
+    queueScenery(coastalCliff, 0.0, 0.58, -10.6, 1.12, 0.74, 0.92);
+    queueScenery(coastalCliff, -14.0, 1.65, -15.4, 0.95, 0.95, 0.95, 0.06);
+    queueScenery(coastalCliff, 16.0, 1.55, -15.8, 0.95, 0.95, 0.95, -0.05);
 
     // Rear alley cliff framing CAM-02 & rear door peephole
     placeClone(coastalCliff, 0.0, 0.25, 11.4, 0.78, Math.PI, 0.0, 0.0);
@@ -577,6 +586,7 @@ export async function createWetHighwaySystem(
     placeClone(utilityPole, poleXs[i], poleBaseYs[i], poleZ, poleScale, i % 2 === 0 ? 0.03 : -0.03);
   }
   const wireMat = new THREE.MeshBasicMaterial({ color: 0x090e14 });
+  const wireGeos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < poleXs.length - 1; i++) {
     const x0 = poleXs[i];
     const x1 = poleXs[i + 1];
@@ -590,8 +600,17 @@ export async function createWetHighwaySystem(
         new THREE.Vector3(midX, midY, poleZ + dz),
         new THREE.Vector3(x1, y1 + dy, poleZ + dz),
       );
-      const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.015, 4, false), wireMat);
-      group.add(wireMesh);
+      wireGeos.push(new THREE.TubeGeometry(curve, 16, 0.015, 4, false));
+    }
+  }
+  const mergedWireGeo = mergeStaticGeometries(wireGeos);
+  if (mergedWireGeo) {
+    const wireMesh = new THREE.Mesh(mergedWireGeo, wireMat);
+    wireMesh.name = 'CatenaryPowerLines';
+    group.add(wireMesh);
+  } else {
+    for (const g of wireGeos) {
+      group.add(new THREE.Mesh(g, wireMat));
     }
   }
 
@@ -659,6 +678,13 @@ export async function createWetHighwaySystem(
     placeClone(delinProto, dx, -0.02, -4.25, 0.85, 0);
   }
 
+  for (const [proto, placements] of sceneryPlacements) {
+    const batches = buildInstancedScenery(proto, placements);
+    if (batches.length > 0) {
+      group.add(...batches);
+    }
+  }
+
   // Distant coastal red radio tower blinking high above the dark mountain pine ridge!
   const towerPole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.06, 0.15, 22, 8),
@@ -687,6 +713,7 @@ export async function createWetHighwaySystem(
     shutterMesh,
     sideShutterLeftMesh,
     sideShutterRightMesh,
+    dynamicObjects: [gateArmPivot, shutterMesh, sideShutterLeftMesh, sideShutterRightMesh, towerBeacon],
     laneSignMat,
     setLaneSign(mode) {
       if (mode === lastLaneMode) return;

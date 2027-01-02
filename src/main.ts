@@ -22,18 +22,19 @@ import { DownloadProgress, filesToLoad, trackDownloads } from './render/load-pro
 import { loadTimes, showLoadTimes, timeStep, watchFreezes } from './render/load-times.ts';
 import { createBoothPostPipeline } from './render/post-pipeline.ts';
 import { createRenderLifecycle, disposeObjectResources } from './render/render-lifecycle.ts';
+import { freezeStaticSubtree } from './render/static-scene.ts';
 import {
   createVehicleSystem,
   LAYER_HIDE_IN_MIRROR,
   LAYER_MAIN,
 } from './render/vehicle-controller.ts';
-import { keepShaders, letPageDraw, warmUpInParts } from './render/warm-up.ts';
+import { keepShaders, letPageDraw, selectWarmupEncounters, warmUpInParts } from './render/warm-up.ts';
 import { createWetHighwaySystem } from './render/wet-highway.ts';
 import { EXTRA_ANOMALY_ENCOUNTERS, EXTRA_SAFE_ENCOUNTERS, SHIFT_ENCOUNTERS } from './sim/encounters.ts';
 import { SHIFT_CONFIG } from './sim/shift-config.ts';
 import { generateShiftDeck, resolveShiftSeed } from './sim/shift-deck.ts';
 import { ShiftSim } from './sim/shift-sim.ts';
-import type { BoothManifest, CameraStation } from './sim/types.ts';
+import type { BoothManifest, CameraStation, CarPhase, EncounterSpec, ShiftRuleEntry } from './sim/types.ts';
 import { BoothHud, type StartShiftRequest } from './ui/hud.ts';
 
 const EXTERIOR_SFX = new Set([
@@ -47,6 +48,14 @@ const EXTERIOR_SFX = new Set([
 
 /** Sounds the monsters make: their pitch is REMIX.sounds.monsterPitch. */
 const MONSTER_SFX = new Set(['glass_scratch', 'wet_footsteps_prowl', 'door_pound_steel', 'breach_jumpscare']);
+
+function collectEncounterVoiceIds(enc: EncounterSpec): string[] {
+  const ids: string[] = [];
+  if (enc.preDispatch?.audio) ids.push(enc.preDispatch.audio);
+  if (enc.greetAudio) ids.push(enc.greetAudio);
+  if (enc.askAudio) ids.push(enc.askAudio);
+  return ids;
+}
 
 /** File sizes under public/, written in by vite.config.ts. */
 declare const __BOOT_ASSET_SIZES__: Record<string, number>;
@@ -121,18 +130,41 @@ async function boot(): Promise<void> {
 
   const sim = new ShiftSim();
   const audio = new BoothAudioEngine();
+  lifecycle.addOwner(audio);
 
   let activeStationAction: ((a: InteractAction) => void) | null = null;
   let activeLookAt: ((st: CameraStation) => void) | null = null;
   let activeBreakerHold: ((holding: boolean) => void) | null = null;
   let frostLevel = 0;
+  let activeEncounterVoiceIds: string[] = [];
+
+  const scoreCache = {
+    mode: '' as string,
+    nightmare: false,
+    endless: false,
+    vehiclesProcessed: -1,
+    correctApprovals: -1,
+    correctDenials: -1,
+    breachesSurvived: -1,
+    anomaliesMissed: -1,
+    civiliansDenied: -1,
+  };
 
   const beginShift = (req: StartShiftRequest) => {
     resetOwaReporter();
+    scoreCache.mode = '';
     frostLevel = 0;
+    if (activeEncounterVoiceIds.length > 0) {
+      audio.evictVoices(activeEncounterVoiceIds);
+      activeEncounterVoiceIds = [];
+    }
     const { seed, shiftCode } = resolveShiftSeed(req.seedCode);
     const guided = req.guidedTutorial && !req.nightmare && !req.endless;
     const deck = generateShiftDeck({ guidedTutorial: guided, endless: req.endless, seed });
+    if (deck.length > 0) {
+      activeEncounterVoiceIds = collectEncounterVoiceIds(deck[0]);
+      void audio.prefetchEncounterVoices(activeEncounterVoiceIds);
+    }
     sim.startShift(req.endless, guided, deck, {
       nightmare: req.nightmare,
       seed,
@@ -186,11 +218,6 @@ async function boot(): Promise<void> {
   let timed = timeStep('download and unpack');
   hud.setLoadProgress(2, 'OPENING ROUTE 1...');
 
-  const manifest: BoothManifest = await (await fetch('./booth_manifest.json')).json();
-  if (lifecycle.isDisposed()) return;
-  const bounceLight = createBoothBounceLightSystem(manifest);
-  lifecycle.addOwner(bounceLight);
-
   const loaders = createAssetLoaders(renderer);
   let loadersDisposed = false;
   const disposeLoaders = () => {
@@ -211,11 +238,41 @@ async function boot(): Promise<void> {
   trackDownloads(loaders.textures, downloads, countedOnArrival);
   trackDownloads(rgbeLoader, downloads);
 
-  // Everything downloads at once: one round after another left the bar standing still
+  // Start manifest-independent boot assets immediately in parallel with booth_manifest.json
+  const manifestPromise: Promise<BoothManifest> = fetch('./booth_manifest.json').then((res) => {
+    if (!res.ok) throw new Error(`Failed to load booth_manifest.json (${res.status})`);
+    return res.json() as Promise<BoothManifest>;
+  });
+  const envTexPromise = rgbeLoader.loadAsync('./hdr/env_booth.hdr');
+  const boothGltfPromise = loaders.models.loadAsync('./models/booth_world.glb');
+  // Prevent premature unhandledrejection if an early asset fails before manifestPromise settles
+  void envTexPromise.catch(() => undefined);
+  void boothGltfPromise.catch(() => undefined);
+
+  const cleanupEarlyBootPromises = () => {
+    void envTexPromise.then((t) => t.dispose(), () => {});
+    void boothGltfPromise.then((g) => disposeObjectResources(g.scene), () => {});
+  };
+
+  let manifest: BoothManifest;
+  try {
+    manifest = await manifestPromise;
+  } catch (err) {
+    cleanupEarlyBootPromises();
+    throw err;
+  }
+  if (lifecycle.isDisposed()) {
+    cleanupEarlyBootPromises();
+    return;
+  }
+  const bounceLight = createBoothBounceLightSystem(manifest);
+  lifecycle.addOwner(bounceLight);
+
+  // Everything else downloads at once now that manifest anchors & lightmaps are known
   const [envTex, lightmaps, boothGltf, highway, vehicles] = await Promise.all([
-    rgbeLoader.loadAsync('./hdr/env_booth.hdr'),
+    envTexPromise,
     loadBoothLightMaps(manifest, loaders.textures, renderer.capabilities.getMaxAnisotropy()),
-    loaders.models.loadAsync('./models/booth_world.glb'),
+    boothGltfPromise,
     createWetHighwaySystem(manifest, loaders.models, loaders.textures),
     createVehicleSystem(scene, loaders.models, manifest.anchors.laneZ, (root) => bounceLight.attach(root)),
   ]);
@@ -304,7 +361,12 @@ async function boot(): Promise<void> {
   const interiorBounceStats = bounceLight.interiorStats();
   const post = createBoothPostPipeline(renderer, scene, camera, lowPowerSoftwareGl);
   lifecycle.addOwner(post);
-  void audio.preload();
+
+  // Bake final static matrices once and freeze static booth, highway & desk subtrees
+  scene.updateMatrixWorld(true);
+  freezeStaticSubtree(boothRoot);
+  freezeStaticSubtree(highway.group, new Set(highway.dynamicObjects));
+  freezeStaticSubtree(hardware.group, new Set(hardware.dynamicObjects));
   timed();
 
   const [eyeX, eyeY, eyeZ] = manifest.anchors.eye;
@@ -420,12 +482,18 @@ async function boot(): Promise<void> {
     };
     await warmUp('the booth', scene, (share) => hud.setLoadProgress(loadedAt + 26 * share, warming));
     await warmUp('the picture effects', post.effects, () => hud.setLoadProgress(89, warming));
-    const cars = [...SHIFT_ENCOUNTERS.slice(1), ...EXTRA_SAFE_ENCOUNTERS, ...EXTRA_ANOMALY_ENCOUNTERS];
+    const cars = selectWarmupEncounters(SHIFT_ENCOUNTERS[0], [
+      ...SHIFT_ENCOUNTERS.slice(1),
+      ...EXTRA_SAFE_ENCOUNTERS,
+      ...EXTRA_ANOMALY_ENCOUNTERS,
+    ]);
     for (const [i, car] of cars.entries()) {
       if (lifecycle.isDisposed()) return;
       vehicles.loadEncounter(car);
       // oxlint-disable-next-line no-await-in-loop -- a car can only be drawn while it is the one in the lane
-      await warmUp(car.id, vehicles.carRoot, () => hud.setLoadProgress(90 + (9 * i) / cars.length, warming));
+      await warmUp(car.id, vehicles.carRoot, (share) =>
+        hud.setLoadProgress(90 + (9 * (i + share)) / Math.max(1, cars.length), warming),
+      );
     }
     if (lifecycle.isDisposed()) return;
     vehicles.loadEncounter(SHIFT_ENCOUNTERS[0]);
@@ -480,6 +548,13 @@ async function boot(): Promise<void> {
   hud.setLoadProgress(100, 'SHIFT READY');
   hud.markReady();
   showLoadTimes();
+  // Defer bounded core SFX/ambience decoding until after boot warmup and SHIFT READY
+  void audio.preload();
+
+  let prevCarPhase: CarPhase = sim.carPhase;
+  let cachedRulesRef: readonly ShiftRuleEntry[] | null = null;
+  let cachedRulesLen = -1;
+  let cachedBoloNotes: string[] = [];
 
   function tick(dt: number): void {
 
@@ -496,6 +571,28 @@ async function boot(): Promise<void> {
     if (dispatchVoiceActiveTimer > 0) {
       dispatchVoiceActiveTimer = Math.max(0, dispatchVoiceActiveTimer - dt);
     }
+
+    if (sim.currentEncounter && sim.currentEncounter.id !== loadedEncounterId) {
+      const nextVoiceIds = collectEncounterVoiceIds(sim.currentEncounter);
+      const nextVoiceSet = new Set(nextVoiceIds);
+      const staleVoiceIds = activeEncounterVoiceIds.filter((id) => !nextVoiceSet.has(id));
+      if (staleVoiceIds.length > 0) {
+        audio.evictVoices(staleVoiceIds);
+      }
+      activeEncounterVoiceIds = nextVoiceIds;
+      void audio.prefetchEncounterVoices(nextVoiceIds);
+      vehicles.loadEncounter(sim.currentEncounter);
+      loadedEncounterId = sim.currentEncounter.id;
+    } else if (
+      sim.carPhase === 'idle' &&
+      prevCarPhase !== 'idle' &&
+      sim.breachPhase === 'none' &&
+      activeEncounterVoiceIds.length > 0
+    ) {
+      audio.evictVoices(activeEncounterVoiceIds);
+      activeEncounterVoiceIds = [];
+    }
+    prevCarPhase = sim.carPhase;
 
     for (const ev of sim.drainEvents()) {
       if (ev.type === 'sfx' && ev.id) {
@@ -516,11 +613,6 @@ async function boot(): Promise<void> {
         const isAlert = /BREACH|SHUTTER|LOCK|POWER|BACKSEAT|CITATION|EMPTY|VIOLATION|BOLO/i.test(ev.text);
         hud.showToast(ev.text, isAlert);
       }
-    }
-
-    if (sim.currentEncounter && sim.currentEncounter.id !== loadedEncounterId) {
-      vehicles.loadEncounter(sim.currentEncounter);
-      loadedEncounterId = sim.currentEncounter.id;
     }
 
     if (!stagedCameraOverride) {
@@ -653,7 +745,11 @@ async function boot(): Promise<void> {
       sim.subtitleTimer > 0 && sim.mode === 'playing'
         ? 0.24 + 0.54 * Math.abs(Math.sin(sim.elapsed * 14.3) * Math.cos(sim.elapsed * 6.7))
         : 0;
-    const boloRules = sim.structuredRules.filter((r) => r.isBolo);
+    if (sim.structuredRules !== cachedRulesRef || sim.structuredRules.length !== cachedRulesLen) {
+      cachedRulesRef = sim.structuredRules;
+      cachedRulesLen = sim.structuredRules.length;
+      cachedBoloNotes = sim.structuredRules.filter((r) => r.isBolo).map((r) => r.title);
+    }
 
     hardware.update({
       time: sim.elapsed,
@@ -672,8 +768,8 @@ async function boot(): Promise<void> {
       breakerTripped: sim.breakerTripped,
       breakerResetProgress: sim.breakerResetProgress,
       breachActive,
-      boloCount: boloRules.length,
-      boloNotes: boloRules.map((r) => r.title),
+      boloCount: cachedBoloNotes.length,
+      boloNotes: cachedBoloNotes,
       voiceLevel: liveVoiceLevel > 0.01 ? liveVoiceLevel : fallbackVoiceLevel,
       fluorFlicker: sim.fluorFlicker,
       dispatchActive: dispatchVoiceActiveTimer > 0,
@@ -685,6 +781,7 @@ async function boot(): Promise<void> {
       channel: sim.crtChannel,
       station: sim.station,
       breakerTripped: sim.breakerTripped,
+      shutterPos: sim.shutterPos,
       time: sim.elapsed,
       carX: sim.carX,
       carVisible,
@@ -703,15 +800,38 @@ async function boot(): Promise<void> {
       fluorFlicker: sim.fluorFlicker,
     });
     if (sim.mode === 'playing' || sim.mode === 'gameover' || sim.mode === 'victory') {
-      const score = computeShiftScore({
-        ...sim.stats,
-        survived: sim.mode === 'victory',
-        nightmare: sim.nightmare,
-      });
-      const final = sim.mode !== 'playing';
-      reportShiftScore(score, final);
-      if (sim.endless && sim.stats.vehiclesProcessed > 0) {
-        reportEndlessVehicles(sim.stats.vehiclesProcessed, final);
+      const s = sim.stats;
+      if (
+        scoreCache.mode !== sim.mode ||
+        scoreCache.nightmare !== sim.nightmare ||
+        scoreCache.endless !== sim.endless ||
+        scoreCache.vehiclesProcessed !== s.vehiclesProcessed ||
+        scoreCache.correctApprovals !== s.correctApprovals ||
+        scoreCache.correctDenials !== s.correctDenials ||
+        scoreCache.breachesSurvived !== s.breachesSurvived ||
+        scoreCache.anomaliesMissed !== s.anomaliesMissed ||
+        scoreCache.civiliansDenied !== s.civiliansDenied
+      ) {
+        scoreCache.mode = sim.mode;
+        scoreCache.nightmare = sim.nightmare;
+        scoreCache.endless = sim.endless;
+        scoreCache.vehiclesProcessed = s.vehiclesProcessed;
+        scoreCache.correctApprovals = s.correctApprovals;
+        scoreCache.correctDenials = s.correctDenials;
+        scoreCache.breachesSurvived = s.breachesSurvived;
+        scoreCache.anomaliesMissed = s.anomaliesMissed;
+        scoreCache.civiliansDenied = s.civiliansDenied;
+
+        const score = computeShiftScore({
+          ...s,
+          survived: sim.mode === 'victory',
+          nightmare: sim.nightmare,
+        });
+        const final = sim.mode !== 'playing';
+        reportShiftScore(score, final);
+        if (sim.endless && s.vehiclesProcessed > 0) {
+          reportEndlessVehicles(s.vehiclesProcessed, final);
+        }
       }
     }
     hud.sync(sim, dt);
