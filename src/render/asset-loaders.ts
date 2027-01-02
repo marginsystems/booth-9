@@ -90,7 +90,8 @@ export function createAssetLoaders(renderer: THREE.WebGLRenderer): AssetLoaders 
   const ktx2 = new KTX2Loader().detectSupport(renderer);
   const dispose = () => ktx2.dispose();
   if (!PHONE) {
-    return { models: new GLTFLoader().setKTX2Loader(ktx2), textures: new THREE.TextureLoader(), dispose };
+    const models = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+    return { models, textures: new THREE.TextureLoader(), dispose };
   }
   ktx2.setWorkerLimit(2);
   const pictures = createQueue(3);

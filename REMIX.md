@@ -167,7 +167,7 @@ The heat camera draws plain warm shapes, not the model (`thermalTargets`), so it
 - Only relative paths (`./models/...`), and no requests to other servers: the build runs inside a closed frame. Saves work there: the arcade keeps `localStorage` for each game and player. Keep every use of it inside a `try`. A remix has no camera and no multiplayer server; this game needs neither.
 - Never switch a light on or off with `.visible` and never add one during play: set its `intensity`. Otherwise the picture freezes.
 - Files in `src/sim/` must not import Three.js or anything from `src/render/`.
-- Phones load `public/phone/`, one copy of every model and texture. A new or changed `.glb` can be copied there as it is; `scripts/make_phone_assets.mjs` makes smaller ones and needs the `basisu` command. Test with `?phone=1`.
+- Phones load `public/phone/`, one copy of every model and texture. A new or changed `.glb` can be copied there as it is; `scripts/make_phone_assets.mjs` makes smaller ones and needs the `basisu` command. `node scripts/pack_models.mjs` makes the computer's own copy smaller; it is optional. Test with `?phone=1`.
 - `src/three-kit/bounce-light/`, `public/booth_manifest.json` and `public/hdr/env_booth.hdr` look unused but light the booth.
 - A new file in `public/` needs its source and license in `ASSETS.md`, and only CC0, CC BY, Apache-2.0 or your own work may go in. A test checks this.
 - Some tests repeat today's rules, for example a 1.6 second breaker. When you change such a value on purpose, change the number in the test. The signs that say 1.6s are in `src/render/hardware-props.ts`, `src/ui/hud.ts`, `src/sim/encounters.ts` and `index.html`.

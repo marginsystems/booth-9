@@ -20,6 +20,7 @@ import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRTextureBasisu } from '@gltf-t
 import { dedup, prune, quantize, reorder } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
+import { dropUnshownPictures, round } from './model_steps.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const OUT = path.join(PUBLIC, 'phone');
@@ -99,25 +100,10 @@ async function toKtx2(image, side, { color, uastc = false, flip = false }) {
   return fs.readFileSync(ktx);
 }
 
-function round(array) {
-  let size = 0;
-  for (const v of array) size = Math.max(size, Math.abs(v));
-  const step = 2 ** Math.ceil(Math.log2(size / 32768 || 1));
-  return array.map((v) => Math.round(v / step) * step);
-}
-
 async function makeModel(io, file) {
   const doc = await io.read(path.join(PUBLIC, file));
   const root = doc.getRoot();
-  for (const m of root.listMaterials()) {
-    // The game gives car glass its own material, the walkers no roughness picture, and a specular picture
-    // without alpha changes nothing (glTF reads its alpha)
-    const specular = m.getExtension('KHR_materials_specular');
-    const map = specular?.getSpecularTexture();
-    if (map && !(await hasAlpha(map))) specular.setSpecularTexture(null);
-    if (file.includes('traffic/') && m.getName() === 'Glass') m.setBaseColorTexture(null).setMetallicRoughnessTexture(null).setNormalTexture(null).setOcclusionTexture(null);
-    if (file.includes('hollow_walker')) m.setMetallicRoughnessTexture(null);
-  }
+  await dropUnshownPictures(doc, file);
   await doc.transform(dedup({ propertyTypes: [PropertyType.TEXTURE] }), prune({ keepAttributes: true, keepLeaves: true, keepSolidTextures: true }));
 
   const colors = new Set(root.listMaterials().flatMap((m) => [m.getBaseColorTexture(), m.getEmissiveTexture()]));
@@ -138,7 +124,7 @@ async function makeModel(io, file) {
       if (/^COLOR_[1-9]/.test(s)) p.setAttribute(s, null);
       const a = p.getAttribute(s);
       if (!a || rounded.has(a) || !/^(POSITION|TEXCOORD)/.test(s) || !(a.getArray() instanceof Float32Array)) continue;
-      rounded.add(a.setArray(round(a.getArray())));
+      rounded.add(a.setArray(round(a.getArray(), 32768)));
     }
   }
   await doc.transform(
@@ -148,13 +134,6 @@ async function makeModel(io, file) {
   );
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   await io.write(path.join(OUT, file), doc);
-}
-
-async function hasAlpha(texture) {
-  const image = Buffer.from(texture.getImage());
-  // KTX2: the format block lists one sample per slice, and ETC1S alpha is a second slice
-  if (texture.getMimeType() === 'image/ktx2') return image.readUInt32LE(52) > 28 + 16;
-  return (await sharp(image).metadata()).hasAlpha;
 }
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready]);

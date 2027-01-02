@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REMIX } from '../remix.config.ts';
 import type {
@@ -92,8 +91,6 @@ export async function createVehicleSystem(
   laneZ: number,
   onAttachBounce?: (root: THREE.Object3D) => void,
 ): Promise<VehicleSystem> {
-  loader.setMeshoptDecoder(MeshoptDecoder);
-
   const carRoot = new THREE.Group();
   carRoot.position.set(36, 0.02, laneZ);
   // Car travels from +X toward -X -> native +Z forward rotates by -PI/2 around Y!

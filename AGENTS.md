@@ -63,6 +63,8 @@ tests/
   stream-features.test.ts      Stereo pan math, shift seed round-trip, Black Box autopsy, grades & Nightmare mode
 scripts/
   make_phone_assets.mjs        Makes public/phone/, the smaller models & textures for phones (needs `basisu`)
+  pack_models.mjs              Packs new or changed public/models/ files in place for the same picture in fewer bytes
+  model_steps.mjs              Steps those two scripts share
   qa_capture.mjs               Muted Chrome Metal WebGL2 visual QA (29 shots + tutorial E2E + breach bench)
   playtest_e2e.mjs             Muted Chrome Metal WebGL2 interactive playtest script
 blender/                       Headless Blender 4.4 Cycles lightmap & entity optimization pipelines

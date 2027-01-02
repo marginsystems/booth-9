@@ -4,6 +4,8 @@ All shipped assets under `public/` are CC0 1.0 (Poly Haven), CC BY 4.0 (attribut
 
 `public/phone/` holds a smaller copy of every model and texture below for phones and tablets, under the same licence as its original. `node scripts/make_phone_assets.mjs` makes them; run it again after changing an original.
 
+`node scripts/pack_models.mjs` packs the models under `public/models/` for a smaller download: shapes with meshopt, pictures with the same pixels. Run it after adding or changing a model, before making the phone copy.
+
 ## Architecture, Props & PBR Textures (Poly Haven - CC0 1.0)
 
 Baked into `public/models/booth_world.glb`, `public/textures/lm_booth_int.webp`, `public/textures/lm_booth_ext.webp`, and `public/hdr/env_booth.hdr` via `blender/build_and_bake.py`:
