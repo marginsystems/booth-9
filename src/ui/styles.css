@@ -1447,18 +1447,55 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     flex-basis: 100%;
   }
 }
-/* Phones on their side: one low row, so the car stays visible */
-@media (max-height: 480px) and (min-width: 700px) {
+/* Phones on their side: one low row, so the car stays visible, and text big enough for a phone */
+@media (max-height: 480px) and (min-width: 640px) {
   .hud-dock {
     flex-direction: row;
     width: 100%;
   }
   .dock-group {
-    flex: 1;
+    display: contents;
   }
   .dock-btn {
-    font-size: 9px;
+    flex: 1 1 auto;
+    padding: 0 3px;
+    font-size: clamp(10.5px, 1.65vw, 12.5px);
+    line-height: 1.15;
     letter-spacing: 0;
+    white-space: normal;
+  }
+  .status-strip, .hud-chip-btn, .tut-head, .tut-skip, .clip-sub, .pass-agency, .stat-cell span, .mode-badge, .load-sub,
+  .mixer-head, .mixer-row, .mixer-row strong, .autopsy-head, .autopsy-info small, .copy-seed-btn, .seed-row label {
+    font-size: 12px;
+  }
+  .tut-action, .rule-line, .rule-code, .help-grid, .help-box h4, .pass-fields, .pass-close, .autopsy-row, .autopsy-plate,
+  #breaker-hold-label, #toast-bar {
+    font-size: 12.5px;
+  }
+  #check-strip, .rule-tool, .pass-stamp, .pass-field span, .autopsy-time, .autopsy-pill {
+    font-size: 11px;
+  }
+  .tut-title {
+    font-size: 15px;
+  }
+  .tut-body, #subtitle-box {
+    font-size: 13px;
+  }
+  /* The card clears the buttons on the right, so both can start higher and stay off the dock */
+  #tutorial-card {
+    top: 54px;
+  }
+  #hud.has-tut #toast-bar {
+    top: 102px;
+    left: 378px;
+    margin: 0;
+    transform: none;
+    overflow-wrap: anywhere;
+  }
+  /* As tall as the screen allows, and narrow enough to leave the corners to the arcade's button */
+  .clipboard-sheet, .help-sheet {
+    width: min(650px, 100vw - 112px);
+    max-height: calc(100vh - 20px);
   }
 }
 /* Upright portrait phones: slim safe-area HUD, compact translucent dock and subtitle so >= 70% shows the booth */
@@ -1492,15 +1529,15 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     gap: 5px;
     padding: 0 7px;
     background: rgba(9, 12, 14, 0.72);
-    font-size: 9px;
-    letter-spacing: 0.02em;
+    font-size: clamp(9.5px, 2.9vw, 11.5px);
+    letter-spacing: 0;
   }
   .clock-readout {
-    font-size: 11px;
+    font-size: clamp(11px, 3.3vw, 13px);
   }
   .mode-badge {
     padding: 2px 4px;
-    font-size: 8px;
+    font-size: 10px;
     letter-spacing: 0.06em;
   }
   .meter-pill {
@@ -1522,7 +1559,7 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
   }
   .hud-chip-btn {
     padding: 0 8px;
-    font-size: 9.5px;
+    font-size: 12px;
     letter-spacing: 0.06em;
   }
   .hud-chip-btn kbd {
@@ -1539,8 +1576,8 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     gap: 3px;
     padding: 3px 6px;
     background: rgba(8, 11, 13, 0.72);
-    font-size: 8.5px;
-    letter-spacing: 0.06em;
+    font-size: 10.5px;
+    letter-spacing: 0;
   }
   .chk-label {
     display: none;
@@ -1555,30 +1592,30 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     background: rgba(9, 13, 16, 0.84);
   }
   .tut-title {
-    font-size: 12.5px;
+    font-size: 15px;
     margin-bottom: 3px;
   }
   .tut-body {
     min-height: 2.5em;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.4;
     margin-bottom: 6px;
   }
   .tut-action {
     padding: 4px 7px;
-    font-size: 10px;
+    font-size: 12px;
   }
   #toast-bar {
     top: calc(max(6px, env(safe-area-inset-top)) + 86px);
     left: max(6px, env(safe-area-inset-left));
     right: max(6px, env(safe-area-inset-right));
     padding: 6px 11px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.35;
     letter-spacing: 0.06em;
   }
   #hud.has-tut #toast-bar {
-    transform: translateY(84px);
+    transform: translateY(106px);
   }
   .hud-bottom {
     left: max(6px, env(safe-area-inset-left));
@@ -1591,9 +1628,9 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     padding: 5px 10px;
     background: rgba(6, 9, 11, 0.78);
     border-radius: 3px;
-    font-size: 10.5px;
+    font-size: 13px;
     line-height: 1.35;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   #breaker-hold-box {
     bottom: calc(100% + 6px);
@@ -1602,7 +1639,7 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
   }
   #breaker-hold-label {
     height: 20px;
-    font-size: 9.5px;
+    font-size: 11.5px;
     line-height: 12px;
     letter-spacing: 0.05em;
   }
@@ -1628,14 +1665,24 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
     padding: 0 2px;
     border-radius: 2px;
     background: rgba(24, 31, 35, 0.78);
-    font-size: 9.5px;
-    letter-spacing: 0.02em;
+    font-size: clamp(10.5px, 3.3vw, 12.5px);
+    letter-spacing: 0;
   }
   .dock-btn, .touch .dock-btn {
     height: 34px;
   }
   .clipboard-sheet, .help-sheet, .report-card {
     max-height: calc(100dvh - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .tut-head, .tut-skip, .clip-sub, .pass-agency, .stat-cell span, .load-sub, .mixer-head, .mixer-row, .mixer-row strong,
+  .autopsy-head, .autopsy-info small, .copy-seed-btn, .seed-row label {
+    font-size: 12px;
+  }
+  .rule-line, .rule-code, .help-grid, .help-box h4, .pass-fields, .pass-close, .autopsy-row, .autopsy-plate {
+    font-size: 12.5px;
+  }
+  .rule-tool, .pass-stamp, .pass-field span, .autopsy-time, .autopsy-pill {
+    font-size: 11px;
   }
 }
 /* A game page on a phone gives the game a short box, about 366x229px: keep the start
@@ -1676,11 +1723,12 @@ html:not(.touch) #hud.stream-hud.blackout #subtitle-box {
   .title-main > .title-actions button {
     flex: 1 1 auto;
     padding: 0 6px;
-    font-size: 9.5px;
+    font-size: clamp(9.5px, 1.7vw, 12px);
     letter-spacing: 0.04em;
     white-space: nowrap;
   }
-
+}
+@media (max-height: 300px) and (max-width: 639px) {
   .hud-top {
     top: 4px;
     right: 4px;
